@@ -629,3 +629,33 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
 - **Debt:** tree view does not watch nested folders live; filter is substring
   only; tree rows are a flat sorted relative-path list rather than
   collapsible nodes; no keyboard row navigation in the filter results yet.
+
+---
+
+## 21. Slice-4f editor polish: find-in-page and word delete
+
+- **Find bar placement:** while editing a document page or a repository text
+  file, a 44 px strip sits between the page heading and the source surface.
+  It follows the browse-strip rhythm: muted `FIND` label, focused query input
+  (same glass field style as search/filter), a compact status label
+  (`TYPE TO FIND`, `NO MATCHES` in danger red, or `i / N MATCHES` in
+  secondary ink), and `Prev` / `Next` secondary buttons plus a ghost `Close`.
+  The toolbar gains a `Find` button only while editing (and only for
+  editable ≤16 KiB repository files). The strip never appears in preview or
+  behind a modal sheet.
+- **Selection and navigation:** the active match is selected with the normal
+  translucent selection overlay and caret-following scroll, so the result is
+  visible without extra decoration. Enter/Shift+Enter and Prev/Next wrap
+  around the buffer, and the query field keeps focus through each rebuild
+  (including after navigation) so repeated typing or stepping never leaks
+  keys into the document. Typing starts from the first match; opening with
+  Ctrl+F starts at the caret. Escape closes the bar and collapses the
+  selection to its end, leaving the query for next time; when the bar is not
+  open Escape continues to close the window.
+- **Word delete:** Ctrl+Backspace/Ctrl+Delete use the existing word-motion
+  boundaries and one undo checkpoint, deleting an active selection first if
+  present. No new visual chrome is required.
+- **Debt:** substring search only (ASCII case-insensitive, no regex or
+  whole-word toggle), 120-byte query cap, editing-only, no persistent match
+  list beyond count/index; toolbar row now carries Find/Undo/Redo/Check/New
+  Tab/Page and can crowd narrow windows.

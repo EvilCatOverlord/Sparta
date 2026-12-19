@@ -1,6 +1,6 @@
 # Sparta Specification
 
-**Status:** living specification — slice 4e (repository recursive tree/filter, CosmOS portability boundary audit) implemented 2026-12-19
+**Status:** living specification — slice 4f (editor find-in-page, word delete, editor find helpers) implemented 2026-12-19
 **Repo:** `Sparta` (private; no license chosen yet)
 **Siblings used as dependencies:** `AsterismLang`, `Accretion`, `Nebula (Graphics API)`
 
@@ -231,6 +231,56 @@ forbidden. Regression tests cover caret-0 inserts, mid-buffer insert/delete
 tail shifts, newline preservation, word/page motion, selection replacement,
 undo/redo, and file round-trip.
 
+**Find and word-delete helpers (slice 4f).** `ed_find_from(bp, needle, from)`
+returns the first ASCII case-insensitive occurrence at/after byte offset
+`from` (or -1 for an empty needle/out-of-range start/no match);
+`ed_find_prev(bp, needle, before)` searches backwards for the last match
+starting strictly before `before`; `ed_count_matches(bp, needle)` counts
+non-overlapping matches (bounded by a 16,384-iteration loop);
+`ed_select_range(bp, start, end)` clamps/swaps and writes anchor=start,
+caret=end so the normal selection overlay highlights the range;
+`ed_delete_word(bp, dir)` deletes an existing selection, otherwise takes one
+undo checkpoint and removes the adjacent word run plus separation whitespace
+(`dir < 0` = Ctrl+Backspace, `dir >= 0` = Ctrl+Delete) using
+`ed_left`/`ed_right` word motion with `keep=1` followed by
+`ed_delete_selection`. `ed_lower` is the shared ASCII lowercasing helper.
+Regression tests in `tests/test_editor.ast` cover forward/backward matches,
+wrap boundaries, empty/missing needles, counts, clamped selection range text,
+left/right word deletion and undo restoration.
+
+**Find-in-page (app layer).** `SpaStrings.find` holds the last query (≤120
+bytes); `ap+248` is the find input node (-1 when absent), `ap+252` the open
+flag, `ap+256` the match count and `ap+260` the current match index (-1 when
+none). `spa_find_open` only acts while editing in mode 1 or 2, sets
+`find_open=1`, and either resets counts for an empty query or finds the first
+match at/after the caret (wrapping to 0), selects it via `spa_find_sel` and
+requests focus (`ap+12`). `spa_find_edit` truncates to 120 bytes, stores the
+query, picks the first match from 0 (or count=0/index=-1 with no selection
+change), requests focus and rebuilds. `spa_find_step(dir)` selects the next
+match from `ed_sel_end` (wrapping) or previous from `before=sel_start`
+(wrapping to the last), recomputes count/index and requests focus so
+Enter/Next/Prev do not drop the input focus. `spa_find_close` collapses any
+selection to its end, clears open/count/index/focus and node id, retaining
+the query; `spa_find_reset` is the state reset used when loading tabs/files,
+toggling Preview, deleting a page or opening a repository file;
+`spa_find_escape` closes + rebuilds and returns 1 only when the bar is open
+in edit mode with no modal (the live key loop consumes Escape in that case
+instead of exiting, while Escape still closes the window otherwise).
+`spa_edit_or_find_key` intercepts keys while the bar is open: Escape closes,
+Ctrl+F refocuses, Backspace edits the query through `acc_on_backspace`,
+Enter / Shift+Enter steps next/previous, printable text comes from
+`acc_on_char` (focus must be on the find input), otherwise keys fall back to
+`spa_editor_key`. `spa_find_strip` renders a 44 px bar under the heading with
+`FIND` label, focused text input, `TYPE TO FIND` / `NO MATCHES` /
+`i / N MATCHES` status (red when no matches), `Prev` (52), `Next` (53), and
+`Close` (54) buttons; it is shown only while editing with no modal in both
+document and repository file views. `spa_build` resets `ap+248=-1` at the
+start of each rebuild and focus priority is modal input → find input
+(`ap+248`) → hub search / repo filter. The editor toolbar adds a `Find`
+button (action 51) while editing. `Ctrl+F` is keycode 33 in the editor's Ctrl
+branch; `Ctrl+Backspace` (key 14) and `Ctrl+Delete` (key 111) call
+`ed_delete_word` and autosave when changed.
+
 `ed_text` materializes the whole buffer as an Asterism string; UI rendering
 uses per-line extraction with width-aware chunks. The chunk width comes from
 `spa_edit_cols(ap)` = `clamp((window_width - 364) / 9 - 7, 28, 88)` so lines
@@ -330,19 +380,22 @@ with Clear.
 |---|---|---|---|---|
 | printable | edits search query | — | inserts char (Shift = symbols/uppercase) | edits title |
 | Enter | opens first search hit | — | inserts auto-indented newline | confirms (Markdown tab / doc / rename) |
-| Backspace | edits query | — | deletes previous byte/selection | edits title |
+| Backspace | edits query | — | deletes previous byte/selection (find bar: edits find query) | edits title |
 | Delete | — | — | deletes byte/selection | — |
 | Tab | cycles focus | cycles focus | inserts 2 spaces | cycles focus |
 | arrows / Home / End | — | — | caret motion (Shift extends selection) | — |
 | PageUp / PageDown | — | — | move ~14 lines | — |
 | Ctrl+Left / Right | — | — | word caret motion | — |
+| Ctrl+Backspace / Delete | — | — | delete adjacent word run | — |
 | Ctrl+Home / End | — | — | document start/end | — |
 | Ctrl+A | — | — | select all + visible highlight overlay | — |
 | Ctrl+C / X / V | — | — | internal clipboard copy / cut / paste | — |
 | Ctrl+Z | — | — | undo + autosave | — |
 | Ctrl+Y / Ctrl+Shift+Z | — | — | redo + autosave | — |
 | Ctrl+S | — | — | save | — |
-| Escape | closes window (Wayland callback) | closes | closes | closes |
+| Ctrl+F | — | — | open/focus find bar | — |
+| Enter / Shift+Enter (find bar) | — | — | next / previous match (wrap) | — |
+| Escape | closes window (Wayland callback) | closes | closes window unless find bar is open (closes find bar) | closes |
 
 Modifier snapshots come from `nrt_wl_key_mods(wl, i)` (bit 0 Ctrl, bit 1
 Shift, bit 2 Alt).
@@ -393,6 +446,10 @@ Each rebuild zeroes a 2048-byte map from retained node id to `(action,arg)`:
 | 48 | confirm Delete Folder (`spa_repo_delete_folder`) |
 | 49 | toggle repository recursive tree view (`ap+240`) and relist |
 | 50 | clear repository filter (`rfilter`) and focus the filter input |
+| 51 | open/focus find-in-page bar (editing in document or repository file view) |
+| 52 | select previous find match (wrap) |
+| 53 | select next find match (wrap) |
+| 54 | close find bar and collapse selection |
 
 Modal ids: 1 New Tab, 2 New Document, 3 Page Actions, 4 Rename page, 5 Delete
 page confirm, 6 Open Repository, 7 New File, 8 Rename File, 9 Delete File
@@ -478,8 +535,12 @@ repository mode on launch via `spa_repo_open`.
   compiler, and larger read-only files are never compiled automatically.
 - **File view:** `rfile` non-empty switches to `REPOSITORY / FILE`: title is
   the file basename. Top bar shows `Edit`/`Preview` (action 5) only when the
-  file is ≤16 KiB, `Check` (action 22) only for `.ast` files ≤16 KiB, and
-  always `Rename` (action 39), `Delete` (action 41) and `Files` (action 34).
+  file is ≤16 KiB, `Check` (action 22) only for `.ast` files ≤16 KiB, `Find`
+  (action 51) while editing the buffer, and always `Rename` (action 39),
+  `Delete` (action 41) and `Files` (action 34). The shared find-in-page bar,
+  helper state and key handling from §4 apply to editable repository files
+  exactly as in document editing; opening/changing files, Files/Up/delete
+  and Preview reset the find bar.
   `spa_toggle_view` implements action 5 for document and repository modes:
   in repository edit→preview it sets editing=0, save_state=0, runs a
   synchronous compile check only when `spa_repo_ast`, and clears the modal;
@@ -690,13 +751,15 @@ compile due ns (168..175), compile generation/job tab/job generation
 (200/204/208), hub scroll node (212), external-watch last check ns (216..223),
 workspace-watch last check ns (224..231), repository signature i64
 (232..239; folder name hash or open-file size/mtime signature), repository
-view mode i32 at +240 (`0` flat, `1` tree) and repository filter input node
-at +244 (`-1` when absent). Compiler checked/job targets use `-2` for a
-repository file (`-1` none). Typed `SpaStrings` holds query, modal,
-workspace, `tpath` (current theme path), `wssig` (workspace watch
-signature), repository path/entries/open-file, `rroot` (repository root path
-for root guards), `rfilter` (repository filter query), clipboard, compiler
-summary and diagnostic list.
+view mode i32 at +240 (`0` flat, `1` tree), repository filter input node
+at +244 (`-1` when absent), find input node at +248 (`-1` when closed/absent),
+find open flag at +252, find match count at +256 and find current match index
+at +260 (`-1` none). Compiler checked/job targets use `-2` for a repository
+file (`-1` none). Typed `SpaStrings` holds query, modal, workspace, `tpath`
+(current theme path), `wssig` (workspace watch signature), repository
+path/entries/open-file, `rroot` (repository root path for root guards),
+`rfilter` (repository filter query), `find` (find-in-page query), clipboard,
+compiler summary and diagnostic list.
 
 ### 6.3 Typography, glyph budget and color
 
@@ -891,15 +954,17 @@ compiler job service → Accretion-B presentation/input → RDFS theme assets.
   copy/cut/paste over selection, visible selection overlay, source token
   spans, structural error-line coloring, external file-change reload,
   responsive editor/preview wrap widths and hub card reflow, live dark/light
-  theme switch, undo/redo, autosave.
+  theme switch, undo/redo, autosave, Ctrl+Backspace/Ctrl+Delete word delete,
+  and find-in-page with match count, wrap-around Enter/Shift+Enter, Escape
+  close, highlight selection and retained input focus.
 
 **Planned (editor depth):**
 - Error squiggle decorations/underline spans, MSDF typography, inline error
   line jump from compiler diagnostics (log currently lacks line numbers).
 - Tolerant incremental parse tree with form/call awareness, bracket matching,
   folds.
-- System clipboard, IME, mouse drag selection, word delete, search-in-page,
-  atomic temp+rename writes, manifest/workspace file watching.
+- System clipboard, IME, mouse drag selection (word delete, search-in-page,
+  atomic temp+rename writes and manifest/workspace file watching are done).
 
 ---
 
@@ -941,45 +1006,47 @@ By explicit user direction AI waits until the app is largely complete.
 | 4c | Repository New File / Rename / Delete sheets with name validation and boilerplate bodies, `.ast`-only compiler gating, real-button repo test flows, New File screenshot | **done** (2026-12-19) |
 | 4d | Repository current-folder New Folder / Rename Folder / Delete Folder (empty-only) sheets, repository root path guard, `Up` stop at root, folder action GPU frame | **done** (2026-12-19) |
 | 4e | Repository recursive tree view + live case-insensitive filter with focus retention and tree/filter tests; CosmOS portability boundary audit (`tools/portability_check.py`, `docs/COSMOS_PORTABILITY.md`) | **done** (2026-12-19) |
-| 4f | CosmOS Ring-3 backend implementation (RDFS file/rename/job/input adapters); editor polish: system clipboard/IME, squiggles, native rename/fsync, MSDF typography | next |
+| 4f | Editor polish: find-in-page bar with match count/index + wrap navigation + Escape/focus retention, Ctrl+Backspace/Ctrl+Delete word delete, editor find helpers/tests, find GPU frame | **done** (2026-12-19) |
+| 4g | CosmOS Ring-3 backend implementation (RDFS file/rename/job/input adapters); remaining editor polish: system clipboard/IME, squiggles, native rename/fsync, MSDF typography | next |
 | 5 | AI panel (deferred want): GUI provider/model settings, effort levels, transport, streaming | after app largely complete |
 
-### Slice 4e acceptance (current)
+### Slice 4f acceptance (current)
 
 - Upstream Accretion (`87995b4`) colored text spans remain covered by
   `test_accretion` (`ok accretion_text_spans=0.1`, zero validation errors).
 - `tools/build.sh` compiles app + 4 headless test binaries.
 - `tools/check.sh` passes:
-  - `test_core`, `test_editor`, `test_store_tabs`, `test_asterism` unchanged
-    (load/tree/search, editor geometry/selection/undo/file round-trip, store
-    tabs/atomic writes, Asterism structural checker/log parser).
-  - app `--ui-test` (fresh `ui_workspace`) — existing document/editor/search/
-    page-action/compiler/theme/watcher coverage plus repository basics
-    (`theme=1 scroll=1 watch=1 wswatch=1 repo=1`).
-  - app `--ui-test-repo` (fresh `repo_workspace`) — all slices 4–4d coverage
-    (`repocheck=1 repowatch=1 repolist=1 reposize=1 repofiles=1 repodirs=1`)
-    plus recursive tree/filter flows: click `All Files` (action 49) turns on
-    tree mode and lists folders/files recursively with relative paths; click
-    row index 11 opens nested `design-atlas/tokens.md`, and Files returns to
-    the same tree; simulate focusing the filter input (`ap+244`), type
-    `a`, `s`, `t` via `spa_process_key` with focus retained each rebuild and
-    verify entries filter to the 8 matching paths; Backspace trims to `as`
-    and re-filters to 12 paths; click Clear (action 50) restores the full
-    tree and removes Clear; click toggle back (49) returns flat root
-    listings; flat filter `des` shows only `design-atlas` and clearing
-    restores root; tree + filter `asterism` then entering entry 0 navigates
-    into `asterism-guide` in flat folder view with filter cleared and folder
-    listing `zzz, forms.md, hello.ast, huge.md, medium.md, overview.md`;
-    `Up` returns to root flat listing (`repotree=1 repofilter=1`).
+  - `test_core` — store/search/malformed manifests/round-trip unchanged.
+  - `test_editor` — existing geometry/motion/selection/undo/auto-indent/file
+    checks plus slice-4f helpers: case-insensitive `ed_find_from` at several
+    offsets (none/empty needles), `ed_find_prev` backwards and wrap bounds,
+    `ed_count_matches`, clamped `ed_select_range` + range text, and
+    `ed_delete_word` left/right/selection with undo restoration.
+  - `test_store_tabs`, `test_asterism` unchanged.
+  - app `--ui-test` (`theme=1 scroll=1 watch=1 wswatch=1 repo=1`).
+  - app `--ui-test-repo` — all repository coverage from slices 4–4e
+    (`repocheck=1 repowatch=1 repolist=1 reposize=1 repofiles=1 repodirs=1
+    repotree=1 repofilter=1`) plus find-in-page/word-delete: a temp
+    `findtest.md` body `alpha beta alpha\nbeta alpha\n` is opened, `Find`
+    button exists, `Ctrl+F` opens the bar (input node present; Prev/Next/
+    Close buttons present), typing `alpha` through the focused input yields
+    `find=alpha`, `count=3`, `idx=0` and selection `0..5`; Enter steps to
+    `idx=1` / `11..16`, Enter to `idx=2` / `22..27`, Enter wraps to `0..5`,
+    Shift+Enter wraps back to `idx=2` / `22..27`; Backspace trims to `alph`
+    (`count=3`, `idx=0`); `x` makes `alphx` (`count=0`, `idx=-1`); Backspace
+    restores `alph`; Escape closes the bar, clears the node id and collapses
+    the selection while keeping the query; reopening via the real Find
+    button restores 3 matches and clicking Close closes it. Ctrl+Backspace
+    deletes the trailing word/newline (`alpha beta alpha\nbeta `, caret 22);
+    Ctrl+Delete at 0 removes `alpha ` (`beta alpha\nbeta `); Ctrl+Z undoes
+    back; the temp file deletes via `spa_repo_delete_file`. Document mode
+    loads doc 0 and verifies the editing Find button, Ctrl+F open, Prev/Next/
+    Close nodes and Escape close (`find=1 word=1`).
   - `tools/portability_check.py` — `ok sparta_portability core_pure=1
-    shell_confined=1 wayland_confined=1` (core has no presentation
-    imports/identifiers; `/bin/*` and `/tmp/*` references stay within the
-    documented boundary helper functions).
-- `tools/check.sh --gpu` renders 20 offscreen Vulkan frames: 9 dark, 4 light,
-  and 7 repository workspace frames (`repo-list.ppm`, `repo-file.ppm`,
-  `repo-preview.ppm`, `repo-new.ppm`, `repo-folder.ppm`, `repo-tree.ppm`
-  showing the full recursive tree of `workspace`, and `repo-filter.ppm`
-  showing tree mode filtered by `ast` with Clear).
+    shell_confined=1 wayland_confined=1`.
+- `tools/check.sh --gpu` renders 21 offscreen Vulkan frames: 9 dark, 4 light,
+  7 repository workspace frames, and `find.ppm` showing the document find
+  bar (`tab`, `1 / 4 MATCHES`, Prev/Next/Close, highlighted first match).
 - Live Wayland smoke runs exit 0 for dark document mode, light theme, and
   repository mode (`tools/run.sh 3 workspace "" .`).
 
@@ -1005,9 +1072,13 @@ By explicit user direction AI waits until the app is largely complete.
    capped at 16 KiB, undo snapshots full-buffer. Auto-indent matches leading
    spaces only (no bracket-aware indent). Token spans are capped at 32 per
    label and only the source editor applies them (preview stays line-level).
-   Document wrap widths and hub card columns are responsive and the hub
-   scrolls, but top toolbar/breadcrumb rows can still overflow on very narrow
-   windows (<~640 px).
+   Find-in-page is ASCII case-insensitive substring search only (no
+   regex/whole-word/selection-only modes), capped at 120 query bytes,
+   available only while editing (not in preview), and its match count loop
+   is bounded by the 16 KiB buffer. Document wrap widths and hub column
+   layouts are responsive and the hub scrolls, but top toolbar/breadcrumb
+   rows (now with Find added) can still overflow on very narrow windows
+   (<~640 px).
 4. **Persistence:** writes use sibling-temp + `/bin/mv -f` rename without
    fsync and depend on Linux `/bin/mv`; a native `rename`/`fsync` builtin is
    still needed for portability. The active page is polled every 300 ms;
@@ -1046,5 +1117,7 @@ By explicit user direction AI waits until the app is largely complete.
    to Hub does not restore the previous repository view. **No CosmOS Ring-3
    executable yet — only the guarded boundary audit and bring-up map.**
 8. **AI, remaining repo depth (row-level actions, non-empty folder delete,
-   deep tree watching) and editor polish still ahead; AI last.**
+   deep tree watching), CosmOS backend and remaining editor polish (system
+   clipboard/IME, squiggles, native fsync/rename, MSDF) still ahead; AI
+   last.**
 9. **Licensing** intentionally undecided; repositories private.

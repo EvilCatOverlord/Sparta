@@ -558,6 +558,142 @@
     [X:1]]]
 
 ; ---------------------------------------------------------------------------
+; Find-in-page, selection ranges, word delete
+; ---------------------------------------------------------------------------
+
+[F:ed_lower@6:c:i32:i32:
+  [X:[I:[&:[>=:c:65]:[<=:c:90]]:[+:c:32]:c]]]
+
+; First ASCII case-insensitive occurrence of needle at/after byte offset from.
+; Returns -1 for an empty needle, out-of-range start, or no match.
+[F:ed_find_from@7:bp:i64:needle:s:from:i32:i32:
+  [Seq:
+    [=:nl:[C:len:needle]]
+    [I:[==:nl:0]:[X:-1]:[N:]]
+    [=:n:[C:ptr_load32:bp:0]]
+    [=:st:from]
+    [I:[<:st:0]:[=:st:0]:[N:]]
+    [=:last:[-:n:nl]]
+    [I:[>:st:last]:[X:-1]:[N:]]
+    [=:tx:[C:ptr_load64:bp:24]]
+    [=:res:-1]
+    [=:stop:0]
+    [L:i:i32:st:[+:last:1]:
+      [I:[==:stop:0]:
+        [Seq:
+          [=:ok:1]
+          [L:j:i32:0:nl:
+            [I:[==:ok:1]:
+              [I:[!=:[C:ed_lower:[C:ptr_load8:tx:[+:i:j]]]:[C:ed_lower:[C:byte:needle:j]]]:
+                [=:ok:0]
+                [N:]]
+              [N:]]]
+          [I:[==:ok:1]:
+            [Seq:
+              [=:res:i]
+              [=:stop:1]]
+            [N:]]
+          [N:]]
+        [N:]]]
+    [X:res]]]
+
+; Last ASCII case-insensitive occurrence starting strictly before byte offset before.
+[F:ed_find_prev@7:bp:i64:needle:s:before:i32:i32:
+  [Seq:
+    [=:nl:[C:len:needle]]
+    [I:[==:nl:0]:[X:-1]:[N:]]
+    [=:n:[C:ptr_load32:bp:0]]
+    [=:last:[-:n:nl]]
+    [I:[<:last:0]:[X:-1]:[N:]]
+    [=:hi:[-:before:1]]
+    [I:[>:hi:last]:[=:hi:last]:[N:]]
+    [I:[<:hi:0]:[X:-1]:[N:]]
+    [=:tx:[C:ptr_load64:bp:24]]
+    [=:res:-1]
+    [=:stop:0]
+    [=:i:hi]
+    [L:step:i32:0:16384:
+      [I:[&:[==:stop:0]:[>=:i:0]]:
+        [Seq:
+          [=:ok:1]
+          [L:j:i32:0:nl:
+            [I:[==:ok:1]:
+              [I:[!=:[C:ed_lower:[C:ptr_load8:tx:[+:i:j]]]:[C:ed_lower:[C:byte:needle:j]]]:
+                [=:ok:0]
+                [N:]]
+              [N:]]]
+          [I:[==:ok:1]:
+            [Seq:
+              [=:res:i]
+              [=:stop:1]]
+            [N:]]
+          [=:i:[-:i:1]]]
+        [N:]]]
+    [X:res]]]
+
+; Count non-overlapping case-insensitive occurrences (capped by byte loop bound).
+[F:ed_count_matches@8:bp:i64:needle:s:i32:
+  [Seq:
+    [=:nl:[C:len:needle]]
+    [I:[==:nl:0]:[X:0]:[N:]]
+    [=:cnt:0]
+    [=:pos:0]
+    [=:stop:0]
+    [L:it:i32:0:16384:
+      [I:[==:stop:0]:
+        [Seq:
+          [=:m:[C:ed_find_from:bp:needle:pos]]
+          [I:[<:m:0]:
+            [=:stop:1]
+            [Seq:
+              [=:cnt:[+:cnt:1]]
+              [=:pos:[+:m:nl]]]]]
+        [N:]]]
+    [X:cnt]]]
+
+; Select [start,end) with anchor at start and caret at end (clamped/swapped).
+[F:ed_select_range@6:bp:i64:start:i32:end:i32:void:
+  [Seq:
+    [=:a:start]
+    [=:b:end]
+    [=:n:[C:ptr_load32:bp:0]]
+    [I:[<:a:0]:[=:a:0]:[N:]]
+    [I:[<:b:0]:[=:b:0]:[N:]]
+    [I:[>:a:n]:[=:a:n]:[N:]]
+    [I:[>:b:n]:[=:b:n]:[N:]]
+    [I:[>:a:b]:
+      [Seq:
+        [=:t:a]
+        [=:a:b]
+        [=:b:t]]
+      [N:]]
+    [C:ptr_store32:bp:8:a]
+    [C:ptr_store32:bp:4:b]
+    [X:]]]
+
+; Ctrl+Backspace (dir < 0) / Ctrl+Delete (dir >= 0): delete selection if any,
+; otherwise delete the adjacent word run (and separation whitespace) with undo.
+[F:ed_delete_word@9:bp:i64:dir:i32:i32:
+  [Seq:
+    [I:[!=:[C:ed_has_sel:bp]:0]:
+      [Seq:
+        [C:ed_checkpoint:bp]
+        [X:[C:ed_delete_selection:bp]]]]
+    [=:c:[C:ed_caret:bp]]
+    [I:[<:dir:0]:
+      [Seq:
+        [I:[<=:c:0]:[X:0]:[N:]]
+        [C:ed_checkpoint:bp]
+        [C:ed_left:bp:1:1]
+        [X:[C:ed_delete_selection:bp]]]
+      [Seq:
+        [=:n:[C:ptr_load32:bp:0]]
+        [I:[>=:c:n]:[X:0]:[N:]]
+        [C:ed_checkpoint:bp]
+        [C:ed_right:bp:1:1]
+        [X:[C:ed_delete_selection:bp]]]]]]
+
+; ---------------------------------------------------------------------------
 ; File I/O (headless; used by tests and UI save)
 ; ---------------------------------------------------------------------------
 

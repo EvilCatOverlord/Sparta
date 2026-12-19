@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 4e is implemented and runnable (2026-12-19).
+> **Status:** slice 4f is implemented and runnable (2026-12-19).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, internal clipboard + auto-indent, fast
@@ -19,9 +19,10 @@ until the app itself is largely complete.
 > browsing, in-place editing/autosave, `.ast` compiler checks, live
 > folder/file watching, in-app **New File / Rename / Delete** file sheets,
 > **New Folder / Rename Folder / Delete Folder** management, a **recursive
-> tree view** and **live case-insensitive repository filter** all work in
-> the native Accretion/Vulkan window. A CosmOS portability boundary audit
-> guards the OS seams (`docs/COSMOS_PORTABILITY.md`).
+> tree view**, **live case-insensitive repository filter**, **find-in-page
+> with match navigation** and **Ctrl+Backspace/Ctrl+Delete word deletion**
+> all work in the native Accretion/Vulkan window. A CosmOS portability
+> boundary audit guards the OS seams (`docs/COSMOS_PORTABILITY.md`).
 
 ## Screens
 
@@ -42,6 +43,10 @@ Offscreen 1280×800 frames from the current build:
 | Selection highlight (`Ctrl+A`) | New subpage sheet |
 |---|---|
 | ![Selection highlight](docs/screenshots/selection.png) | ![New Tab modal](docs/screenshots/new-tab.png) |
+
+Find in page (`Ctrl+F`): match count, highlighted selection, Prev/Next/Close:
+
+![Find in page](docs/screenshots/find.png)
 
 | Repository folder browser | Repository code editor (compiler OK) |
 |---|---|
@@ -78,7 +83,7 @@ Accretion, Nebula). No vendored source, no C glue, no network at runtime.
 ```bash
 tools/build.sh          # compile build/sparta + 4 headless test binaries
 tools/check.sh          # all core suites + app probe + both UI tests + portability audit
-tools/check.sh --gpu    # also render 20 offscreen Vulkan frames (dark + light + repo)
+tools/check.sh --gpu    # also render 21 offscreen Vulkan frames (dark + light + repo + find)
 tools/run.sh            # launch the live Wayland window (Esc closes)
 tools/run.sh 3          # render three frames and exit (smoke run)
 tools/run.sh 3 workspace deps/accretion/bin/themes/dark.m10theme .   # open repo mode on launch
@@ -152,15 +157,33 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   and hub views stay readable down to compact window sizes. On a 900×700
   window the hub reflows to two columns and document editing/preview still
   fit with no horizontal clipping.
+- **Find in page.** `Ctrl+F` or the editing toolbar's `Find` button opens a
+  compact find bar between the heading and source: query field (focus kept
+  across rebuilds), match counter (`N / M MATCHES` or `NO MATCHES`), `Prev`,
+  `Next`, and `Close`. Matching is ASCII case-insensitive substring over the
+  whole buffer; the current match is selected with the normal highlight
+  overlay and caret-following scroll. Typing re-runs from the first match,
+  `Enter` / `Shift+Enter` cycle next/previous with wrap-around, `Escape`
+  closes the bar and collapses the selection (Esc still closes the window
+  when the find bar is not open), and the query is remembered for the next
+  open. Works in document and repository file editing; opening other
+  tabs/files, Preview, or deleting a page closes/reset the bar.
+- **Word delete.** `Ctrl+Backspace` deletes the word run (and separating
+  whitespace) before the caret; `Ctrl+Delete` deletes the word run after it.
+  With an active selection both delete the selection; each deletion takes
+  one undo checkpoint.
 - **Keyboard:**
   - Characters, `Enter`, `Backspace`, `Delete`, `Tab` (inserts 2 spaces)
   - Arrows, `Home`/`End`, `PageUp`/`PageDown`; `Ctrl+Left/Right` word jumps;
-    `Ctrl+Home/End` document jumps; `Shift` + motion/Ctrl+A selection
+    `Ctrl+Home/End` document jumps; `Shift` + motion/Ctrl+A selection;
+    `Ctrl+Backspace` / `Ctrl+Delete` delete word runs
   - `Ctrl+Z` undo, `Ctrl+Y` / `Ctrl+Shift+Z` redo, `Ctrl+S` save,
     `Ctrl+A` select all, `Ctrl+C` / `Ctrl+X` / `Ctrl+V` internal clipboard
+  - `Ctrl+F` find in page; in the find bar: characters/Backspace edit the
+    query, `Enter` next, `Shift+Enter` previous, `Escape` close
   - `Enter` auto-indents to the current line's leading spaces
-  - Toolbar `Undo`, `Redo`, `Preview`/`Edit`, `Check` (code pages),
-    `New Tab`, `Page` buttons
+  - Toolbar `Undo`, `Redo`, `Find` (editing), `Preview`/`Edit`, `Check`
+    (code pages), `New Tab`, `Page` buttons
 - **New Tab.** Sheet creates a child tab of the current tab as either a
   Markdown page or an Asterism code page; slugged id/file, max sibling order
   + 1, manifest saved, editor opened on the starter body.
@@ -285,8 +308,8 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   rows are red and structural rows amber. In the source editor, comments,
   brackets, `[Ch:]`/`{{S:}}` payloads, and declaration heads use token spans;
   structural diagnostic lines turn red until fixed.
-- Still planned: squiggle spans, MSDF typography for code, and system
-  clipboard + IME.
+- Still planned: squiggle spans, MSDF typography for code, system clipboard
+  + IME, and mouse drag selection.
 
 ### Core store & UI foundation
 - Schema-aware bounded manifest parser, path traversal/extension rejection,
@@ -380,7 +403,11 @@ deps/                        tracked symlinks to sibling repos
    case-insensitive filter with focus retention, Clear/toggle actions,
    tree/filter GPU frames and repo test coverage; CosmOS portability boundary
    audit + `tools/portability_check.py` + `docs/COSMOS_PORTABILITY.md`.
-4f. **Next:** CosmOS Ring-3 backend implementation (RDFS file/rename/job/
+4f. **Slice 4f (done):** editor polish — find-in-page (Ctrl+F/Find bar,
+   match count/index, highlight selection, Enter/Shift+Enter wrap, Escape
+   close, focus retention) and Ctrl+Backspace/Ctrl+Delete word delete with
+   new editor helpers/tests, find GPU frame and doc/repo UI coverage.
+4g. **Next:** CosmOS Ring-3 backend implementation (RDFS file/rename/job/
    input adapters) and remaining editor polish: system clipboard/IME,
    squiggle spans, native rename/fsync primitives, true MSDF typography.
 5. **AI (deferred want, not a need):** after the app is largely complete —
