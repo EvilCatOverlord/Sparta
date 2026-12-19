@@ -796,6 +796,13 @@
     [=:[.:body:[M:sp_tabs:tab]]:body]
     [X:1]]]
 
+; Adopt externally changed file content in memory without writing the file.
+[F:sp_tab_adopt_body@1:tab:i32:body:s:i32:
+  [Seq:
+    [I:[|:[<:tab:0]:[>=:tab:[.:ntabs:[M:sp_state:0]]]]:[X:0]:[N:]]
+    [=:[.:body:[M:sp_tabs:tab]]:body]
+    [X:1]]]
+
 [F:sp_json_str@1:s:s:s:
   [Seq:
     [=:n:[C:len:s]]

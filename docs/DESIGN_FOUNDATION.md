@@ -390,3 +390,36 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
 - **Debt:** true MSDF typography, token-level colored spans/error squiggles,
   system clipboard/IME, atomic writes and file watching, and hub scrolling for
   large libraries remain.
+
+---
+
+## 14. Slice-3d syntax spans, hub scroll and external reload
+
+- **Rich color runs:** Accretion nodes carry up to 32 colored spans
+  (`acc_text_add_span`, 24 bytes each in a pointer-owned table). The glyph
+  builder selects the first span covering a byte, otherwise the node base
+  color, so a single label stays one layout/click target while its glyphs
+  carry multiple colors.
+- **Asterism source palette:** comments muted, brackets accent, declaration
+  and call heads (`F`, `C`, `=`, `I`, `L`, `X`, …) accent-2, `[Ch:…]` and
+  `{{S:…}}` payloads teal, other code primary. Structural checker error lines
+  switch the whole line to danger red and skip spans until the error is
+  fixed, giving an immediate gutter-free error cue while diagnostic rows
+  stay amber. Markdown source highlights inline backtick spans teal on top of
+  line roles.
+- **Hub scrolling:** the hub card rows now sit in a transparent clipped
+  scroll view (`hub_scroll_node`); the live loop routes wheel deltas to the
+  document scroll in document mode and to the hub scroll in hub mode. Card
+  rows keep the 250 px height and 3/2/1 column breakpoints. This removes the
+  fixed-viewport limit for larger libraries; the scrollbar is not drawn
+  because Accretion's scroll view currently only provides wheel scrolling
+  and clipping.
+- **External edits:** active file checks run at most every 300 ms, only in
+  document mode with no modal open. Differences are adopted into memory
+  without writing back, the editor reloads with the caret position preserved
+  (undo history resets), and code pages invalidate compiler status and
+  re-arm the debounced check. The UI shows the new content on the next frame;
+  no toast is shown yet.
+- **Debt:** token spans are not used in the code preview or Markdown preview
+  (line-level roles there), no squiggles, no workspace/manifest watcher, and
+  atomic writes still need an upstream rename primitive.

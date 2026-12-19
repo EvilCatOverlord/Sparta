@@ -6,14 +6,15 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 3c is implemented and runnable (2026-12-19). The hub,
+> **Status:** slice 3d is implemented and runnable (2026-12-19). The hub,
 > ranked search, nested document workspace, editable multiline pages with
 > undo/redo + autosave, Markdown/Asterism preview, New Tab / New Document /
 > Page Actions flows, internal clipboard + auto-indent, fast structural
-> diagnostics, **debounced background `asterism-s2` checks with multi-error
-> diagnostics**, a visible selection highlight, responsive document/hub
-> layouts, **semantic colored typography**, and a **live dark/light theme
-> switch** all work in the native Accretion/Vulkan window.
+> diagnostics, debounced background `asterism-s2` checks with multi-error
+> diagnostics, a visible selection highlight, responsive document/hub
+> layouts, semantic colored typography with **token-level syntax spans**,
+> a live dark/light theme switch, **hub card scrolling**, and **external file
+> change reload** all work in the native Accretion/Vulkan window.
 
 ## Screens
 
@@ -71,7 +72,8 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
 - **Hub.** Cards for each loaded document with titles, descriptions,
   tab/Asterism counts, dynamic document/tab counts, and open actions. Cards
   reflow from 3 → 2 → 1 columns as the window narrows (breakpoints 1100 px
-  and 760 px) and use a tighter 250 px row height.
+  and 760 px), use a tighter 250 px row height, and live in a clipped scroll
+  view so libraries taller than the viewport scroll with the wheel.
 - **Theme switch.** Sidebar buttons on both hub and document views toggle
   between `dark.m10theme` and `light.m10theme` live; the theme path is kept
   in app state and all surfaces, glows, controls, highlights, and text roles
@@ -99,6 +101,17 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   roles: Markdown headings render in accent/accent-2, list lines in accent-2,
   blockquotes secondary, code-fence lines teal; Asterism comment lines are
   muted and declarations are accent-2. Markdown code blocks render in teal.
+- **Token-level syntax spans.** Accretion now supports up to 32 colored spans
+  per label. The source editor highlights Asterism comments (muted), `[Ch:…]`
+  and `{{S:…}}` payloads (teal), brackets (accent), declaration/call heads
+  (accent-2), and inline Markdown backtick spans (teal); structural checker
+  error lines render red until fixed. Span colors follow the active
+  dark/light theme.
+- **External file changes.** A throttled file poll (300 ms) compares the
+  active page's backing file with the in-memory body. External edits are
+  adopted into the store without being written back, reloaded into the open
+  editor while preserving the caret offset, and invalidate/re-schedule the
+  compiler result. Manifest/new-document changes still require reopening.
 - **Responsive document widths.** Editor chunk width and Markdown/Asterism
   preview wrap widths are computed from the current window width, so document
   and hub views stay readable down to compact window sizes. On a 900×700
@@ -145,10 +158,11 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
 - **Semantic status color:** page meta and diagnostics use real glyph color:
   `COMPILER OK` green, `COMPILER ERRORS`/save failure red, structural issues
   and pending/compiling amber, unavailable checker amber; compiler error
-  rows are red and structural rows amber. In code preview/editor, comments
-  are muted and declarations accented.
-- Still planned: token-level syntax facets/squiggle spans, MSDF typography
-  for code, system clipboard + IME, and file watching/atomic writes.
+  rows are red and structural rows amber. In the source editor, comments,
+  brackets, `[Ch:]`/`{{S:}}` payloads, and declaration heads use token spans;
+  structural diagnostic lines turn red until fixed.
+- Still planned: squiggle spans, MSDF typography for code, system clipboard +
+  IME, and atomic writes.
 
 ### Core store & UI foundation
 - Schema-aware bounded manifest parser, path traversal/extension rejection,
@@ -192,7 +206,7 @@ src/core/editor.ast          multiline buffer, caret/selection, undo/redo, I/O
 src/core/asterism_check.ast  structural checker + asterism-s2 log parser
 tests/test_core.ast          store, search, malformed manifests, round-trip
 tests/test_editor.ast        buffer, motion, insert/delete, undo/redo, auto-indent, files
-tests/test_store_tabs.ast    tab insertion shift, rename, reorder, delete/reparent
+tests/test_store_tabs.ast    tab insertion shift, rename, reorder, delete/reparent, adopt
 tests/test_asterism.ast      structural diagnostics + compiler log parsing
 tests/fixtures/              malformed manifests for diagnostics tests
 workspace/                   demo workspace (3 documents, 11 tabs)
@@ -218,8 +232,12 @@ deps/                        tracked symlinks to sibling repos
    1024-glyph budget, semantic text roles, live dark/light theme switch with
    palette-aware surfaces, colored diagnostics/status, and responsive hub
    card reflow.
-   Remaining editor polish: system clipboard/IME, token-level facets and
-   squiggles, atomic writes + file watching, true MSDF typography.
+3d. **Slice 3d (done):** Accretion colored text spans (up to 32 per label),
+   token-level Asterism/Markdown source highlighting, structural error-line
+   coloring, scrollable hub library, external file-change detection/reload
+   with caret preservation, store in-memory body adoption.
+   Remaining editor polish: system clipboard/IME, atomic writes, squiggle
+   spans, manifest/workspace watching, true MSDF typography.
 4. **Slice 4:** repository/code workspaces, CosmOS portability pass.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
@@ -234,8 +252,9 @@ deps/                        tracked symlinks to sibling repos
 Sparta consumes these through `deps/` symlinks. Upstream work made so far:
 - Accretion HUD font bakes lowercase and ASCII punctuation (`d1bf8c0`).
 - Accretion nodes carry per-node glyph color (`acc_set_text_color` /
-  `acc_text_color_explicit`) and the glyph placement buffer is 1024 entries
-  (`072ad8c`).
+  `acc_text_color_explicit`), the glyph placement buffer is 1024 entries,
+  and nodes support up to 32 colored text spans (`acc_text_clear_spans` /
+  `acc_text_add_span`) (`072ad8c`, `87995b4`).
 - Nebula Wayland key events snapshot held modifiers (`d239c05`); the same
   patch is present in Accretion's nested `deps/nebula` checkout used by
   Accretion's include graph.

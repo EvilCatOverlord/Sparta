@@ -1,6 +1,6 @@
 # Sparta Specification
 
-**Status:** living specification — slice 3c implemented 2026-12-19
+**Status:** living specification — slice 3d implemented 2026-12-19
 **Repo:** `Sparta` (private; no license chosen yet)
 **Siblings used as dependencies:** `AsterismLang`, `Accretion`, `Nebula (Graphics API)`
 
@@ -168,6 +168,11 @@ for all remaining tabs** (`sp_chain_depth`) because descendants of
 reparented children change level. Tests cover rename, sibling reorder,
 delete-with-reparent across three docs, and save/reload.
 
+**External body adoption.** `sp_tab_adopt_body(tab, body)` replaces only the
+in-memory `.body` string without touching disk; the test suite confirms the
+file on disk stays unchanged. The app's external-change watcher uses it when
+the backing file differs from the loaded body.
+
 ### 3.3 Persistence behavior
 
 - Every edit calls `sp_tab_set_body`: writes the tab file immediately
@@ -236,7 +241,9 @@ wrap fewer columns in narrower windows and cap at 88 columns at 1280 px.
   tab count, Asterism page count, open button. Card rows are 250 px high and
   reflow by window width: 3 columns at ≥1100 px, 2 columns at ≥760 px, 1
   column below; the final row pads missing slots with invisible spacers so
-  cards keep consistent width.
+  cards keep consistent width. Rows live inside a clipped `acc_scroll_view`
+  (`hub_scroll_node` at `ap+212`); the live loop forwards wheel deltas to it
+  in hub mode so libraries taller than the viewport scroll.
 - Sidebar shows workspace summary, dynamic `N DOCS` / `N TABS`, `New
   Document`, a **Switch to Light / Switch to Dark** theme button, and the
   local-only note.
@@ -289,7 +296,10 @@ with Clear.
     lines secondary, fence lines muted, body primary.
   - Asterism source/preview: comment lines starting with `;` (after leading
     spaces) muted; declaration lines starting with `[F:` accent-2; other
-    code primary. (Line-level facets; token-level spans remain future work.)
+    code primary. In the source editor, token spans additionally color
+    `[Ch:…]` and `{{S:…}}` payloads teal, brackets accent, declaration/call
+    heads accent-2, and inline Markdown backtick spans teal. Structural
+    diagnostic lines use danger red and skip token spans until fixed.
   - Structural diagnostics amber; compiler error rows red.
   - Overlines accent, titles primary, secondary text secondary, stats/captions
     muted, tree active/inactive rows primary/secondary, buttons use ghost
@@ -395,8 +405,9 @@ editor ptr (128..135), editor_tab (148), modal kind, modal input node,
 save state, Asterism result ptr (152), compiler checked tab/status (160/164),
 compile due ns (168..175), compile generation/job tab/job generation
 (176/180/184), selection records ptr (192), selection overlay base/count/used
-(200/204/208). Typed `SpaStrings` holds query, modal, workspace, `tpath`
-(current theme path), clipboard, compiler summary and diagnostic list.
+(200/204/208), hub scroll node (212), external-watch last check ns (216..223).
+Typed `SpaStrings` holds query, modal, workspace, `tpath` (current theme
+path), clipboard, compiler summary and diagnostic list.
 
 ### 6.3 Typography, glyph budget and color
 
@@ -417,10 +428,20 @@ light), warning (#FFC56E dark / #9A5A00 light), and code (#61D6D6 dark /
 #0A6B6D light). `spa_theme_text` runs after each scene build and gives any
 uncolored visible label the theme's primary ink, so every label works in
 both themes. Text remains bitmap HUD styling; true TTF-derived MSDF
-typography (variable weights, shaped text, exact measurement) and token-level
-colored spans/squiggles remain the next typography milestones. Selection
-uses translucent overlay rectangles behind glyphs (accent tint in dark mode,
-paler blue in light mode). See `docs/DESIGN_FOUNDATION.md`.
+typography (variable weights, shaped text, exact measurement) and squiggle
+decorations remain the next typography milestones.
+
+**Spans.** Accretion `87995b4` adds per-node colored text spans:
+`acc_text_clear_spans`, `acc_text_add_span(ctx,nid,start,end,r,g,b,a)` (max
+32 spans, 24 bytes each in a pointer-owned 768-byte table at node `+248`
+with count at `+244`). `acc_text_place_run` selects the first matching span
+for each byte index, otherwise the node's base color; span buffers are freed
+in `acc_destroy`. Sparta's source editor adds spans via `spa_facet_code`
+(comments, `[Ch:]`/`{{S:}}` payloads, brackets, directive heads) and
+`spa_facet_md` (inline backtick spans), using the same role palette.
+
+Selection uses translucent overlay rectangles behind glyphs (accent tint in
+dark mode, paler blue in light mode). See `docs/DESIGN_FOUNDATION.md`.
 
 ### 6.4 Theme tokens and switching
 
@@ -439,6 +460,28 @@ buttons use accent/danger tokens directly. Border strokes use cool glass
 tints in dark mode and soft blue-gray strokes in light mode. Radius and
 shadow opacity still come from the theme. Reduced-motion remains a no-op
 because scenes rebuild instead of animating.
+
+### 6.5 External change watching
+
+The live loop calls `spa_watch_tick(ap)` before `spa_compile_tick` and before
+drawing. At most once per 300 ms (`clock_ns` against `ap+216`) while in
+document mode with no modal open, it stats and reads the active tab's backing
+file, compares it with the in-memory body, and if they differ:
+
+1. skips changes larger than the 16 KiB editor buffer limit;
+2. calls `sp_tab_adopt_body` so the store/search body matches disk without
+   writing the file back;
+3. if editing, reloads the editor buffer with `ed_set_text` (which clears
+   undo/redo) and restores the previous caret offset clamped by
+   `ed_set_caret`;
+4. for code pages, cancels/invalidates compiler state and schedules a
+   debounced check in edit mode or runs a synchronous check in preview;
+5. returns 1 so the live loop rebuilds the UI.
+
+The UI test writes an external change to the active code file, runs
+`spa_watch_tick`, and verifies body/editor adoption, compiler invalidation,
+and pending check scheduling. Manifest/new-document changes are not watched
+yet; the file is reopened/polled only for the active page.
 
 ---
 
@@ -479,23 +522,26 @@ because scenes rebuild instead of animating.
   `!! CODE: detail`; missing compiler binary is handled cleanly.
 - **Colored diagnostics and facets:** compiler rows red, structural rows
   amber, meta status semantic; comments muted, declarations accent-2,
-  Markdown headings/lists/blockquotes/fences colored by role.
+  Markdown headings/lists/blockquotes/fences colored by role. Source-editor
+  token spans color Asterism `[Ch:…]`/`{{S:…}}` payloads, brackets, and
+  directive heads, and Markdown inline backticks. Structural diagnostic
+  lines turn danger red until fixed.
 - **Page actions:** Rename (display title only), Move Up/Move Down among
   siblings, Delete with confirmation and child reparenting; deleting a
   document's only remaining tab is refused.
 - **Editing ergonomics:** auto-indent newline, internal clipboard
-  copy/cut/paste over selection, visible selection overlay, responsive
-  editor/preview wrap widths and hub card reflow, live dark/light theme
-  switch, undo/redo, autosave.
+  copy/cut/paste over selection, visible selection overlay, source token
+  spans, structural error-line coloring, external file-change reload,
+  responsive editor/preview wrap widths and hub card reflow, live dark/light
+  theme switch, undo/redo, autosave.
 
 **Planned (editor depth):**
-- Token-level colored spans and error squiggles (currently line-level
-  colors only), MSDF typography, inline error line jump from compiler
-  diagnostics (log currently lacks line numbers).
+- Error squiggle decorations/underline spans, MSDF typography, inline error
+  line jump from compiler diagnostics (log currently lacks line numbers).
 - Tolerant incremental parse tree with form/call awareness, bracket matching,
   folds.
 - System clipboard, IME, mouse drag selection, word delete, search-in-page,
-  atomic temp+rename writes, file watcher.
+  atomic temp+rename writes, manifest/workspace file watching.
 
 ---
 
@@ -529,17 +575,17 @@ By explicit user direction AI waits until the app is largely complete.
 | 3 | Authoritative `asterism-s2` checks, auto-indent, internal clipboard, rename/move/delete page actions with depth-safe reparenting | **done** (2026-12-19) |
 | 3b | Debounced non-blocking idle compiler checks + multi-diagnostic parsing/display, stale-job discard, visible selection highlight overlay, responsive document wrap widths | **done** (2026-12-19) |
 | 3c | Per-node colored glyphs upstream, 1024-glyph budget, semantic text roles, colored diagnostics/facets, live dark/light theme switch, responsive hub card reflow | **done** (2026-12-19) |
-| 3d | Remaining editor polish: system clipboard/IME, token-level colored spans/squiggles, atomic writes, file watching, true MSDF typography | next |
+| 3d | Colored text spans upstream (32/label), token-level source syntax highlighting, structural error-line color, scrollable hub, external file-change watcher/reload, store body adoption | **done** (2026-12-19) |
+| 3e | Remaining editor polish: system clipboard/IME, error squiggles, atomic writes, manifest/workspace watching, true MSDF typography | next |
 | 4 | Repository/code workspaces + CosmOS portability pass | planned |
 | 5 | AI panel (deferred want): GUI provider/model settings, effort levels, transport, streaming | after app largely complete |
 
-### Slice 3c acceptance (current)
+### Slice 3d acceptance (current)
 
-- Upstream Accretion (`072ad8c`) adds per-node glyph colors
-  (`acc_set_text_color`, explicit flag/getter) and a 1024-glyph placement
-  buffer; `tests/test_accretion.ast` verifies node color reaches glyph
-  placements (`ok accretion_glyph_color=0.8`) and the Accretion live GPU
-  suite passes.
+- Upstream Accretion (`87995b4`) adds colored text spans
+  (`acc_text_clear_spans`, `acc_text_add_span`, max 32 per node, span table
+  freed on scene destroy); `test_accretion` verifies base color is preserved
+  and span bytes 1..2 override glyph colors (`ok accretion_text_spans=0.1`).
 - `tools/build.sh` compiles app + 4 headless test binaries.
 - `tools/check.sh` passes:
   - `test_core` — load, tree ordering/depth, search ranking, malformed
@@ -547,18 +593,18 @@ By explicit user direction AI waits until the app is largely complete.
   - `test_editor` — geometry, motion, word/page, selection, range text,
     middle insert tail shift, auto-indent newline, undo/redo, file round-trip.
   - `test_store_tabs` — tab insertion shift across docs, rename, sibling
-    reorder, delete with reparent + depth recompute, reload intact.
-  - `test_asterism` — structural diagnostics and compiler log parsing
-    (single/multiple errors, maxn, duplicates, wrapper-only, empty).
+    reorder, delete with reparent + depth recompute, reload intact, and
+    `sp_tab_adopt_body` in-memory adoption without rewriting disk.
+  - `test_asterism` — structural diagnostics and compiler log parsing.
   - app `--ui-test` — cards/search/edit/undo/redo, internal clipboard,
-    selection overlay creation + click mapping, New Tab/Document, Page
-    actions, synchronous compiler check, debounced background checks with
-    stale-job discard and async diagnostics, and theme toggle dark → light →
-    dark (`theme=1`). No `/tmp/sparta_cc_*` files remain.
-- `tools/check.sh --gpu` renders 13 offscreen Vulkan frames: 9 dark shots
-  plus light-theme hub, document preview, selection, and New Tab sheet.
-- Visual QA at 900×700 confirmed two-column hub reflow and document/preview
-  wrapping without horizontal clipping.
+    selection overlay, New Tab/Document, Page actions, synchronous compiler
+    check, debounced background checks with stale-job discard and async
+    diagnostics, dark → light → dark theme toggle, token-span presence in
+    the code editor, external file change reloaded into body/editor with
+    compiler status invalidated and check rescheduled, and narrow 700 px
+    hub reflow to one column with vertical overflow and wheel scroll
+    (`theme=1 scroll=1 watch=1`). No `/tmp/sparta_cc_*` files remain.
+- `tools/check.sh --gpu` renders 13 offscreen Vulkan frames (dark and light).
 - Live Wayland smoke run exits 0.
 
 ---
@@ -568,8 +614,9 @@ By explicit user direction AI waits until the app is largely complete.
 1. **Asterism compiler diagnostics:** background checks run 650 ms after
    typing pauses; compiler output supplies code/detail text but no line
    numbers, so there is no inline jump for compiler rows; repeated log
-   entries are deduplicated. Structural rows are amber and compiler rows red,
-   but highlighting is line-level without squiggles or token spans yet.
+   entries are deduplicated. Structural rows are amber and compiler rows red;
+   source token spans and red structural error lines exist, but compiler
+   errors are not mapped to lines and there are no squiggle decorations yet.
 2. **Bitmap HUD font** remains the biggest visual gap to Tauri-grade polish:
    fixed 5×7 glyphs, white-table-derived monospace advance, no weights or
    shaped kerning; true MSDF typography is still needed. The glyph placement
@@ -580,15 +627,20 @@ By explicit user direction AI waits until the app is largely complete.
    not exact column, selection overlay capped at 64 visible chunks and
    relies on monospace 9.1 px advance (will need rework for MSDF), buffer
    capped at 16 KiB, undo snapshots full-buffer. Auto-indent matches leading
-   spaces only (no bracket-aware indent). Document wrap widths and hub card
-   columns are responsive, but top toolbar/breadcrumb rows can still
-   overflow on very narrow windows (<~640 px), and the 1-column hub only
-   fits two 250 px rows vertically without scrolling.
-4. **Persistence:** not atomic, no file watcher/external-change handling, no
-   delete of a document's last tab (refused), no unsaved indicator (autosave
-   every edit). Rename changes display title only, not file path. Compiler
-   temp cleanup spawns `/bin/rm -f` because Asterism's `unlink` builtin
-   passes stale `rdx` as `unlinkat` flags (upstream fix pending).
+   spaces only (no bracket-aware indent). Token spans are capped at 32 per
+   label and only the source editor applies them (preview stays line-level).
+   Document wrap widths and hub card columns are responsive and the hub
+   scrolls, but top toolbar/breadcrumb rows can still overflow on very narrow
+   windows (<~640 px).
+4. **Persistence:** writes are still non-atomic (no temp+rename builtin).
+   The active page is polled every 300 ms for external changes; manifest or
+   new-document changes are not watched, external edits larger than 16 KiB
+   are ignored, and a keystroke arriving between external write and poll can
+   still overwrite the external edit. No deletion of a document's last tab
+   (refused), no unsaved indicator (autosave every edit). Rename changes
+   display title only, not file path. Compiler temp cleanup spawns
+   `/bin/rm -f` because Asterism's `unlink` builtin passes stale `rdx` as
+   `unlinkat` flags (upstream fix pending).
 5. **Dynamic counts/list growth:** hub reflow tested with 3 docs at 1280 and
    900 px; many docs require more vertical space than the fixed content
    region provides (no hub scroll yet) and very long titles still clip.
