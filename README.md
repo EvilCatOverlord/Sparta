@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 4 first pass is implemented and runnable (2026-12-19).
+> **Status:** slice 4b is implemented and runnable (2026-12-19).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, internal clipboard + auto-indent, fast
@@ -15,8 +15,9 @@ until the app itself is largely complete.
 > document/hub layouts, semantic colored typography with token-level syntax
 > spans, a live dark/light theme switch, hub card scrolling, atomic file
 > replacement, active-file and workspace change watching, external file
-> change reload, and a **repository / code workspace browser** all work in
-> the native Accretion/Vulkan window.
+> change reload, and a **repository / code workspace** with folders-first
+> browsing, in-place editing/autosave, compiler checks and live file/folder
+> watching all work in the native Accretion/Vulkan window.
 
 ## Screens
 
@@ -38,9 +39,13 @@ Offscreen 1280×800 frames from the current build:
 |---|---|
 | ![Selection highlight](docs/screenshots/selection.png) | ![New Tab modal](docs/screenshots/new-tab.png) |
 
-| Repository folder browser | Repository code editor |
+| Repository folder browser | Repository code editor (compiler OK) |
 |---|---|
 | ![Repository browser](docs/screenshots/repo-list.png) | ![Repository code editor](docs/screenshots/repo-file.png) |
+
+Repository source preview with compiler diagnostics:
+
+![Repository preview with compiler diagnostics](docs/screenshots/repo-preview.png)
 
 Light theme (switched from the sidebar):
 
@@ -59,8 +64,8 @@ Accretion, Nebula). No vendored source, no C glue, no network at runtime.
 
 ```bash
 tools/build.sh          # compile build/sparta + 4 headless test binaries
-tools/check.sh          # all core suites + app probe + scripted UI test
-tools/check.sh --gpu    # also render 15 offscreen Vulkan frames (dark + light + repo)
+tools/check.sh          # all core suites + app probe + both scripted UI tests
+tools/check.sh --gpu    # also render 16 offscreen Vulkan frames (dark + light + repo)
 tools/run.sh            # launch the live Wayland window (Esc closes)
 tools/run.sh 3          # render three frames and exit (smoke run)
 tools/run.sh 3 workspace deps/accretion/bin/themes/dark.m10theme .   # open repo mode on launch
@@ -158,21 +163,40 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   6) where any local folder path can be opened as a code workspace without
   importing or copying files. An optional 4th `tools/run.sh` argument (or
   7th CLI argument to `build/sparta`) opens repository mode directly.
-- **Folder browser.** Directories are listed alphabetically (hidden dot
-  entries skipped, up to 48 entries), with folder rows accent-colored and
-  suffixed `/`; `Up` navigates to the parent, `Back to Hub` returns to the
-  document hub. `rentries` tracks the current listing for click-to-open.
+- **Folder browser.** Directories are listed **folders first**, then files,
+  each alphabetically (hidden dot entries skipped, up to 48 entries).
+  Folder rows are accent-colored with a `/` suffix; `Up` navigates to the
+  parent, `Back to Hub` returns to the document hub. `rentries` tracks the
+  current listing for click-to-open.
 - **File editing.** Clicking a file up to 16 KiB opens it directly in the
-  editor (Markdown or plain code). Edits autosave atomically to the original
-  file; `.ast` files use the same token-level syntax spans as document code
-  pages. `Edit`/`Preview` toggles source and preview; `Files` returns to the
-  folder listing. Files 16–64 KiB open read-only in preview truncated to
-  16 KiB; files larger than 64 KiB and invalid paths show a red `!!` error
-  in the listing/modal.
-- **Limits of this first repository pass:** repository `.ast` files are not
-  submitted to `asterism-s2` yet, files are not watched for external
-  changes, the browser has no create/rename/delete operations, and the list
-  is flat (no recursive tree/filter yet).
+  shared editor (Markdown or plain code) with undo/redo, selection overlays,
+  and token spans (`.ast`/code). Edits autosave atomically to the original
+  file. `Edit`/`Preview` toggles both ways; `Files` returns to the folder
+  listing. Files 16–64 KiB open read-only in preview truncated to 16 KiB
+  (the Edit/Check toggle is hidden and action 5 is ignored); files larger
+  than 64 KiB and invalid paths show a red `!!` error in the listing/modal.
+- **Repository compiler checks.** Non-Markdown code files ≤16 KiB are compiled
+  with `asterism-s2`: synchronously on open, when toggling to Preview, via a
+  `Check` button, and debounced 650 ms after edits (including a background
+  job). Meta shows `/ COMPILER OK`, `/ COMPILER ERRORS`,
+  `/ CHECKER UNAVAILABLE`, `/ COMPILING...` or `/ CHECK PENDING`; preview
+  renders up to six `!!` diagnostic rows. Library `.ast` files without a
+  `main` report the compiler's `LOWER_MAIN_MISSING` error as expected.
+  Read-only files larger than 16 KiB are not compiled automatically to avoid
+  diagnostic flooding on non-source content.
+- **Live watching.** A 300 ms repository watcher runs while browsing or
+  viewing a file: folder content changes (add/remove/rename, including new
+  folders) relist and re-sort folders-first; external changes to an open file
+  are adopted into the editor with caret preservation and rechecked;
+  deleting or growing an open file past 64 KiB closes back to the listing
+  with a red message. Autosave updates the file signature so idle ticks skip
+  re-reading and never clear a clean check. Read-only previews refresh on
+  external changes without running the compiler.
+- **Still ahead:** no in-app create/rename/delete yet, no recursive
+  tree/filter, flat listing capped at 48, binary-looking files within size
+  limits are shown as text, external file detection keys on size + 1 s mtime
+  before comparing content on ≤16 KiB buffers, and Back to Hub does not
+  restore the previous repository view.
 
 ### Asterism mode
 - **Fast structural checker** (`src/core/asterism_check.ast`) runs on every
@@ -277,12 +301,15 @@ deps/                        tracked symlinks to sibling repos
 3e. **Slice 3e (done):** atomic sibling-temp + rename writes (verified no
    `.tmp` left), workspace listing/manifest watcher that reloads the library
    at the hub.
-4. **Slice 4 (first pass done):** repository/code workspace mode: Open
-   Repository modal + optional CLI/repo arg, sorted folder browser, in-place
+4. **Slice 4 (done):** repository/code workspace mode: Open Repository
+   modal + optional CLI/repo arg, folder browser, in-place
    editing/autosave/preview with token spans, size guards and error rows.
-4b. **Next:** finish repository depth (compile check for `.ast`, watcher,
-   create/rename/delete, recursive tree/filter) and do the CosmOS
-   portability pass.
+4b. **Slice 4b (done):** repository compiler checks (sync, Preview toggle,
+   Check button, debounced background, diagnostic rows), folders-first
+   ordering, live folder/file watching with caret-preserving adoption and
+   read-only preview refresh, stop-flag directory scans.
+4c. **Next:** repository create/rename/delete and recursive tree/filter;
+   CosmOS portability pass.
    Remaining editor polish: system clipboard/IME, squiggle spans, native
    rename/fsync primitives, true MSDF typography.
 5. **AI (deferred want, not a need):** after the app is largely complete —

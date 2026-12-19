@@ -473,7 +473,40 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   engine and atomic autosave; `save_state` drives the meta warning on failure.
   Sizes: ≤16 KiB edit; 16–64 KiB read-only preview (truncated to 16 KiB);
   >64 KiB refused with a red row in the listing.
-- **Debt:** repository `.ast` files do not trigger compiler checks yet, there
-  is no repository file watcher, no new-file/rename/delete controls, no
-  recursive tree/search, entries are not sorted folders-first, and binary
-  files under the size limits can show as text.
+- **Debt:** no new-file/rename/delete controls, no recursive tree/search,
+  read-only >16 KiB files are not compiled, and binary files under the size
+  limits can show as text. (Folders-first ordering, compiler checks and
+  watching landed in slice 4b; see section 17.)
+
+
+---
+
+## 17. Slice-4b repository depth: checks, watchers, folders-first
+
+- **Folder ordering and signs.** Repository listings sort folders before
+  files, then alphabetically (ASCII), with hidden dot entries skipped and a
+  48-entry visible cap. Folders keep accent text and a `/` suffix; files stay
+  primary. The same order drives `rentries`, click indices, arrow/up
+  navigation, and the folder watcher's relist so an externally added folder
+  jumps to the folder block.
+- **Repository compiler chrome.** Editable code files (`.ast` and other
+  non-`.md` files ≤16 KiB) show the document editor's `Check` button and
+  status suffixes in the meta line: `/ COMPILER OK` (success), `/ COMPILER
+  ERRORS` (danger), `/ CHECKER UNAVAILABLE` (warning), `/ COMPILING...` and
+  `/ CHECK PENDING` (warning). Read-only files hide `Edit`/`Preview` and
+  `Check`, so 16–64 KiB files are clearly preview-only. Preview mode renders
+  up to six red `!! CODE: detail` rows above the source, while editing keeps
+  the status line only. `Edit`/`Preview` is a true two-way toggle for
+  editable files.
+- **Live repository feedback.** While browsing with no modal open, a folder
+  listing relists within 300 ms of external adds/removes/renames. An open
+  file picks up external edits into the editor, preserves the clamped caret,
+  and rechecks code; an idle tick after autosave does not clear the check.
+  Removing an open file or growing it past 64 KiB closes back to the listing
+  with a red message. Read-only previews refresh from disk on external
+  changes without running the compiler.
+- **Debt:** no create/rename/delete controls, no recursive tree/filter,
+  read-only >16 KiB files are not compiled, library modules without `main`
+  show the compiler's `LOWER_MAIN_MISSING` error, external file detection
+  relies on a 1-second mtime + size signature before content comparison, and
+  the repository view is not restored when returning from the hub.

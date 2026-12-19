@@ -1,6 +1,6 @@
 # Sparta Specification
 
-**Status:** living specification — slice 4 first pass (repository workspace) implemented 2026-12-19
+**Status:** living specification — slice 4b (repository compiler checks, watchers, folders-first listing) implemented 2026-12-19
 **Repo:** `Sparta` (private; no license chosen yet)
 **Siblings used as dependencies:** `AsterismLang`, `Accretion`, `Nebula (Graphics API)`
 
@@ -389,51 +389,115 @@ While a modal is open only its own confirm/cancel/action codes are accepted.
 `mode` (`ap+8`) is `0` hub, `1` document workspace, `2` repository
 workspace. Repository state lives in `SpaStrings`: `rpath` (current folder),
 `rentries` (newline-separated sorted visible entries), `rfile` (open file
-full path, empty while browsing). Optional CLI `argv[6]` / `tools/run.sh`
-fourth argument opens repository mode on launch via `spa_repo_open`.
+full path, empty while browsing). `ap+232` holds the i64 repository signature:
+for a folder listing a hash of all `dirent` names, for an open file the
+`stat_size`/`stat_mtime` signature (`size * 1000003 + mtime`, masked to 61
+bits). Optional CLI `argv[6]` / `tools/run.sh` fourth argument opens
+repository mode on launch via `spa_repo_open`.
 
 - **Open:** action 36 opens modal 6 (`spa_modal_open_repo`), a sheet with a
   folder-path input and `Open Folder` (action 31) / `Cancel` (action 13).
   `spa_repo_open(ap, path)` trims trailing slashes, validates `stat_mode`
-  exists and has `S_IFMT == S_IFDIR`, sets mode 2, clears compiler/modal
-  state, and calls `spa_repo_list`. Failures set `lmsg` (`folder path is
-  empty`, `folder not found`, `path is not a folder`) shown red in the
-  modal, and return 0. Enter in modal 6 confirms.
-- **Listing:** `spa_repo_list` scans `dirent(rpath, k)` for `k < 4096`,
-  skips empty/name starting `.`, keeps up to 48 entries, and inserts each
-  name in sorted order into `rentries` via `spa_str_less` (ASCII
-  lexicographic). `spa_build_repo` renders each entry as a fill-width
-  subtle button with action 32 + index; folders get `/` suffix and accent
-  text, files primary text. `Empty folder` appears when `rentries` is empty;
-  `lmsg` (if set by a failed open/size guard) renders red above the list.
-  `Up` (action 33) goes to `spa_path_parent` or closes an open file; top bar
-  label shows `REPOSITORY / FOLDER`.
+  exists and has `S_IFMT == S_IFDIR`, sets mode 2, clears modal/editing/save
+  state and compiler state (`ap+160=-1`, `ap+164=0`, cancel pending
+  debounce/generation), and calls `spa_repo_list`. Failures set `lmsg`
+  (`folder path is empty`, `folder not found`, `path is not a folder`)
+  shown red in the modal, and return 0. Enter in modal 6 confirms.
+- **Listing:** `spa_repo_list` scans `dirent(rpath, k)` for `k < 4096` with a
+  `stop` flag that ends the scan at the first empty name (Asterism `[Break]`
+  in this nested branch is a no-op and kept iterating all 4096 slots, so
+  directory scans now use stop flags). It computes the folder hash
+  (`h = h*131 + len`, each byte `h = h*131 + byte`, `h = h*131 + 47`),
+  skips empty names and names starting `.`, keeps up to 48 visible entries,
+  and inserts each into `rentries` **folders first, then files, each ASCII
+  lexicographic** (`spa_repo_is_dir` stats `spa_path_join(rpath, name)`).
+  The hash is stored at `ap+232`. `spa_build_repo` renders each entry as a
+  fill-width subtle button with action 32 + index; folders get a `/` suffix
+  and accent text, files primary text. `Empty folder` appears when
+  `rentries` is empty; `lmsg` (if set by a failed open/size guard/removed
+  file) renders red above the list. `Up` (action 33) goes to
+  `spa_path_parent` or closes an open file; top bar label shows
+  `REPOSITORY / FOLDER`.
 - **Opening entries:** `spa_repo_enter_entry(ap, idx)` scans `rentries` to
   line `idx`, joins the name to `rpath`, stats it; folders become the new
-  `rpath` and relist, files call `spa_repo_open_file`. Files larger than
-  65,536 bytes are rejected with `file too large for the editor`.
+  `rpath`, clear file/editing/message/check state and relist; files call
+  `spa_repo_open_file`. Files larger than 65,536 bytes are rejected with
+  `file too large for the editor`. `spa_repo_open_file` validates, stores
+  `rfile`, clears `lmsg`/diagnostics via `spa_repo_reset_check` (cancel
+  debounce/generation, `ap+160=-1`, `ap+164=0`, clear `ldiag`), stores the
+  file signature at `ap+232`, loads files ≤16 KiB into the shared editor
+  (`spa_repo_load_editor`, editing=1), and for 16–64 KiB files sets
+  editing=0, save_state=0, editor_tab=-1 (read-only preview). For code files
+  (`spa_active_kind(ap)==2`, i.e. non-`.md`) of ≤16 KiB it then runs a
+  synchronous `spa_compile_check`; larger read-only files are not compiled.
 - **File view:** `rfile` non-empty switches to `REPOSITORY / FILE`: title is
-  the file basename, top bar has `Edit`/`Preview` (action 5) and `Files`
-  (action 34), meta shows editing/autosave or preview/read-only status.
-  `spa_active_kind(ap)` returns Markdown kind for `.md`, otherwise plain code
-  (kind 2). Files ≤16 KiB load into the shared editor buffer
-  (`spa_repo_load_editor`) in edit mode; 16–64 KiB files open read-only in
-  preview (body read and truncated to 16 KiB). Editing reuses
+  the file basename; top bar shows `Edit`/`Preview` (action 5) and `Check`
+  (action 22, code files only) only when the file is ≤16 KiB, plus `Files`
+  (action 34) always. `spa_toggle_view` implements action 5 for document and
+  repository modes: in repository edit→preview it sets editing=0,
+  save_state=0, runs a synchronous compile check for code, and clears the
+  modal; preview→edit reloads the editor from disk via
+  `spa_repo_load_editor` only when the file is ≤16 KiB, so read-only
+  16–64 KiB previews ignore action 5 and hide the toggle. Meta shows
+  editing/autosave or read-only/preview status and, for code, appends
+  compiler status (`COMPILER OK`, `COMPILER ERRORS`, `CHECKER
+  UNAVAILABLE`, `COMPILING...`, `CHECK PENDING`). Preview renders Markdown
+  via `spa_md_render` or plain code via `spa_code_render` with the same
+  responsive wrap widths as document preview; for code, `spa_compile_render`
+  renders diagnostics when the checked target matches `-2`. Editing reuses
   `spa_editor_key`, `spa_edit_render`, selection overlay, and token spans;
-  `spa_editor_save` branches on mode 2 to `sp_write_file(rfile, body)` and
-  sets `save_state` (no tab manifest/compiler involvement). `Preview`
-  renders Markdown via `spa_md_render` or plain code via `spa_code_render`
-  with the same responsive wrap widths as document preview. `Files`
-  (action 34) clears `rfile`/editing but keeps `rpath`/`rentries`.
+  `spa_editor_save` branches on mode 2 to atomic `sp_write_file(rfile, body)`
+  and sets `save_state` (no tab manifest). `Files` (action 34) clears
+  `rfile`/editing/save, clears message and check state, and calls
+  `spa_repo_list` to refresh the listing and hash.
+- **Repository compiler checks:** `spa_compile_schedule`, `spa_compile_check`,
+  `spa_compile_start_job`, `spa_compile_tick`, and `spa_compile_render`
+  generalize a checked/job target: `>=0` document tab, `-2` repository file,
+  `-1` none. A repository compile target requires mode 2, non-empty `rfile`,
+  and `spa_active_kind==2`. `spa_compile_check` derives `src=rfile`, target
+  `-2`, and runs synchronously on editable code-file open, Preview toggle,
+  the `Check` button (action 22), and external-change adoption. The 650 ms
+  debounced background job flow is shared (detached shell, done marker, gen
+  check): job target `-2` is applied only if still in mode 2 with the same
+  open edit buffer, active code kind, and matching generation; stale results
+  are discarded. Status is stored at `ap+160=-2` / `ap+164`; `ldiag` and
+  `lmsg` feed `spa_compile_render` (up to six `!!` rows) in preview. Read-only
+  files >16 KiB are intentionally not compiled automatically, and library
+  `.ast` files without `main` report the compiler's `LOWER_MAIN_MISSING`
+  error. `spa_repo_reset_check` runs on open/navigation/file close.
+- **Watchers:** `spa_watch_tick` routes mode 2 (when no modal is open) to
+  `spa_repo_watch_tick(ap, now)` using the shared 300 ms `ap+216` gate.
+  Folder view: `spa_repo_dir_sig(rpath)` hashes `dirent` names (including
+  hidden entries) with the same integer hash; a difference from `ap+232`
+  calls `spa_repo_list` and returns 1. File view: stats `rfile`; if missing
+  or >64 KiB, sets `lmsg` (`file was removed from disk` / `file too large
+  for the editor`), closes the file, resets check state, relists, and
+  returns 1. Otherwise it compares `spa_repo_file_sig(rfile)` with
+  `ap+232`; equal signatures return 0 without reading the file (idle ticks
+  are cheap and do not disturb a clean check). On signature change it stores
+  the new signature, then:
+  - for files ≤16 KiB with an editor buffer, reads the file and compares it
+    with editor text; if different, adopts disk text with `ed_set_text`
+    preserving the caret offset clamped to the new length, sets
+    save_state=0, resets compiler state, and marks changed;
+  - otherwise (read-only >16 KiB preview, or no editor buffer) resets
+    compiler state and marks changed so the preview rebuilds from disk;
+  - when changed and the file is code ≤16 KiB, schedules the debounce in
+    edit mode and runs a synchronous check; returns 1.
+  `spa_editor_save` updates `ap+232` after a successful write and schedules
+  the debounced code check, so autosave does not look like an external edit.
+  The document active-file watcher and workspace watcher still run only in
+  modes 1 and 0.
 - **Back to Hub:** sidebar action 3 clears mode/editing and returns to the
   document hub; repository browsing never copies files into the workspace.
-- **Watchers:** active-file watcher and workspace watcher only run in modes
-  1 and 0 respectively; repository files are not polled yet.
-- **Known limits:** no `asterism-s2` checks for repository `.ast` files, no
-  file create/rename/delete, no recursive subtree/filter, listing capped at
-  48 entries, binary-looking files within size limits are shown as text, and
-  no external-change detection while a repository file is open.
-
+- **Known limits:** no in-app create/rename/delete, no recursive
+  tree/filter; flat listing capped at 48 non-hidden entries; binary-looking
+  files within size limits are shown as text; read-only files >16 KiB and
+  `.md` files are not compiled; file change detection uses a 1-second mtime
+  + size signature before comparing content, so a same-size edit landing in
+  the same second can be missed; the repository watcher runs only while no
+  modal is open; `Back to Hub` does not restore the previous repository
+  view.
 ---
 
 ## 6. Application architecture
@@ -469,9 +533,12 @@ save state, Asterism result ptr (152), compiler checked tab/status (160/164),
 compile due ns (168..175), compile generation/job tab/job generation
 (176/180/184), selection records ptr (192), selection overlay base/count/used
 (200/204/208), hub scroll node (212), external-watch last check ns (216..223),
-workspace-watch last check ns (224..231). Typed `SpaStrings` holds query,
-modal, workspace, `tpath` (current theme path), `wssig` (workspace watch
-signature), clipboard, compiler summary and diagnostic list.
+workspace-watch last check ns (224..231), repository signature i64
+(232..239; folder name hash or open-file size/mtime signature). Compiler
+checked/job targets use `-2` for a repository file (`-1` none). Typed
+`SpaStrings` holds query, modal, workspace, `tpath` (current theme path),
+`wssig` (workspace watch signature), repository path/entries/open-file,
+clipboard, compiler summary and diagnostic list.
 
 ### 6.3 Typography, glyph budget and color
 
@@ -556,9 +623,20 @@ baseline, and return 1 so the live loop rebuilds the hub. The UI test creates
 `ext-doc/.sparta/manifest.json` + `home.md` externally, ticks the watcher,
 and verifies doc count increments by one (`wswatch=1`). Manifest changes are
 detected on the next hub tick, not while editing a document; deleted docs
-and renames likewise appear after returning to the hub. Repository mode
-(`mode 2`) is not polled by either watcher: an open repository file relies on
-manual `Files`/reopen to see external changes.
+and renames likewise appear after returning to the hub.
+
+**Repository watching.** In mode 2 with no modal open, `spa_watch_tick`
+delegates to `spa_repo_watch_tick(ap, now)` under the same 300 ms
+`ap+216` gate (see §5.5). Folder view compares an integer hash of `dirent`
+names with `ap+232` and relists when entries are added/removed/renamed.
+File view first checks `stat_size`/`stat_mtime` against `ap+232`, skipping
+disk reads on idle ticks; on change it reads and adopts ≤16 KiB content into
+the editor with caret preservation (clearing undo), rechecks code ≤16 KiB,
+or refreshes a >16 KiB read-only preview without compiling. Autosave updates
+`ap+232` so its own writes are not treated as external changes. The UI repo
+suite tests external file adoption, external file addition, external folder
+addition with folders-first ordering, and an idle tick after autosave that
+leaves a clean check untouched (`repowatch=1`).
 
 ---
 
@@ -573,18 +651,22 @@ manual `Files`/reopen to see external changes.
   rows show `! LINE r:c - message`; click jumps to the line in edit mode.
 - **Immediate authoritative check:** `spa_compile_check` runs
   `deps/asterism/bin/asterism-s2 <file> <tmp.out>` through `/bin/sh -c`
-  synchronously when opening a code tab, toggling Edit → Preview, or pressing
-  `Check`. It cancels any pending debounce and supersedes in-flight jobs via
-  the generation counter.
-- **Debounced background checks:** edit saves on code pages invalidate the
-  compiler result and call `spa_compile_schedule` (due = monotonic
-  `clock_ns() + 650 ms`). `spa_compile_tick` runs in the live frame loop:
+  synchronously when opening a code tab or editable repository code file
+  ≤16 KiB, toggling Edit → Preview, or pressing `Check`. It cancels any
+  pending debounce and supersedes in-flight jobs via the generation counter.
+  Repository targets use `-2`; read-only >16 KiB repository files are not
+  compiled automatically.
+- **Debounced background checks:** edit saves on document code pages and
+  editable repository code files invalidate the compiler result and call
+  `spa_compile_schedule` (due = monotonic `clock_ns() + 650 ms`; repo job
+  target `-2`). `spa_compile_tick` runs in the live frame loop:
   when due and no job is active it starts a detached background check
   (`/bin/sh -c '( cc src out >/dev/null 2> log; echo __SPARTA_EXIT:$? >>
   log; echo 1 > done ) &'`), reaps the short outer shell, and records
   `job_tab`/`job_gen`. Subsequent frames poll `stat_mode(done)` without
   blocking; when `done` exists the log is read, result applied only if the
-  tab is current and `job_gen == generation`, and temp files are removed
+  target (current tab or open repository file) is still current and
+  `job_gen == generation`, and temp files are removed
   (through `/bin/rm -f`, because Asterism's `unlink` builtin leaves stale
   `rdx` as `unlinkat` flags). Edits during a job bump the generation and arm
   a new due time; stale results are discarded and the replacement starts
@@ -656,10 +738,11 @@ By explicit user direction AI waits until the app is largely complete.
 | 3e | Atomic sibling-temp + rename writes, workspace listing/manifest watcher with hub reload | **done** (2026-12-19) |
 | 3f | Remaining editor polish: system clipboard/IME, error squiggles, native rename/fsync, true MSDF typography | next |
 | 4 | Repository/code workspace: Open Repository sheet + optional CLI repo arg, sorted folder browsing, in-place edit/autosave/preview with token spans, 16 KiB edit / 64 KiB preview size guards, error rows | **first pass done** (2026-12-19) |
-| 4b | Repository follow-ups (`.ast` compile checks, watcher, create/rename/delete, recursive tree/filter) + CosmOS portability pass | next |
+| 4b | Repository compiler checks (sync/Preview/Check/debounced, diagnostics), folders-first listing, live folder/file watcher with caret adoption and read-only preview refresh, stop-flag directory scans | **done** (2026-12-19) |
+| 4c | Repository create/rename/delete, recursive tree/filter; CosmOS portability pass | next |
 | 5 | AI panel (deferred want): GUI provider/model settings, effort levels, transport, streaming | after app largely complete |
 
-### Slice 4 first-pass acceptance (current)
+### Slice 4b acceptance (current)
 
 - Upstream Accretion (`87995b4`) colored text spans remain covered by
   `test_accretion` (`ok accretion_text_spans=0.1`, zero validation errors).
@@ -673,18 +756,33 @@ By explicit user direction AI waits until the app is largely complete.
     with reparent + depth recompute, reload intact, `sp_tab_adopt_body`
     in-memory adoption, no leftover `.tmp` after manifest saves.
   - `test_asterism` — structural diagnostics and compiler log parsing.
-  - app `--ui-test` — cards/search/edit/undo/redo, internal clipboard,
-    selection overlay, New Tab/Document, Page actions, synchronous and
-    debounced compiler checks, theme toggle, token-span presence, external
-    file change reload, narrow hub scroll, external document folder
-    detection, and repository workspace: Open Repository modal open/cancel,
-    invalid path error message, open workspace root as repository, enter
-    sorted folder, open Markdown file in editor, insert a character and
-    verify autosave hits disk, Preview toggle, Files return, open `.ast`
-    file with code kind, and Back to Hub (`theme=1 scroll=1 watch=1
-    wswatch=1 repo=1`).
-- `tools/check.sh --gpu` renders 15 offscreen Vulkan frames: 9 dark, 4 light,
-  and 2 repository workspace frames (`repo-list.ppm`, `repo-file.ppm`).
+  - app `--ui-test` (fresh `ui_workspace`) — cards/search/edit/undo/redo,
+    internal clipboard, selection overlay, New Tab/Document, Page actions,
+    synchronous and debounced compiler checks, theme toggle, token-span
+    presence, external file change reload, narrow hub scroll, external
+    document folder detection, and repository basics: Open Repository modal
+    open/cancel, invalid path error, open workspace root, folders-first
+    listing prefix, enter folder, open Markdown edit/autosave, Preview toggle,
+    Files return, open `hello.ast` as code with synchronous `COMPILER OK`
+    (`ap+160=-2`, `ap+164=1`), Back to Hub
+    (`theme=1 scroll=1 watch=1 wswatch=1 repo=1`).
+  - app `--ui-test-repo` (fresh `repo_workspace`) — Open Repository modal
+    open/cancel, invalid path error, root open with folders-first prefix,
+    sorted folder listing, open `hello.ast` code (sync check clean, preview
+    toggle both ways, actions 5/22/34 present), broken edit diagnostics
+    (`PARSER_EXTRA_CLOSING_BRACKET`, status 2), preview diagnostic build,
+    preview→edit reload, backspace fix and save, debounced background job
+    targeting `-2` applying clean, idle watcher tick after autosave leaving
+    the clean check untouched, external file edit adopting into the editor
+    and rechecking, Files close, folder watcher relisting an externally
+    added `medium.md` and an externally created `zzz/` folder (folders-first
+    prefix), 20 KB `medium.md` opening read-only with action 5 ignored and
+    hidden in the UI, 76.8 KB `huge.md` rejected with `file too large` and
+    no open file (`repocheck=1 repowatch=1 repolist=1 reposize=1`).
+- `tools/check.sh --gpu` renders 16 offscreen Vulkan frames: 9 dark, 4 light,
+  and 3 repository workspace frames (`repo-list.ppm`, `repo-file.ppm` showing
+  `hello.ast` with compiler OK, and `repo-preview.ppm` showing a repository
+  `.ast` preview with compiler diagnostic rows).
 - Live Wayland smoke runs exit 0 for dark document mode, light theme, and
   repository mode (`tools/run.sh 3 workspace "" .`).
 
@@ -731,12 +829,16 @@ By explicit user direction AI waits until the app is largely complete.
 6. **Single window; dark and light themes; no dialogs beyond inline modal
    sheets.** Theme invalid paths fall back to no-op on toggle; custom themes
    without a `dark.m10theme`/`light.m10theme` suffix cannot toggle.
-7. **Repository workspace (first pass):** sorted flat listing capped at 48
-   non-hidden entries; no recursive tree/filter/file creation/rename/delete;
-   files ≤16 KiB edit, 16–64 KiB preview read-only truncated, >64 KiB
-   rejected; binary files within size limits can appear as text; no
-   `asterism-s2` checks for repository `.ast` files; no external-change
-   watcher while a repository file is open; Back to Hub does not restore the
-   previous repository view. **CosmOS portability pass still ahead.**
-8. **AI, remaining repo depth and editor polish still ahead; AI last.**
+7. **Repository workspace:** folders-first flat listing capped at 48
+   non-hidden entries; no in-app create/rename/delete, no recursive
+   tree/filter; files ≤16 KiB edit, 16–64 KiB preview read-only truncated,
+   >64 KiB rejected; binary files within size limits can appear as text;
+   read-only >16 KiB and `.md` files are not compiled automatically; library
+   `.ast` files without `main` report `LOWER_MAIN_MISSING`; file change
+   detection compares a 1-second mtime + size signature before reading
+   content (same-size same-second external edits can be missed); the repo
+   watcher runs only while no modal is open; Back to Hub does not restore
+   the previous repository view. **CosmOS portability pass still ahead.**
+8. **AI, remaining repo depth (create/rename/delete, recursive tree/filter)
+   and editor polish still ahead; AI last.**
 9. **Licensing** intentionally undecided; repositories private.

@@ -11,6 +11,7 @@ rm -rf build/test_tmp
 mkdir -p build/test_tmp/roundtrip
 cp -R workspace build/test_tmp/tabs_ws
 cp -R workspace build/test_tmp/ui_workspace
+cp -R workspace build/test_tmp/repo_workspace
 
 ./build/test_core
 ./build/test_editor
@@ -22,6 +23,7 @@ cp -R workspace build/test_tmp/ui_workspace
 ACC="$ROOT/deps/accretion/bin"
 THEME="$ACC/themes/dark.m10theme"
 ./build/sparta --ui-test "$THEME" build/test_tmp/ui_workspace
+./build/sparta --ui-test-repo "$THEME" build/test_tmp/repo_workspace
 
 want_gpu=0
 if [ "${1:-}" = "--gpu" ] || [ "${SPARTA_GPU_TESTS:-0}" = "1" ]; then
@@ -47,11 +49,12 @@ if [ "$want_gpu" = "1" ]; then
   ./build/sparta --shot "$OUT/selection-light.ppm" "$SPV" "$NREF" "$LIGHT" workspace 5 0 0 ""
   ./build/sparta --shot "$OUT/modal-tab-light.ppm" "$SPV" "$NREF" "$LIGHT" workspace 3 0 0 "Sprint Notes"
   ./build/sparta --shot "$OUT/repo-list.ppm" "$SPV" "$NREF" "$THEME" workspace 6 0 0 "."
-  ./build/sparta --shot "$OUT/repo-file.ppm" "$SPV" "$NREF" "$THEME" workspace 7 0 0 ".|src/core/search.ast"
-  for f in hub search document asterism editor selection code modal-tab modal-doc hub-light document-light selection-light modal-tab-light repo-list repo-file; do
+  ./build/sparta --shot "$OUT/repo-file.ppm" "$SPV" "$NREF" "$THEME" workspace 7 0 0 ".|workspace/asterism-guide/hello.ast"
+  ./build/sparta --shot "$OUT/repo-preview.ppm" "$SPV" "$NREF" "$THEME" workspace 8 0 0 ".|src/core/search.ast"
+  for f in hub search document asterism editor selection code modal-tab modal-doc hub-light document-light selection-light modal-tab-light repo-list repo-file repo-preview; do
     test "$(wc -c < "$OUT/$f.ppm")" -ge 3000000
   done
-  echo "ok sparta_gpu_shots (15 offscreen frames)"
+  echo "ok sparta_gpu_shots (16 offscreen frames)"
 fi
 
 echo "ok sparta_checks"
