@@ -6,16 +6,17 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 3e is implemented and runnable (2026-12-19). The hub,
-> ranked search, nested document workspace, editable multiline pages with
-> undo/redo + autosave, Markdown/Asterism preview, New Tab / New Document /
-> Page Actions flows, internal clipboard + auto-indent, fast structural
-> diagnostics, debounced background `asterism-s2` checks with multi-error
-> diagnostics, a visible selection highlight, responsive document/hub
-> layouts, semantic colored typography with token-level syntax spans, a live
-> dark/light theme switch, hub card scrolling, **atomic file replacement**,
-> **active-file and workspace change watching**, and **external file change
-> reload** all work in the native Accretion/Vulkan window.
+> **Status:** slice 4 first pass is implemented and runnable (2026-12-19).
+> The hub, ranked search, nested document workspace, editable multiline pages
+> with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
+> Document / Page Actions flows, internal clipboard + auto-indent, fast
+> structural diagnostics, debounced background `asterism-s2` checks with
+> multi-error diagnostics, a visible selection highlight, responsive
+> document/hub layouts, semantic colored typography with token-level syntax
+> spans, a live dark/light theme switch, hub card scrolling, atomic file
+> replacement, active-file and workspace change watching, external file
+> change reload, and a **repository / code workspace browser** all work in
+> the native Accretion/Vulkan window.
 
 ## Screens
 
@@ -37,6 +38,10 @@ Offscreen 1280×800 frames from the current build:
 |---|---|
 | ![Selection highlight](docs/screenshots/selection.png) | ![New Tab modal](docs/screenshots/new-tab.png) |
 
+| Repository folder browser | Repository code editor |
+|---|---|
+| ![Repository browser](docs/screenshots/repo-list.png) | ![Repository code editor](docs/screenshots/repo-file.png) |
+
 Light theme (switched from the sidebar):
 
 | Light hub | Light Markdown preview |
@@ -55,9 +60,10 @@ Accretion, Nebula). No vendored source, no C glue, no network at runtime.
 ```bash
 tools/build.sh          # compile build/sparta + 4 headless test binaries
 tools/check.sh          # all core suites + app probe + scripted UI test
-tools/check.sh --gpu    # also render 13 offscreen Vulkan frames (dark + light)
+tools/check.sh --gpu    # also render 15 offscreen Vulkan frames (dark + light + repo)
 tools/run.sh            # launch the live Wayland window (Esc closes)
 tools/run.sh 3          # render three frames and exit (smoke run)
+tools/run.sh 3 workspace deps/accretion/bin/themes/dark.m10theme .   # open repo mode on launch
 ```
 
 Tested against the live Wayland + Vulkan 1.3 environment in the workspace.
@@ -146,6 +152,27 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   and recomputes depths; deleting a document's only tab is refused.
 - **Safe tab insertion.** Adding a tab to any earlier document shifts later
   tab ranges and parent indices coherently before saving manifests.
+
+### Repository / code workspaces
+- **Open a folder in place.** The hub sidebar adds **Open Repository** (modal
+  6) where any local folder path can be opened as a code workspace without
+  importing or copying files. An optional 4th `tools/run.sh` argument (or
+  7th CLI argument to `build/sparta`) opens repository mode directly.
+- **Folder browser.** Directories are listed alphabetically (hidden dot
+  entries skipped, up to 48 entries), with folder rows accent-colored and
+  suffixed `/`; `Up` navigates to the parent, `Back to Hub` returns to the
+  document hub. `rentries` tracks the current listing for click-to-open.
+- **File editing.** Clicking a file up to 16 KiB opens it directly in the
+  editor (Markdown or plain code). Edits autosave atomically to the original
+  file; `.ast` files use the same token-level syntax spans as document code
+  pages. `Edit`/`Preview` toggles source and preview; `Files` returns to the
+  folder listing. Files 16–64 KiB open read-only in preview truncated to
+  16 KiB; files larger than 64 KiB and invalid paths show a red `!!` error
+  in the listing/modal.
+- **Limits of this first repository pass:** repository `.ast` files are not
+  submitted to `asterism-s2` yet, files are not watched for external
+  changes, the browser has no create/rename/delete operations, and the list
+  is flat (no recursive tree/filter yet).
 
 ### Asterism mode
 - **Fast structural checker** (`src/core/asterism_check.ast`) runs on every
@@ -250,9 +277,14 @@ deps/                        tracked symlinks to sibling repos
 3e. **Slice 3e (done):** atomic sibling-temp + rename writes (verified no
    `.tmp` left), workspace listing/manifest watcher that reloads the library
    at the hub.
+4. **Slice 4 (first pass done):** repository/code workspace mode: Open
+   Repository modal + optional CLI/repo arg, sorted folder browser, in-place
+   editing/autosave/preview with token spans, size guards and error rows.
+4b. **Next:** finish repository depth (compile check for `.ast`, watcher,
+   create/rename/delete, recursive tree/filter) and do the CosmOS
+   portability pass.
    Remaining editor polish: system clipboard/IME, squiggle spans, native
    rename/fsync primitives, true MSDF typography.
-4. **Slice 4:** repository/code workspaces, CosmOS portability pass.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

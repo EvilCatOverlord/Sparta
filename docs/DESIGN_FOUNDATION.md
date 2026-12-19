@@ -447,3 +447,33 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
 - **Debt:** native rename/fsync, real conflict detection when both the editor
   and an external process write within the poll window, workspace watching
   while inside a document, and system clipboard/IME remain.
+
+---
+
+## 16. Slice-4 repository / code workspace
+
+- **Entry points:** hub sidebar gains `Open Repository` between New Document
+  and the theme toggle, opening a sheet with folder-path input and
+  `Open Folder` / `Cancel`. Failures show a red error line in the sheet
+  (`folder path is empty`, `folder not found`, `path is not a folder`).
+  `tools/run.sh [frames] [workspace] [theme] [repo]` can launch directly in
+  repository mode; Back to Hub still returns to the document library.
+- **Folder browser visual:** reuses doc-sidebar geometry (236 px, glass card,
+  blue overline, muted captions, theme switch, autosave note). Main area has
+  a top bar (`Up` on folder listings; `Edit`/`Preview` + `Files` on a file),
+  overline `REPOSITORY / FOLDER` or `REPOSITORY / FILE`, large title, and a
+  meta line with the full path. Entries are full-width subtle buttons:
+  folders accent + `/` suffix, files primary; hidden dot entries are skipped
+  and the visible list caps at 48 sorted names. `.` is presented as
+  `Local Repository` / `(launch folder)` so command-line repo launches do not
+  show a bare dot as the title.
+- **File view:** Markdown keeps the existing heading/accent/code-fence roles;
+  all other files use the code renderer/editor and Asterism token spans when
+  they contain Asterism syntax. Editing uses the same caret/highlight/undo
+  engine and atomic autosave; `save_state` drives the meta warning on failure.
+  Sizes: ≤16 KiB edit; 16–64 KiB read-only preview (truncated to 16 KiB);
+  >64 KiB refused with a red row in the listing.
+- **Debt:** repository `.ast` files do not trigger compiler checks yet, there
+  is no repository file watcher, no new-file/rename/delete controls, no
+  recursive tree/search, entries are not sorted folders-first, and binary
+  files under the size limits can show as text.

@@ -1,6 +1,6 @@
 # Sparta Specification
 
-**Status:** living specification — slice 3e implemented 2026-12-19
+**Status:** living specification — slice 4 first pass (repository workspace) implemented 2026-12-19
 **Repo:** `Sparta` (private; no license chosen yet)
 **Siblings used as dependencies:** `AsterismLang`, `Accretion`, `Nebula (Graphics API)`
 
@@ -252,8 +252,8 @@ wrap fewer columns in narrower windows and cap at 88 columns at 1280 px.
   workspace watcher (§6.5) reloads the library when document folders or
   manifests change on disk.
 - Sidebar shows workspace summary, dynamic `N DOCS` / `N TABS`, `New
-  Document`, a **Switch to Light / Switch to Dark** theme button, and the
-  local-only note.
+  Document`, `Open Repository` (modal 6), a **Switch to Light / Switch to
+  Dark** theme button, and the local-only note.
 - Search scans tab titles, document titles, and bodies case-insensitively.
   Ranking keeps title bands above body hits:
 
@@ -374,9 +374,65 @@ Each rebuild zeroes a 2048-byte map from retained node id to `(action,arg)`:
 | 27 / 28 | move current page up / down among siblings |
 | 29 | open Delete confirmation sheet |
 | 30 | toggle dark/light theme (`dark.m10theme` ↔ `light.m10theme`) |
+| 31 | confirm Open Repository modal (`arg` unused; reads `modal` string) |
+| 32 | open repository entry by sorted-listing index (`arg`) |
+| 33 | repository `Up` (file → its listing, folder → parent folder) |
+| 34 | repository `Files` (close open file back to its listing) |
+| 36 | open Open Repository sheet from hub sidebar |
 
-Modal ids: 1 New Tab, 2 New Document, 3 Page Actions, 4 Rename, 5 Delete confirm.
+Modal ids: 1 New Tab, 2 New Document, 3 Page Actions, 4 Rename, 5 Delete
+confirm, 6 Open Repository.
 While a modal is open only its own confirm/cancel/action codes are accepted.
+
+### 5.5 Repository / code workspace
+
+`mode` (`ap+8`) is `0` hub, `1` document workspace, `2` repository
+workspace. Repository state lives in `SpaStrings`: `rpath` (current folder),
+`rentries` (newline-separated sorted visible entries), `rfile` (open file
+full path, empty while browsing). Optional CLI `argv[6]` / `tools/run.sh`
+fourth argument opens repository mode on launch via `spa_repo_open`.
+
+- **Open:** action 36 opens modal 6 (`spa_modal_open_repo`), a sheet with a
+  folder-path input and `Open Folder` (action 31) / `Cancel` (action 13).
+  `spa_repo_open(ap, path)` trims trailing slashes, validates `stat_mode`
+  exists and has `S_IFMT == S_IFDIR`, sets mode 2, clears compiler/modal
+  state, and calls `spa_repo_list`. Failures set `lmsg` (`folder path is
+  empty`, `folder not found`, `path is not a folder`) shown red in the
+  modal, and return 0. Enter in modal 6 confirms.
+- **Listing:** `spa_repo_list` scans `dirent(rpath, k)` for `k < 4096`,
+  skips empty/name starting `.`, keeps up to 48 entries, and inserts each
+  name in sorted order into `rentries` via `spa_str_less` (ASCII
+  lexicographic). `spa_build_repo` renders each entry as a fill-width
+  subtle button with action 32 + index; folders get `/` suffix and accent
+  text, files primary text. `Empty folder` appears when `rentries` is empty;
+  `lmsg` (if set by a failed open/size guard) renders red above the list.
+  `Up` (action 33) goes to `spa_path_parent` or closes an open file; top bar
+  label shows `REPOSITORY / FOLDER`.
+- **Opening entries:** `spa_repo_enter_entry(ap, idx)` scans `rentries` to
+  line `idx`, joins the name to `rpath`, stats it; folders become the new
+  `rpath` and relist, files call `spa_repo_open_file`. Files larger than
+  65,536 bytes are rejected with `file too large for the editor`.
+- **File view:** `rfile` non-empty switches to `REPOSITORY / FILE`: title is
+  the file basename, top bar has `Edit`/`Preview` (action 5) and `Files`
+  (action 34), meta shows editing/autosave or preview/read-only status.
+  `spa_active_kind(ap)` returns Markdown kind for `.md`, otherwise plain code
+  (kind 2). Files ≤16 KiB load into the shared editor buffer
+  (`spa_repo_load_editor`) in edit mode; 16–64 KiB files open read-only in
+  preview (body read and truncated to 16 KiB). Editing reuses
+  `spa_editor_key`, `spa_edit_render`, selection overlay, and token spans;
+  `spa_editor_save` branches on mode 2 to `sp_write_file(rfile, body)` and
+  sets `save_state` (no tab manifest/compiler involvement). `Preview`
+  renders Markdown via `spa_md_render` or plain code via `spa_code_render`
+  with the same responsive wrap widths as document preview. `Files`
+  (action 34) clears `rfile`/editing but keeps `rpath`/`rentries`.
+- **Back to Hub:** sidebar action 3 clears mode/editing and returns to the
+  document hub; repository browsing never copies files into the workspace.
+- **Watchers:** active-file watcher and workspace watcher only run in modes
+  1 and 0 respectively; repository files are not polled yet.
+- **Known limits:** no `asterism-s2` checks for repository `.ast` files, no
+  file create/rename/delete, no recursive subtree/filter, listing capped at
+  48 entries, binary-looking files within size limits are shown as text, and
+  no external-change detection while a repository file is open.
 
 ---
 
@@ -500,7 +556,9 @@ baseline, and return 1 so the live loop rebuilds the hub. The UI test creates
 `ext-doc/.sparta/manifest.json` + `home.md` externally, ticks the watcher,
 and verifies doc count increments by one (`wswatch=1`). Manifest changes are
 detected on the next hub tick, not while editing a document; deleted docs
-and renames likewise appear after returning to the hub.
+and renames likewise appear after returning to the hub. Repository mode
+(`mode 2`) is not polled by either watcher: an open repository file relies on
+manual `Files`/reopen to see external changes.
 
 ---
 
@@ -597,31 +655,38 @@ By explicit user direction AI waits until the app is largely complete.
 | 3d | Colored text spans upstream (32/label), token-level source syntax highlighting, structural error-line color, scrollable hub, external file-change watcher/reload, store body adoption | **done** (2026-12-19) |
 | 3e | Atomic sibling-temp + rename writes, workspace listing/manifest watcher with hub reload | **done** (2026-12-19) |
 | 3f | Remaining editor polish: system clipboard/IME, error squiggles, native rename/fsync, true MSDF typography | next |
-| 4 | Repository/code workspaces + CosmOS portability pass | planned |
+| 4 | Repository/code workspace: Open Repository sheet + optional CLI repo arg, sorted folder browsing, in-place edit/autosave/preview with token spans, 16 KiB edit / 64 KiB preview size guards, error rows | **first pass done** (2026-12-19) |
+| 4b | Repository follow-ups (`.ast` compile checks, watcher, create/rename/delete, recursive tree/filter) + CosmOS portability pass | next |
 | 5 | AI panel (deferred want): GUI provider/model settings, effort levels, transport, streaming | after app largely complete |
 
-### Slice 3e acceptance (current)
+### Slice 4 first-pass acceptance (current)
 
-- Upstream Accretion (`87995b4`) provides colored text spans (32/node);
-  `test_accretion` verifies span override (`ok accretion_text_spans=0.1`) and
-  the live GPU suite passes with zero validation errors.
+- Upstream Accretion (`87995b4`) colored text spans remain covered by
+  `test_accretion` (`ok accretion_text_spans=0.1`, zero validation errors).
 - `tools/build.sh` compiles app + 4 headless test binaries.
 - `tools/check.sh` passes:
   - `test_core` — load, tree ordering/depth, search ranking, malformed
-    manifests/rollback, create/save/reload round-trip (through atomic writes).
+    manifests/rollback, create/save/reload round-trip (atomic writes).
   - `test_editor` — geometry, motion, word/page, selection, range text,
     middle insert tail shift, auto-indent newline, undo/redo, file round-trip.
   - `test_store_tabs` — tab insertion shift, rename, sibling reorder, delete
     with reparent + depth recompute, reload intact, `sp_tab_adopt_body`
-    in-memory adoption, and no leftover `manifest.json.tmp` after saving.
+    in-memory adoption, no leftover `.tmp` after manifest saves.
   - `test_asterism` — structural diagnostics and compiler log parsing.
   - app `--ui-test` — cards/search/edit/undo/redo, internal clipboard,
     selection overlay, New Tab/Document, Page actions, synchronous and
     debounced compiler checks, theme toggle, token-span presence, external
-    file change reload, narrow hub scroll, and external document folder
-    detection with workspace reload (`theme=1 scroll=1 watch=1 wswatch=1`).
-- `tools/check.sh --gpu` renders 13 offscreen Vulkan frames (dark + light).
-- Live Wayland smoke run exits 0.
+    file change reload, narrow hub scroll, external document folder
+    detection, and repository workspace: Open Repository modal open/cancel,
+    invalid path error message, open workspace root as repository, enter
+    sorted folder, open Markdown file in editor, insert a character and
+    verify autosave hits disk, Preview toggle, Files return, open `.ast`
+    file with code kind, and Back to Hub (`theme=1 scroll=1 watch=1
+    wswatch=1 repo=1`).
+- `tools/check.sh --gpu` renders 15 offscreen Vulkan frames: 9 dark, 4 light,
+  and 2 repository workspace frames (`repo-list.ppm`, `repo-file.ppm`).
+- Live Wayland smoke runs exit 0 for dark document mode, light theme, and
+  repository mode (`tools/run.sh 3 workspace "" .`).
 
 ---
 
@@ -666,5 +731,12 @@ By explicit user direction AI waits until the app is largely complete.
 6. **Single window; dark and light themes; no dialogs beyond inline modal
    sheets.** Theme invalid paths fall back to no-op on toggle; custom themes
    without a `dark.m10theme`/`light.m10theme` suffix cannot toggle.
-7. **AI, repo workspaces, CosmOS portability pass still ahead; AI last.**
-8. **Licensing** intentionally undecided; repositories private.
+7. **Repository workspace (first pass):** sorted flat listing capped at 48
+   non-hidden entries; no recursive tree/filter/file creation/rename/delete;
+   files ≤16 KiB edit, 16–64 KiB preview read-only truncated, >64 KiB
+   rejected; binary files within size limits can appear as text; no
+   `asterism-s2` checks for repository `.ast` files; no external-change
+   watcher while a repository file is open; Back to Hub does not restore the
+   previous repository view. **CosmOS portability pass still ahead.**
+8. **AI, remaining repo depth and editor polish still ahead; AI last.**
+9. **Licensing** intentionally undecided; repositories private.
