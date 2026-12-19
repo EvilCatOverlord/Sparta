@@ -1,6 +1,6 @@
 # Sparta Specification
 
-**Status:** living specification — slice 4d (repository folder management, root guard, `.ast`-only compiler checks) implemented 2026-12-19
+**Status:** living specification — slice 4e (repository recursive tree/filter, CosmOS portability boundary audit) implemented 2026-12-19
 **Repo:** `Sparta` (private; no license chosen yet)
 **Siblings used as dependencies:** `AsterismLang`, `Accretion`, `Nebula (Graphics API)`
 
@@ -391,6 +391,8 @@ Each rebuild zeroes a 2048-byte map from retained node id to `(action,arg)`:
 | 46 | confirm Rename Folder (`spa_repo_rename_folder`) |
 | 47 | open repository Delete Folder confirm sheet (modal 12; non-root folder view only) |
 | 48 | confirm Delete Folder (`spa_repo_delete_folder`) |
+| 49 | toggle repository recursive tree view (`ap+240`) and relist |
+| 50 | clear repository filter (`rfilter`) and focus the filter input |
 
 Modal ids: 1 New Tab, 2 New Document, 3 Page Actions, 4 Rename page, 5 Delete
 page confirm, 6 Open Repository, 7 New File, 8 Rename File, 9 Delete File
@@ -409,8 +411,11 @@ workspace. Repository state lives in `SpaStrings`: `rpath` (current folder),
 full path, empty while browsing). `ap+232` holds the i64 repository signature:
 for a folder listing a hash of all `dirent` names, for an open file the
 `stat_size`/`stat_mtime` signature (`size * 1000003 + mtime`, masked to 61
-bits), and `SpaStrings.rroot` stores the repository root path used for root
-guards. Optional CLI `argv[6]` / `tools/run.sh` fourth argument opens
+bits), `SpaStrings.rroot` stores the repository root path used for root
+guards, and `SpaStrings.rfilter` holds the repository filter query (≤120
+bytes). `ap+240` is the view mode (`0` flat folder, `1` recursive tree) and
+`ap+244` is the filter text-input node id (`-1` when the browse strip is not
+shown). Optional CLI `argv[6]` / `tools/run.sh` fourth argument opens
 repository mode on launch via `spa_repo_open`.
 
 - **Open:** action 36 opens modal 6 (`spa_modal_open_repo`), a sheet with a
@@ -438,7 +443,25 @@ repository mode on launch via `spa_repo_open`.
   (action 37), `New Folder` (action 43), `Up` (action 33; `spa_path_parent`
   or closes an open file, returns 0 at `rroot`), and — only when
   `rpath != rroot` — `Rename Folder` (action 45) and `Delete Folder` (action
-  47, danger); top bar label shows `REPOSITORY / FOLDER`.
+  47, danger); top bar label shows `REPOSITORY / FOLDER`. In folder view only
+  (`rfile` empty), a browse strip sits between the heading and the scroll
+  view: `FILTER` label, text input bound to `rfilter` (node stored at
+  `ap+244`, Accretion caps input at 120 bytes), `All Files` / `Folder View`
+  toggle button (action 49; active style when in tree mode), optional `Clear`
+  button (action 50, shown when `rfilter` is non-empty), and a status label
+  (`FLAT FOLDER` or `RECURSIVE TREE`, plus ` / FILTER: <query>` when
+  filtering). `spa_repo_list` is view-aware: flat mode keeps the existing
+  top-directory scan (48-entry cap, hash at `ap+232`); tree mode stores the
+  top-directory hash at `ap+232` and runs `spa_repo_tree_scan`, a bounded
+  queue walk over relative directory paths (up to 64 queued directories) that
+  inserts up to 120 non-hidden folders and files with relative-path names
+  (`folder/file`, folder entries sorted first, then files, both ASCII
+  lexicographic). Both modes then apply `spa_repo_apply_filter` when
+  `rfilter` is non-empty: it keeps lines whose text contains the query using
+  `spa_contains_ci` (ASCII case-insensitive substring; empty query keeps
+  all). The listing render loop now accepts up to 120 rows; empty states are
+  `No matching entries` when filtering and `No files in this folder tree`
+  for an empty recursive scan (otherwise `Empty folder`).
 - **Opening entries:** `spa_repo_enter_entry(ap, idx)` scans `rentries` to
   line `idx`, joins the name to `rpath`, stats it; folders become the new
   `rpath`, clear file/editing/message/check state and relist; files call
@@ -551,6 +574,29 @@ repository mode on launch via `spa_repo_open`.
   Only the currently open file or current folder can be renamed/deleted in
   this slice; row-level actions, multi-select and non-empty folder deletion
   are not implemented.
+- **Tree/filter interactions and focus:** opening a folder from either view
+  clears `rfilter`, sets `ap+240=0` and lists its flat contents; opening a
+  file keeps the current tree/filter so `Files` (action 34) returns to the
+  same filtered/tree listing; `Up` to a parent clears `rfilter` and keeps the
+  tree flag; `spa_repo_open` resets both pieces of view state. Clicking the
+  filter input focuses it through Accretion (`ap+244` node id); typed ASCII
+  keys route through `spa_process_key` in mode 2 when not editing: Backspace
+  removes the last `rfilter` byte and any `acc_on_char` hit appends the
+  character inside the positive-`ch` branch, calling
+  `spa_repo_filter_edit(ap, q)` which truncates to 120 bytes, stores the
+  filter, relists, sets the `ap+12` focus request and rebuilds. `spa_build`
+  resets `ap+244=-1` before building and, when `ap+12` is non-zero, focuses
+  `ap+96` in mode 0 or `ap+244` in mode 2 via `acc_input_sync_flags`, so focus
+  survives each rebuild while typing. Action 49 toggles `ap+240` and relists;
+  action 50 clears `rfilter`, requests focus and relists. Renaming a file uses
+  `spa_path_parent(old)` (not `rpath`) to build its target path, so files
+  opened from a nested tree rename in their own folder; folder actions still
+  operate on the current `rpath`. Watch semantics in tree mode remain keyed
+  on the top folder hash (`ap+232`): changes at the current folder refresh
+  the tree via `spa_repo_list`, but edits/additions inside a deeper subfolder
+  are not polled live while the tree is displayed — they appear when the
+  filter changes, the view toggles, Files/navigation runs, or a top-folder
+  change triggers the watcher.
 - **Repository compiler checks:** `spa_compile_schedule`, `spa_compile_check`,
   `spa_compile_start_job`, `spa_compile_tick`, and `spa_compile_render`
   generalize a checked/job target: `>=0` document tab, `-2` repository file,
@@ -595,9 +641,12 @@ repository mode on launch via `spa_repo_open`.
 - **Known limits:** rename/delete operate on the currently open regular file
   or current folder only (no row action menu or multi-select); folder delete
   is empty-only and the repository root is protected; folder actions are
-  hidden/disabled at the root and `Up` stops at the root; no recursive
-  tree/filter; flat listing capped at 48 non-hidden entries; binary-looking
-  files within size limits are shown as text; only `.ast` files ≤16 KiB are
+  hidden/disabled at the root and `Up` stops at the root; recursive tree view
+  is capped at 120 entries and 64 queued folders, flat listings at 48
+  non-hidden entries, and the filter is a 120-byte case-insensitive substring
+  (no glob/regex); tree-view watching only observes the top folder signature,
+  so deep nested changes require a refresh action; binary-looking files
+  within size limits are shown as text; only `.ast` files ≤16 KiB are
   compiled (other non-Markdown text files are plain code; read-only `.ast`
   >16 KiB and `.md` are not compiled); file change detection uses a 1-second
   mtime + size signature before comparing content, so a same-size edit
@@ -640,12 +689,14 @@ compile due ns (168..175), compile generation/job tab/job generation
 (176/180/184), selection records ptr (192), selection overlay base/count/used
 (200/204/208), hub scroll node (212), external-watch last check ns (216..223),
 workspace-watch last check ns (224..231), repository signature i64
-(232..239; folder name hash or open-file size/mtime signature). Compiler
-checked/job targets use `-2` for a repository file (`-1` none). Typed
-`SpaStrings` holds query, modal, workspace, `tpath` (current theme path),
-`wssig` (workspace watch signature), repository path/entries/open-file,
-`rroot` (repository root path for root guards), clipboard, compiler summary
-and diagnostic list.
+(232..239; folder name hash or open-file size/mtime signature), repository
+view mode i32 at +240 (`0` flat, `1` tree) and repository filter input node
+at +244 (`-1` when absent). Compiler checked/job targets use `-2` for a
+repository file (`-1` none). Typed `SpaStrings` holds query, modal,
+workspace, `tpath` (current theme path), `wssig` (workspace watch
+signature), repository path/entries/open-file, `rroot` (repository root path
+for root guards), `rfilter` (repository filter query), clipboard, compiler
+summary and diagnostic list.
 
 ### 6.3 Typography, glyph budget and color
 
@@ -746,7 +797,43 @@ addition with folders-first ordering, and an idle tick after autosave that
 leaves a clean check untouched (`repowatch=1`). The repo UI suite also drives
 the New File / Rename / Delete sheets through their real buttons and validates
 name rules, boilerplate contents and post-delete listing refresh
-(`repofiles=1`).
+(`repofiles=1`). In recursive tree mode the folder hash still covers only the
+top directory (`spa_repo_dir_sig`), so deep nested changes are picked up on
+the next filter edit, view toggle, Files/navigation or top-level folder
+change rather than within the 300 ms tick.
+
+### 6.6 CosmOS portability boundary
+
+Sparta's core logic is plain Asterism with no libc/C glue and no Wayland or
+Accretion imports in `src/core/*.ast`. The Linux build touches three guarded
+boundaries documented in `docs/COSMOS_PORTABILITY.md`:
+
+1. **Presentation/input** in `src/app.ast`: Nebula `nrt_wl_*` / `nrt_ctx_*` /
+   `nrt_image_*` / `nrt_buf_*` / `nrt_cmd_*` calls confined to `spa_run_live`,
+   `spa_draw`, `spa_cleanup` and `spa_shot`, plus the Accretion renderer/theme
+   and Wayland surface imports; Linux evdev key translation lives in
+   `spa_evdev_to_ascii`/`spa_ascii_shift` and the key handlers. CosmOS targets
+   replace these with the Accretion-B ring window/GPU and input service while
+   keeping every `spa_build*`/`spa_handle_click`/editor/repository function.
+2. **Filesystem/directory builtins** (`readfile`, `bopen`/`bwrite_buf`/`bclose`,
+   `stat_mode`/`stat_size`/`stat_mtime`, `dirent`, `mkdir`, `unlink`,
+   `proc_spawn`/`wait_status`, `ptr_alloc`/`ptr_free`, `clock_ns`): mapped to
+   RDFS v2 file/directory operations, a compiler/check job service, a CosmOS
+   monotonic timer and EDMM/heap allocation.
+3. **Host commands and scratch state:** `/bin/mv`, `/bin/rm`, `/bin/rmdir`,
+   `/bin/sh` + `deps/asterism/bin/asterism-s2`, `/bin/sleep` (tests only) and
+   `/tmp/sparta_cc*` scratch files are confined to named helper functions
+   (`sp_write_file`, `spa_mv`, `spa_rm`, `spa_rm_one`, `spa_rmdir`,
+   `spa_compile_check`, `spa_compile_start_job`, `spa_compile_tick`,
+   `spa_compile_cleanup`, and the two UI test sleeps).
+
+`tools/portability_check.py` (run from `tools/check.sh`) decodes `[Ch:...]`
+literals and fails on core presentation imports/identifiers, any `/bin/...`
+reference outside the allowed helper map, or any `/tmp/...` path outside the
+compiler helpers. `--report` prints the current boundary inventory. This is a
+static guard and bring-up map, not a CosmOS executable yet; suggested order is
+headless core `--probe` → headless UI state tests → native RDFS writes →
+compiler job service → Accretion-B presentation/input → RDFS theme assets.
 
 ---
 
@@ -853,61 +940,46 @@ By explicit user direction AI waits until the app is largely complete.
 | 4b | Repository compiler checks (sync/Preview/Check/debounced, diagnostics), folders-first listing, live folder/file watcher with caret adoption and read-only preview refresh, stop-flag directory scans | **done** (2026-12-19) |
 | 4c | Repository New File / Rename / Delete sheets with name validation and boilerplate bodies, `.ast`-only compiler gating, real-button repo test flows, New File screenshot | **done** (2026-12-19) |
 | 4d | Repository current-folder New Folder / Rename Folder / Delete Folder (empty-only) sheets, repository root path guard, `Up` stop at root, folder action GPU frame | **done** (2026-12-19) |
-| 4e | Repository recursive tree/filter; CosmOS portability pass | next |
+| 4e | Repository recursive tree view + live case-insensitive filter with focus retention and tree/filter tests; CosmOS portability boundary audit (`tools/portability_check.py`, `docs/COSMOS_PORTABILITY.md`) | **done** (2026-12-19) |
+| 4f | CosmOS Ring-3 backend implementation (RDFS file/rename/job/input adapters); editor polish: system clipboard/IME, squiggles, native rename/fsync, MSDF typography | next |
 | 5 | AI panel (deferred want): GUI provider/model settings, effort levels, transport, streaming | after app largely complete |
 
-### Slice 4d acceptance (current)
+### Slice 4e acceptance (current)
 
 - Upstream Accretion (`87995b4`) colored text spans remain covered by
   `test_accretion` (`ok accretion_text_spans=0.1`, zero validation errors).
 - `tools/build.sh` compiles app + 4 headless test binaries.
 - `tools/check.sh` passes:
-  - `test_core` — load, tree ordering/depth, search ranking, malformed
-    manifests/rollback, create/save/reload round-trip (atomic writes).
-  - `test_editor` — geometry, motion, word/page, selection, range text,
-    middle insert tail shift, auto-indent newline, undo/redo, file round-trip.
-  - `test_store_tabs` — tab insertion shift, rename, sibling reorder, delete
-    with reparent + depth recompute, reload intact, `sp_tab_adopt_body`
-    in-memory adoption, no leftover `.tmp` after manifest saves.
-  - `test_asterism` — structural diagnostics and compiler log parsing.
-  - app `--ui-test` (fresh `ui_workspace`) — cards/search/edit/undo/redo,
-    internal clipboard, selection overlay, New Tab/Document, Page actions,
-    synchronous and debounced compiler checks, theme toggle, token-span
-    presence, external file change reload, narrow hub scroll, external
-    document folder detection, repository basics (Open Repository modal
-    open/cancel, invalid path error, open workspace root, folders-first
-    prefix, enter folder, Markdown edit/autosave, Preview toggle, Files
-    return, `hello.ast` code with synchronous `COMPILER OK`, Back to Hub) —
-    summary `theme=1 scroll=1 watch=1 wswatch=1 repo=1`.
-  - app `--ui-test-repo` (fresh `repo_workspace`) — Open Repository modal
-    open/cancel, invalid path error, root open with folders-first prefix,
-    sorted folder listing, `hello.ast` sync check/preview toggle/broken edit
-    diagnostics/background job/idle watcher tick/external edit adoption,
-    folder watcher relisting `medium.md` and `zzz/`, 20 KB read-only preview
-    with hidden toggle, 76.8 KB rejection, New File/Rename/Delete File sheet
-    flows (validation, `.ast` boilerplate compile, `.md` heading, `tool.txt`
-    empty plain code without compiler, listing refresh). It then drives
-    folder management through real sheet buttons: New Folder (43→44) opens
-    modal 10 with Create Folder; rejects `../bad` and existing `zzz`; creates
-    `freshdir`, relists folders-first (`freshdir\nzzz\n`); entering it shows
-    Rename Folder (45) and Delete Folder (47); Rename Folder opens modal 11
-    prefilled `freshdir`, rejects `../x` and existing `zzz`, accepts
-    `renameddir` via 46, old directory gone, new directory present and
-    `rpath` updated; `Up` (33) returns to the parent listing; Delete Folder
-    on the non-empty parent opens modal 12 (47), refuses with `folder is not
-    empty` on 48, Cancel (13) closes and clears `lmsg`; entering
-    `renameddir` and 47→48 deletes the empty directory via `/bin/rmdir` and
-    refreshes the parent listing; re-opening the workspace root makes
-    `rpath == rroot`, `Up` returns 0, Rename/Delete Folder nodes are absent
-    while New Folder is present, and direct rename/delete folder helpers
-    refuse with `repository root` in `lmsg`
-    (`repocheck=1 repowatch=1 repolist=1 reposize=1 repofiles=1 repodirs=1`).
-- `tools/check.sh --gpu` renders 18 offscreen Vulkan frames: 9 dark, 4 light,
-  and 5 repository workspace frames (`repo-list.ppm`, `repo-file.ppm` with
-  `hello.ast` compiler OK + Rename/Delete, `repo-preview.ppm` with compiler
-  diagnostic rows, `repo-new.ppm` with the New File sheet, and
-  `repo-folder.ppm` inside `workspace/asterism-guide` showing New Folder /
-  Rename Folder / Delete Folder).
+  - `test_core`, `test_editor`, `test_store_tabs`, `test_asterism` unchanged
+    (load/tree/search, editor geometry/selection/undo/file round-trip, store
+    tabs/atomic writes, Asterism structural checker/log parser).
+  - app `--ui-test` (fresh `ui_workspace`) — existing document/editor/search/
+    page-action/compiler/theme/watcher coverage plus repository basics
+    (`theme=1 scroll=1 watch=1 wswatch=1 repo=1`).
+  - app `--ui-test-repo` (fresh `repo_workspace`) — all slices 4–4d coverage
+    (`repocheck=1 repowatch=1 repolist=1 reposize=1 repofiles=1 repodirs=1`)
+    plus recursive tree/filter flows: click `All Files` (action 49) turns on
+    tree mode and lists folders/files recursively with relative paths; click
+    row index 11 opens nested `design-atlas/tokens.md`, and Files returns to
+    the same tree; simulate focusing the filter input (`ap+244`), type
+    `a`, `s`, `t` via `spa_process_key` with focus retained each rebuild and
+    verify entries filter to the 8 matching paths; Backspace trims to `as`
+    and re-filters to 12 paths; click Clear (action 50) restores the full
+    tree and removes Clear; click toggle back (49) returns flat root
+    listings; flat filter `des` shows only `design-atlas` and clearing
+    restores root; tree + filter `asterism` then entering entry 0 navigates
+    into `asterism-guide` in flat folder view with filter cleared and folder
+    listing `zzz, forms.md, hello.ast, huge.md, medium.md, overview.md`;
+    `Up` returns to root flat listing (`repotree=1 repofilter=1`).
+  - `tools/portability_check.py` — `ok sparta_portability core_pure=1
+    shell_confined=1 wayland_confined=1` (core has no presentation
+    imports/identifiers; `/bin/*` and `/tmp/*` references stay within the
+    documented boundary helper functions).
+- `tools/check.sh --gpu` renders 20 offscreen Vulkan frames: 9 dark, 4 light,
+  and 7 repository workspace frames (`repo-list.ppm`, `repo-file.ppm`,
+  `repo-preview.ppm`, `repo-new.ppm`, `repo-folder.ppm`, `repo-tree.ppm`
+  showing the full recursive tree of `workspace`, and `repo-filter.ppm`
+  showing tree mode filtered by `ast` with Clear).
 - Live Wayland smoke runs exit 0 for dark document mode, light theme, and
   repository mode (`tools/run.sh 3 workspace "" .`).
 
@@ -955,20 +1027,24 @@ By explicit user direction AI waits until the app is largely complete.
    sheets.** Theme invalid paths fall back to no-op on toggle; custom themes
    without a `dark.m10theme`/`light.m10theme` suffix cannot toggle.
 7. **Repository workspace:** folders-first flat listing capped at 48
-   non-hidden entries; rename/delete operate only on the currently open
-   regular file or current folder (no row action menu or multi-select) and
-   still run `/bin/mv -f`, `/bin/rm -f` and `/bin/rmdir`; folder delete is
-   empty-only and the repository root cannot be renamed/deleted (`Up` stops
-   there); no recursive tree/filter; files ≤16 KiB edit, 16–64 KiB preview
-   read-only truncated, >64 KiB rejected; binary files within size limits
-   can appear as text; only `.ast` files ≤16 KiB are compiled automatically
-   (other non-Markdown text files are plain code; library `.ast` files
-   without `main` report `LOWER_MAIN_MISSING`; read-only `.ast` >16 KiB and
-   `.md` are not compiled); file change detection compares a 1-second mtime
-   + size signature before reading content (same-size same-second external
-   edits can be missed); the repo watcher runs only while no modal is open;
-   Back to Hub does not restore the previous repository view. **CosmOS
-   portability pass still ahead.**
+   non-hidden entries and recursive tree capped at 120 entries / 64 queued
+   folders; filter is a 120-byte ASCII case-insensitive substring (no
+   glob/regex); tree-view folder watching still keys on the top folder
+   signature so deep nested changes need a filter edit/toggle/navigation or
+   top-level change to refresh; rename/delete operate only on the currently
+   open regular file or current folder (no row action menu or multi-select)
+   and still run `/bin/mv -f`, `/bin/rm -f` and `/bin/rmdir`; folder delete
+   is empty-only and the repository root cannot be renamed/deleted (`Up`
+   stops there); files ≤16 KiB edit, 16–64 KiB preview read-only truncated,
+   >64 KiB rejected; binary files within size limits can appear as text;
+   only `.ast` files ≤16 KiB are compiled automatically (other non-Markdown
+   text files are plain code; library `.ast` files without `main` report
+   `LOWER_MAIN_MISSING`; read-only `.ast` >16 KiB and `.md` are not
+   compiled); file change detection compares a 1-second mtime + size
+   signature before reading content (same-size same-second external edits
+   can be missed); the repo watcher runs only while no modal is open; Back
+   to Hub does not restore the previous repository view. **No CosmOS Ring-3
+   executable yet — only the guarded boundary audit and bring-up map.**
 8. **AI, remaining repo depth (row-level actions, non-empty folder delete,
-   recursive tree/filter) and editor polish still ahead; AI last.**
+   deep tree watching) and editor polish still ahead; AI last.**
 9. **Licensing** intentionally undecided; repositories private.

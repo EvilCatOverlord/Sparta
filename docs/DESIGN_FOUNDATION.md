@@ -473,11 +473,11 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   engine and atomic autosave; `save_state` drives the meta warning on failure.
   Sizes: ≤16 KiB edit; 16–64 KiB read-only preview (truncated to 16 KiB);
   >64 KiB refused with a red row in the listing.
-- **Debt:** no recursive tree/search, no row-level actions, read-only
-  >16 KiB files are not compiled, and binary files under the size limits can
-  show as text. (Folders-first ordering, compiler checks and watching landed
-  in slice 4b; file sheets landed in slice 4c; folder action sheets landed in
-  slice 4d; see sections 17–19.)
+- **Debt:** no row-level actions, read-only >16 KiB files are not compiled,
+  and binary files under the size limits can show as text. (Folders-first
+  ordering, compiler checks and watching landed in slice 4b; file sheets in
+  slice 4c; folder action sheets in slice 4d; recursive tree/filter in slice
+  4e; see sections 17–20.)
 
 
 ---
@@ -507,12 +507,12 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   Removing an open file or growing it past 64 KiB closes back to the listing
   with a red message. Read-only previews refresh from disk on external
   changes without running the compiler.
-- **Debt:** no recursive tree/filter, read-only >16 KiB files are not
-  compiled, library modules without `main` show the compiler's
-  `LOWER_MAIN_MISSING` error, external file detection relies on a 1-second
-  mtime + size signature before content comparison, and the repository view
-  is not restored when returning from the hub. (File create/rename/delete
-  landed in slice 4c; see section 18.)
+- **Debt:** read-only >16 KiB files are not compiled, library modules without
+  `main` show the compiler's `LOWER_MAIN_MISSING` error, external file
+  detection relies on a 1-second mtime + size signature before content
+  comparison, and the repository view is not restored when returning from the
+  hub. (File create/rename/delete landed in slice 4c; folder actions in 4d;
+  recursive tree/filter in 4e; see sections 18–20.)
 
 
 ---
@@ -593,3 +593,39 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   multi-select); non-empty folder deletion is intentionally refused rather
   than recursive; rename/delete still depend on `/bin/mv`, `/bin/rmdir`; no
   recursive tree/filter yet.
+
+---
+
+## 20. Slice-4e repository tree/filter + CosmOS portability boundary
+
+- **Browse strip:** folder view keeps the heading and adds a compact row
+  between heading and scroll surface: muted uppercase `FILTER` label, a
+  36 px-high text input bound to the filter query, an `All Files` /
+  `Folder View` toggle (active style while in tree mode), a ghost `Clear`
+  button only when the query is non-empty, and a right-side status caption
+  (`FLAT FOLDER`, `RECURSIVE TREE`, or `... / FILTER: query`). It uses the
+  same table-like row rhythm as the hub search strip and only appears in
+  folder view (not while a file is open or a modal sheet is shown).
+- **Tree view:** recursive listings reuse the existing fill-width subtle
+  entry rows. Folder paths remain accent-colored with a `/` suffix, file
+  paths use primary text, and relative paths read like a compact tree
+  (`asterism-guide/forms.md`, `design-atlas/tokens.md`). Clicking a nested
+  file opens it in place with the tree preserved behind `Files`; clicking a
+  folder enters it in flat folder view with the filter cleared. Empty states
+  distinguish an empty folder, no filter matches (`No matching entries`) and
+  an empty tree (`No files in this folder tree`).
+- **Filter feedback:** filtering is live per keystroke with focus preserved
+  through each rebuild; Backspace trims the query; Clear empties it and
+  returns focus to the input. Case-insensitive ASCII substring matching is
+  intentionally simple and predictable (no glob/regex syntax to explain).
+  Caps (120 tree rows, 64 queued folders, 48 flat entries, 120-byte query)
+  keep scans bounded and are reflected in the scrollable listing.
+- **CosmOS boundary:** `docs/COSMOS_PORTABILITY.md` is the bridge document
+  between this Linux Wayland/Vulkan build and a future CosmOS Ring-3 port.
+  `tools/portability_check.py` is the guard: core modules stay presentation
+  free, shell commands and `/tmp` scratch paths stay in named helper seams,
+  and `--report` prints the live boundary inventory. It is deliberately a
+  static audit and bring-up order, not a claim that the CosmOS binary exists.
+- **Debt:** tree view does not watch nested folders live; filter is substring
+  only; tree rows are a flat sorted relative-path list rather than
+  collapsible nodes; no keyboard row navigation in the filter results yet.

@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 4d is implemented and runnable (2026-12-19).
+> **Status:** slice 4e is implemented and runnable (2026-12-19).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, internal clipboard + auto-indent, fast
@@ -18,8 +18,10 @@ until the app itself is largely complete.
 > change reload, and a **repository / code workspace** with folders-first
 > browsing, in-place editing/autosave, `.ast` compiler checks, live
 > folder/file watching, in-app **New File / Rename / Delete** file sheets,
-> and **New Folder / Rename Folder / Delete Folder** management all work in
-> the native Accretion/Vulkan window.
+> **New Folder / Rename Folder / Delete Folder** management, a **recursive
+> tree view** and **live case-insensitive repository filter** all work in
+> the native Accretion/Vulkan window. A CosmOS portability boundary audit
+> guards the OS seams (`docs/COSMOS_PORTABILITY.md`).
 
 ## Screens
 
@@ -54,6 +56,10 @@ Delete Folder; root hides rename/delete):
 
 ![Repository folder actions](docs/screenshots/repo-folder.png)
 
+| Repository recursive tree view | Repository live filter (`ast`) |
+|---|---|
+| ![Repository tree](docs/screenshots/repo-tree.png) | ![Repository filter](docs/screenshots/repo-filter.png) |
+
 Light theme (switched from the sidebar):
 
 | Light hub | Light Markdown preview |
@@ -71,8 +77,8 @@ Accretion, Nebula). No vendored source, no C glue, no network at runtime.
 
 ```bash
 tools/build.sh          # compile build/sparta + 4 headless test binaries
-tools/check.sh          # all core suites + app probe + both scripted UI tests
-tools/check.sh --gpu    # also render 18 offscreen Vulkan frames (dark + light + repo)
+tools/check.sh          # all core suites + app probe + both UI tests + portability audit
+tools/check.sh --gpu    # also render 20 offscreen Vulkan frames (dark + light + repo)
 tools/run.sh            # launch the live Wayland window (Esc closes)
 tools/run.sh 3          # render three frames and exit (smoke run)
 tools/run.sh 3 workspace deps/accretion/bin/themes/dark.m10theme .   # open repo mode on launch
@@ -214,6 +220,20 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   `.ast` files without a `main` report the compiler's `LOWER_MAIN_MISSING`
   error as expected. Read-only files larger than 16 KiB are not compiled
   automatically to avoid diagnostic flooding on non-source content.
+- **Recursive tree and live filter.** The folder view adds a browse strip
+  under the heading: a `FILTER` text input, an `All Files` / `Folder View`
+  toggle (action 49), a `Clear` button when the query is non-empty (action
+  50), and a status line (`FLAT FOLDER` / `RECURSIVE TREE` plus
+  `/ FILTER: <query>`). Tree view recursively lists folders and files under
+  the current folder with relative-path labels (folders keep accent color and
+  `/` suffix; sorted folders-first, up to 120 entries and 64 queued folders;
+  hidden dot entries skipped). Clicking a nested file opens it in place and
+  `Files` returns to the same tree; clicking a folder enters it in flat folder
+  view and clears the filter. Filtering is a live case-insensitive substring
+  match over whatever is listed (flat names or relative tree paths), applies
+  as you type with focus retained across rebuilds, and clears on entering a
+  folder or walking `Up` to a parent. No matches shows `No matching entries`;
+  an empty recursive scan shows `No files in this folder tree`.
 - **Live watching.** A 300 ms repository watcher runs while browsing or
   viewing a file: folder content changes (add/remove/rename, including new
   folders) relist and re-sort folders-first; external changes to an open file
@@ -222,12 +242,23 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   the listing with a red message. Autosave updates the file signature so idle
   ticks skip re-reading and never clear a clean check. Read-only previews
   refresh on external changes without running the compiler.
+- **CosmOS portability boundary.** `tools/portability_check.py` (run by
+  `tools/check.sh`) proves `src/core/*.ast` stays free of Accretion/Nebula/
+  Wayland identifiers and confines `/bin/*` shell helpers and `/tmp` compiler
+  scratch paths to named boundary functions. `docs/COSMOS_PORTABILITY.md`
+  maps every Linux seam (presentation/input, filesystem/dirent, compiler
+  jobs, atomic rename/delete, clock, themes) to its intended CosmOS adapters
+  and a staged headless-first bring-up order. There is no CosmOS executable
+  yet; this is a guard-railed boundary audit.
 - **Still ahead:** rename/delete act on the open file or current folder (no
   row-level action menu or multi-select), folder delete is empty-only and the
-  repo root is protected, no recursive tree/filter yet, flat listing capped
-  at 48, binary-looking files within size limits are shown as text, external
-  file detection keys on size + 1 s mtime before comparing content on ≤16 KiB
-  buffers, and Back to Hub does not restore the previous repository view.
+  repo root is protected, deep changes inside a nested folder are not watched
+  live while the recursive tree is on screen (top-folder changes, typing,
+  toggling or navigation refresh it), tree caps at 120 entries/64 folders and
+  flat listing at 48, binary-looking files within size limits are shown as
+  text, external file detection keys on size + 1 s mtime before comparing
+  content on ≤16 KiB buffers, and Back to Hub does not restore the previous
+  repository view.
 
 ### Asterism mode
 - **Fast structural checker** (`src/core/asterism_check.ast`) runs on every
@@ -345,9 +376,13 @@ deps/                        tracked symlinks to sibling repos
 4d. **Slice 4d (done):** current-folder New Folder / Rename Folder / Delete
    Folder (empty-only) sheets, repository root protection, `Up` stops at the
    root, folder action GPU frame and repo test coverage.
-4e. **Next:** recursive tree/filter; CosmOS portability pass.
-   Remaining editor polish: system clipboard/IME, squiggle spans, native
-   rename/fsync primitives, true MSDF typography.
+4e. **Slice 4e (done):** repository recursive tree view + live
+   case-insensitive filter with focus retention, Clear/toggle actions,
+   tree/filter GPU frames and repo test coverage; CosmOS portability boundary
+   audit + `tools/portability_check.py` + `docs/COSMOS_PORTABILITY.md`.
+4f. **Next:** CosmOS Ring-3 backend implementation (RDFS file/rename/job/
+   input adapters) and remaining editor polish: system clipboard/IME,
+   squiggle spans, native rename/fsync primitives, true MSDF typography.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

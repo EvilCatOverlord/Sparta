@@ -24,6 +24,7 @@ ACC="$ROOT/deps/accretion/bin"
 THEME="$ACC/themes/dark.m10theme"
 ./build/sparta --ui-test "$THEME" build/test_tmp/ui_workspace
 ./build/sparta --ui-test-repo "$THEME" build/test_tmp/repo_workspace
+python3 "$ROOT/tools/portability_check.py"
 
 want_gpu=0
 if [ "${1:-}" = "--gpu" ] || [ "${SPARTA_GPU_TESTS:-0}" = "1" ]; then
@@ -53,10 +54,12 @@ if [ "$want_gpu" = "1" ]; then
   ./build/sparta --shot "$OUT/repo-preview.ppm" "$SPV" "$NREF" "$THEME" workspace 8 0 0 ".|src/core/search.ast"
   ./build/sparta --shot "$OUT/repo-new.ppm" "$SPV" "$NREF" "$THEME" workspace 9 0 0 "."
   ./build/sparta --shot "$OUT/repo-folder.ppm" "$SPV" "$NREF" "$THEME" workspace 10 0 0 "workspace"
-  for f in hub search document asterism editor selection code modal-tab modal-doc hub-light document-light selection-light modal-tab-light repo-list repo-file repo-preview repo-new repo-folder; do
+  ./build/sparta --shot "$OUT/repo-tree.ppm" "$SPV" "$NREF" "$THEME" workspace 11 0 0 "workspace"
+  ./build/sparta --shot "$OUT/repo-filter.ppm" "$SPV" "$NREF" "$THEME" workspace 12 0 0 "workspace"
+  for f in hub search document asterism editor selection code modal-tab modal-doc hub-light document-light selection-light modal-tab-light repo-list repo-file repo-preview repo-new repo-folder repo-tree repo-filter; do
     test "$(wc -c < "$OUT/$f.ppm")" -ge 3000000
   done
-  echo "ok sparta_gpu_shots (18 offscreen frames)"
+  echo "ok sparta_gpu_shots (20 offscreen frames)"
 fi
 
 echo "ok sparta_checks"
