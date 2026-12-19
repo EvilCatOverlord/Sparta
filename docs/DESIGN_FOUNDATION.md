@@ -346,3 +346,47 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   highlight geometry assumes the HUD advance (0.65 × scale) and will be
   replaced by shaped MSDF ranges; very long selections highlight up to 64
   visible chunks.
+
+---
+
+## 13. Slice-3c color, light theme and hub reflow
+
+- **Colored glyphs:** Accretion now stores per-node text color (`+224..239`)
+  and reads it into glyph lanes; glyph capacity rose from 512 to 1024, which
+  removes the truncated third search action found in the 3b search frame.
+  Every visible label is colored: explicit semantic roles are applied first,
+  then uncolored labels receive the theme's primary ink so a theme switch
+  cannot leave default-white text on a light surface.
+- **Role palette:**
+  - Primary ink `text_primary`; secondary `text_secondary`; muted is
+    secondary at ~66% alpha.
+  - Accent (headings, overlines, active affordances) and accent-2
+    (alternate headings, lists, declarations).
+  - Success green: dark `#62E2A4`-like mint on dark glass, deep green
+    `#0E7A47`-like on light paper.
+  - Warning amber: warm `#FFC56E`-like on dark, dark amber `#9A5A00`-like on
+    light.
+  - Danger from the theme `danger` token, slightly lifted in dark mode.
+  - On-accent white for filled primary/active/danger buttons; code teal for
+    Markdown code blocks and comments muted.
+  - Editor facets: Markdown headings accent, list lines accent-2,
+    blockquotes secondary, fences muted; Asterism comments muted,
+    declarations accent-2, body primary. These are line-level facets; token
+    spans and squiggles remain debt.
+- **Light theme:** the sidebar `Switch to Light` / `Switch to Dark` button
+  swaps `dark.m10theme`/`light.m10theme` from the current path, reloads the
+  theme, and rebuilds. Light surfaces use a pale paper base, near-white glass
+  cards, soft blue-gray strokes, lower glow opacity, and pale-blue selection
+  highlights with dark text. Primary/active/danger buttons keep accent fills
+  with white text. The 1280×800 light frames (hub, document preview,
+  selection, New Tab) were visually checked; the 900×700 two-column hub and
+  document preview were checked for clipping.
+- **Responsive hub cards:** card rows shrink from 314 px to a tighter 250 px
+  height and reflow 3 → 2 → 1 columns at 1100 px and 760 px width
+  breakpoints. The partial last row is padded with invisible spacer slots so
+  remaining cards retain their column width. The hub content is not yet
+  scrollable; more than two rows in the narrowest layout will overflow
+  vertically.
+- **Debt:** true MSDF typography, token-level colored spans/error squiggles,
+  system clipboard/IME, atomic writes and file watching, and hub scrolling for
+  large libraries remain.

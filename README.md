@@ -6,13 +6,14 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 3b is implemented and runnable (2026-12-19). The hub,
+> **Status:** slice 3c is implemented and runnable (2026-12-19). The hub,
 > ranked search, nested document workspace, editable multiline pages with
 > undo/redo + autosave, Markdown/Asterism preview, New Tab / New Document /
 > Page Actions flows, internal clipboard + auto-indent, fast structural
 > diagnostics, **debounced background `asterism-s2` checks with multi-error
-> diagnostics**, a visible selection highlight, and responsive document
-> wrapping all work in the native Accretion/Vulkan window.
+> diagnostics**, a visible selection highlight, responsive document/hub
+> layouts, **semantic colored typography**, and a **live dark/light theme
+> switch** all work in the native Accretion/Vulkan window.
 
 ## Screens
 
@@ -34,6 +35,16 @@ Offscreen 1280×800 frames from the current build:
 |---|---|
 | ![Selection highlight](docs/screenshots/selection.png) | ![New Tab modal](docs/screenshots/new-tab.png) |
 
+Light theme (switched from the sidebar):
+
+| Light hub | Light Markdown preview |
+|---|---|
+| ![Light hub](docs/screenshots/light-hub.png) | ![Light document](docs/screenshots/light-document.png) |
+
+| Light selection highlight | Light sheet |
+|---|---|
+| ![Light selection](docs/screenshots/light-selection.png) | ![Light New Tab](docs/screenshots/light-new-tab.png) |
+
 ## Quick start
 
 Dependencies are tracked sibling symlinks in `deps/` (AsterismLang,
@@ -42,7 +53,7 @@ Accretion, Nebula). No vendored source, no C glue, no network at runtime.
 ```bash
 tools/build.sh          # compile build/sparta + 4 headless test binaries
 tools/check.sh          # all core suites + app probe + scripted UI test
-tools/check.sh --gpu    # also render 9 offscreen Vulkan frames
+tools/check.sh --gpu    # also render 13 offscreen Vulkan frames (dark + light)
 tools/run.sh            # launch the live Wayland window (Esc closes)
 tools/run.sh 3          # render three frames and exit (smoke run)
 ```
@@ -58,7 +69,13 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   A tab can own child tabs to any depth; nesting lives in the manifest,
   never in directory structure.
 - **Hub.** Cards for each loaded document with titles, descriptions,
-  tab/Asterism counts, dynamic document/tab counts, and open actions.
+  tab/Asterism counts, dynamic document/tab counts, and open actions. Cards
+  reflow from 3 → 2 → 1 columns as the window narrows (breakpoints 1100 px
+  and 760 px) and use a tighter 250 px row height.
+- **Theme switch.** Sidebar buttons on both hub and document views toggle
+  between `dark.m10theme` and `light.m10theme` live; the theme path is kept
+  in app state and all surfaces, glows, controls, highlights, and text roles
+  repaint from semantic tokens.
 - **New Document.** Creates a workspace folder + manifest + starter Markdown
   page from a title, then opens it in edit mode.
 - **Live ranked search.** Typing filters pages case-insensitively across
@@ -78,10 +95,15 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
 - **Line-numbered editor view** with active-line marker (`>`), visible caret
   (`|`), **translucent highlight behind selected text**, wrapped long lines,
   click-to-place-caret at chunk starts, and caret-following scroll.
+- **Colored source and preview.** Editor and preview lines use semantic text
+  roles: Markdown headings render in accent/accent-2, list lines in accent-2,
+  blockquotes secondary, code-fence lines teal; Asterism comment lines are
+  muted and declarations are accent-2. Markdown code blocks render in teal.
 - **Responsive document widths.** Editor chunk width and Markdown/Asterism
   preview wrap widths are computed from the current window width, so document
-  views stay inside the glass body down to compact window sizes. (Hub cards
-  still use a fixed three-column layout.)
+  and hub views stay readable down to compact window sizes. On a 900×700
+  window the hub reflows to two columns and document editing/preview still
+  fit with no horizontal clipping.
 - **Keyboard:**
   - Characters, `Enter`, `Backspace`, `Delete`, `Tab` (inserts 2 spaces)
   - Arrows, `Home`/`End`, `PageUp`/`PageDown`; `Ctrl+Left/Right` word jumps;
@@ -119,18 +141,29 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   `[ERR:<code>] ... [FAIL:<detail>]` stderr groups, collapses repeated
   diagnostics, ignores the final `CHECK_FAILED` wrapper unless it is the only
   error, and returns up to six `CODE: detail` lines (100 chars each). The page
-  shows up to six `!! CODE: detail` rows; page meta reports `COMPILER OK`,
-  `COMPILER ERRORS`, or `CHECKER UNAVAILABLE`.
-- Still planned: colored squiggles/facets, MSDF typography for code,
-  system clipboard + IME, and file watching/atomic writes.
+  shows up to six `!! CODE: detail` rows.
+- **Semantic status color:** page meta and diagnostics use real glyph color:
+  `COMPILER OK` green, `COMPILER ERRORS`/save failure red, structural issues
+  and pending/compiling amber, unavailable checker amber; compiler error
+  rows are red and structural rows amber. In code preview/editor, comments
+  are muted and declarations accented.
+- Still planned: token-level syntax facets/squiggle spans, MSDF typography
+  for code, system clipboard + IME, and file watching/atomic writes.
 
 ### Core store & UI foundation
 - Schema-aware bounded manifest parser, path traversal/extension rejection,
   duplicate/missing-parent/cycle diagnostics, rollback of failed loads,
   create/save/reload round-trip.
-- Theme-driven dark glass UI with ambient 2DGS glows, accent actions,
-  hover/press/focus states, and an upstream Accretion font extension
-  (lowercase + ASCII punctuation, Accretion commit `d1bf8c0`).
+- Theme-driven glass UI in dark and light modes with ambient 2DGS glows,
+  accent actions, hover/press/focus states, and an upstream Accretion font
+  extension (lowercase + ASCII punctuation, commit `d1bf8c0`; per-node glyph
+  colors and a 1024-glyph placement buffer, commit `072ad8c`). Text color is
+  stored per node by Accretion and flows through glyph lanes into the
+  compositor; Sparta assigns semantic roles (primary, secondary, muted,
+  accent, accent-2, success, warning, danger, on-accent, code) from theme
+  tokens, with an automatic primary-ink pass for uncolored labels. This
+  lifted the old 512-glyph cap that clipped the third search hit's Open
+  label.
 - **Selection overlay:** editor labels feed a compact record table; after
   layout, translucent highlight rectangles are placed over selected glyph
   runs (clamped to the scroll clip, before glyph rendering) and reused across
@@ -181,8 +214,12 @@ deps/                        tracked symlinks to sibling repos
 3b. **Slice 3b (done):** debounced non-blocking idle compiler checks with
    generation-based stale-result discard, multi-diagnostic parsing/display,
    visible selection highlight overlay, responsive document wrap widths.
-   Remaining editor polish: system clipboard/IME, colored facets/squiggles,
-   atomic writes + file watching, MSDF typography, responsive hub reflow.
+3c. **Slice 3c (done):** per-node colored glyphs (Accretion upstream),
+   1024-glyph budget, semantic text roles, live dark/light theme switch with
+   palette-aware surfaces, colored diagnostics/status, and responsive hub
+   card reflow.
+   Remaining editor polish: system clipboard/IME, token-level facets and
+   squiggles, atomic writes + file watching, true MSDF typography.
 4. **Slice 4:** repository/code workspaces, CosmOS portability pass.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
@@ -196,6 +233,9 @@ deps/                        tracked symlinks to sibling repos
 
 Sparta consumes these through `deps/` symlinks. Upstream work made so far:
 - Accretion HUD font bakes lowercase and ASCII punctuation (`d1bf8c0`).
+- Accretion nodes carry per-node glyph color (`acc_set_text_color` /
+  `acc_text_color_explicit`) and the glyph placement buffer is 1024 entries
+  (`072ad8c`).
 - Nebula Wayland key events snapshot held modifiers (`d239c05`); the same
   patch is present in Accretion's nested `deps/nebula` checkout used by
   Accretion's include graph.
