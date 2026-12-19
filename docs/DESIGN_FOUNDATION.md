@@ -460,8 +460,8 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   repository mode; Back to Hub still returns to the document library.
 - **Folder browser visual:** reuses doc-sidebar geometry (236 px, glass card,
   blue overline, muted captions, theme switch, autosave note). Main area has
-  a top bar (`Up` on folder listings; `Edit`/`Preview` + `Files` on a file),
-  overline `REPOSITORY / FOLDER` or `REPOSITORY / FILE`, large title, and a
+  a top bar (`Up` + `New File` on folder listings; `Edit`/`Preview`,
+  `Check`, `Rename`, `Delete`, `Files` on a file as applicable), overline `REPOSITORY / FOLDER` or `REPOSITORY / FILE`, large title, and a
   meta line with the full path. Entries are full-width subtle buttons:
   folders accent + `/` suffix, files primary; hidden dot entries are skipped
   and the visible list caps at 48 sorted names. `.` is presented as
@@ -473,10 +473,11 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   engine and atomic autosave; `save_state` drives the meta warning on failure.
   Sizes: ≤16 KiB edit; 16–64 KiB read-only preview (truncated to 16 KiB);
   >64 KiB refused with a red row in the listing.
-- **Debt:** no new-file/rename/delete controls, no recursive tree/search,
-  read-only >16 KiB files are not compiled, and binary files under the size
-  limits can show as text. (Folders-first ordering, compiler checks and
-  watching landed in slice 4b; see section 17.)
+- **Debt:** no recursive tree/search, no folder rename/delete, read-only
+  >16 KiB files are not compiled, and binary files under the size limits can
+  show as text. (Folders-first ordering, compiler checks and watching landed
+  in slice 4b; New File/Rename/Delete sheets landed in slice 4c; see sections
+  17 and 18.)
 
 
 ---
@@ -489,15 +490,16 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   primary. The same order drives `rentries`, click indices, arrow/up
   navigation, and the folder watcher's relist so an externally added folder
   jumps to the folder block.
-- **Repository compiler chrome.** Editable code files (`.ast` and other
-  non-`.md` files ≤16 KiB) show the document editor's `Check` button and
+- **Repository compiler chrome.** Editable `.ast` files ≤16 KiB show the
+  document editor's `Check` button and
   status suffixes in the meta line: `/ COMPILER OK` (success), `/ COMPILER
   ERRORS` (danger), `/ CHECKER UNAVAILABLE` (warning), `/ COMPILING...` and
   `/ CHECK PENDING` (warning). Read-only files hide `Edit`/`Preview` and
   `Check`, so 16–64 KiB files are clearly preview-only. Preview mode renders
   up to six red `!! CODE: detail` rows above the source, while editing keeps
   the status line only. `Edit`/`Preview` is a true two-way toggle for
-  editable files.
+  editable files. Other non-Markdown text files stay plain code with token
+  spans but no compiler status or `Check` button (`.md` files remain Markdown).
 - **Live repository feedback.** While browsing with no modal open, a folder
   listing relists within 300 ms of external adds/removes/renames. An open
   file picks up external edits into the editor, preserves the clamped caret,
@@ -505,8 +507,49 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   Removing an open file or growing it past 64 KiB closes back to the listing
   with a red message. Read-only previews refresh from disk on external
   changes without running the compiler.
-- **Debt:** no create/rename/delete controls, no recursive tree/filter,
-  read-only >16 KiB files are not compiled, library modules without `main`
-  show the compiler's `LOWER_MAIN_MISSING` error, external file detection
-  relies on a 1-second mtime + size signature before content comparison, and
-  the repository view is not restored when returning from the hub.
+- **Debt:** no recursive tree/filter, read-only >16 KiB files are not
+  compiled, library modules without `main` show the compiler's
+  `LOWER_MAIN_MISSING` error, external file detection relies on a 1-second
+  mtime + size signature before content comparison, and the repository view
+  is not restored when returning from the hub. (File create/rename/delete
+  landed in slice 4c; see section 18.)
+
+
+---
+
+## 18. Slice-4c repository file sheets: New File, Rename, Delete
+
+- **Folder top bar:** `Up` (secondary) and `New File` (primary accent) sit on
+  the right. **New File** opens a centered sheet in the main region with a
+  blue `NEW FILE` overline, `Create a file in this folder` title, a wrapped
+  caption explaining the `.md` / `.ast` / empty defaults, a focused `FILE
+  NAME` field, `Create File` (primary) and `Cancel` (ghost), and the hint
+  `ENTER CREATES AND OPENS THE FILE`. The created file opens in the editor
+  immediately; `.ast` lands with a valid minimal `main` and `COMPILER OK`,
+  `.md` with its heading, other names empty.
+- **File top bar:** `Edit`/`Preview` (when ≤16 KiB), `Check` (when `.ast`
+  ≤16 KiB), `Rename` (secondary), `Delete` (danger red), `Files`. Rename and
+  Delete stay available in read-only previews so large text files can still
+  be managed. **Rename File** mirrors the document Rename sheet: `RENAME
+  FILE` overline, focused field prefilled with the basename, `Save Name`
+  primary and `Cancel`, `ENTER RENAMES THE FILE`. **Delete File** mirrors the
+  Delete Page confirmation with the basename shown, a warning that disk
+  contents are removed, danger `Delete File` and `Cancel` (Enter does not
+  confirm destructive delete).
+- **Validation and feedback:** names are validated in the open sheet — empty,
+  >120 bytes, leading dot, `/`, `\` or NUL, and existing-target collisions
+  (`file already exists`) appear as a red line above the hint without closing
+  the sheet. `Rename` to the same basename closes cleanly as a no-op.
+  Filesystem failures (`unable to rename file`, `unable to delete file`)
+  stay in the sheet; `Cancel` (action 13) clears the repo message and modal
+  string. Successful New File/Rename/Delete closes the sheet and rebuilds the
+  file view or refreshed folder listing.
+- **Compiler scope:** only `.ast` files carry compiler chrome/checks
+  (editable ≤16 KiB); other non-Markdown files open as plain code with token
+  spans and Rename/Delete/Files but no Check button and no auto compile, so
+  creating `notes.txt` or opening JSON/shell files does not produce false
+  Asterism diagnostics.
+- **Debt:** only the open regular file can be renamed/deleted (no folder
+  rename/delete, row-level menu, or multi-select); rename/delete shell out to
+  `/bin/mv -f` and `/bin/rm -f` (native primitives still pending); sheet
+  lmsg is not announced beyond the red line.

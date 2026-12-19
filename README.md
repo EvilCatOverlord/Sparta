@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 4b is implemented and runnable (2026-12-19).
+> **Status:** slice 4c is implemented and runnable (2026-12-19).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, internal clipboard + auto-indent, fast
@@ -16,8 +16,9 @@ until the app itself is largely complete.
 > spans, a live dark/light theme switch, hub card scrolling, atomic file
 > replacement, active-file and workspace change watching, external file
 > change reload, and a **repository / code workspace** with folders-first
-> browsing, in-place editing/autosave, compiler checks and live file/folder
-> watching all work in the native Accretion/Vulkan window.
+> browsing, in-place editing/autosave, `.ast` compiler checks, live
+> folder/file watching, and in-app **New File / Rename / Delete** file
+> sheets all work in the native Accretion/Vulkan window.
 
 ## Screens
 
@@ -43,9 +44,9 @@ Offscreen 1280×800 frames from the current build:
 |---|---|
 | ![Repository browser](docs/screenshots/repo-list.png) | ![Repository code editor](docs/screenshots/repo-file.png) |
 
-Repository source preview with compiler diagnostics:
-
-![Repository preview with compiler diagnostics](docs/screenshots/repo-preview.png)
+| Repository New File sheet | Repository source preview + compiler diagnostics |
+|---|---|
+| ![Repository New File sheet](docs/screenshots/repo-new.png) | ![Repository preview](docs/screenshots/repo-preview.png) |
 
 Light theme (switched from the sidebar):
 
@@ -65,7 +66,7 @@ Accretion, Nebula). No vendored source, no C glue, no network at runtime.
 ```bash
 tools/build.sh          # compile build/sparta + 4 headless test binaries
 tools/check.sh          # all core suites + app probe + both scripted UI tests
-tools/check.sh --gpu    # also render 16 offscreen Vulkan frames (dark + light + repo)
+tools/check.sh --gpu    # also render 17 offscreen Vulkan frames (dark + light + repo)
 tools/run.sh            # launch the live Wayland window (Esc closes)
 tools/run.sh 3          # render three frames and exit (smoke run)
 tools/run.sh 3 workspace deps/accretion/bin/themes/dark.m10theme .   # open repo mode on launch
@@ -174,29 +175,42 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   file. `Edit`/`Preview` toggles both ways; `Files` returns to the folder
   listing. Files 16–64 KiB open read-only in preview truncated to 16 KiB
   (the Edit/Check toggle is hidden and action 5 is ignored); files larger
-  than 64 KiB and invalid paths show a red `!!` error in the listing/modal.
-- **Repository compiler checks.** Non-Markdown code files ≤16 KiB are compiled
-  with `asterism-s2`: synchronously on open, when toggling to Preview, via a
+  than 64 KiB and invalid paths show a red error in the listing/modal.
+- **New File / Rename / Delete.** The folder top bar has **New File** (sheet
+  modal 7), and an open file has **Rename** (modal 8) and **Delete** (modal
+  9) beside `Files`. New File validates the name (non-empty, ≤120 bytes, no
+  leading dot, no `/`, `\` or NUL, no existing file), writes atomically and
+  opens the result: `.md` gets `# <stem>` plus a blank line, `.ast` gets a
+  minimal compilable `main`, and other names start empty. Rename is prefilled
+  with the current basename, runs `/bin/mv -f` in the same folder, keeps the
+  editor buffer, updates the path/signature and rechecks `.ast`; the same
+  name is a no-op. Delete confirms the basename, removes the file with
+  `/bin/rm -f`, closes it and refreshes the listing. Validation or filesystem
+  errors render in red inside the open sheet; Enter confirms New File/Rename.
+- **Repository compiler checks.** `.ast` files ≤16 KiB are compiled with
+  `asterism-s2`: synchronously on open, when toggling to Preview, via a
   `Check` button, and debounced 650 ms after edits (including a background
   job). Meta shows `/ COMPILER OK`, `/ COMPILER ERRORS`,
   `/ CHECKER UNAVAILABLE`, `/ COMPILING...` or `/ CHECK PENDING`; preview
-  renders up to six `!!` diagnostic rows. Library `.ast` files without a
-  `main` report the compiler's `LOWER_MAIN_MISSING` error as expected.
-  Read-only files larger than 16 KiB are not compiled automatically to avoid
-  diagnostic flooding on non-source content.
+  renders up to six `!!` diagnostic rows. Other non-Markdown text files open
+  as plain code with token spans but are not compiled as Asterism. Library
+  `.ast` files without a `main` report the compiler's `LOWER_MAIN_MISSING`
+  error as expected. Read-only files larger than 16 KiB are not compiled
+  automatically to avoid diagnostic flooding on non-source content.
 - **Live watching.** A 300 ms repository watcher runs while browsing or
   viewing a file: folder content changes (add/remove/rename, including new
   folders) relist and re-sort folders-first; external changes to an open file
-  are adopted into the editor with caret preservation and rechecked;
-  deleting or growing an open file past 64 KiB closes back to the listing
-  with a red message. Autosave updates the file signature so idle ticks skip
-  re-reading and never clear a clean check. Read-only previews refresh on
-  external changes without running the compiler.
-- **Still ahead:** no in-app create/rename/delete yet, no recursive
-  tree/filter, flat listing capped at 48, binary-looking files within size
-  limits are shown as text, external file detection keys on size + 1 s mtime
-  before comparing content on ≤16 KiB buffers, and Back to Hub does not
-  restore the previous repository view.
+  are adopted into the editor with caret preservation and rechecked
+  (`.ast` only); deleting or growing an open file past 64 KiB closes back to
+  the listing with a red message. Autosave updates the file signature so idle
+  ticks skip re-reading and never clear a clean check. Read-only previews
+  refresh on external changes without running the compiler.
+- **Still ahead:** only the currently open file can be renamed/deleted (no
+  folder rename/delete or row-level selection yet), no recursive tree/filter,
+  flat listing capped at 48, binary-looking files within size limits are
+  shown as text, external file detection keys on size + 1 s mtime before
+  comparing content on ≤16 KiB buffers, and Back to Hub does not restore the
+  previous repository view.
 
 ### Asterism mode
 - **Fast structural checker** (`src/core/asterism_check.ast`) runs on every
@@ -308,8 +322,11 @@ deps/                        tracked symlinks to sibling repos
    Check button, debounced background, diagnostic rows), folders-first
    ordering, live folder/file watching with caret-preserving adoption and
    read-only preview refresh, stop-flag directory scans.
-4c. **Next:** repository create/rename/delete and recursive tree/filter;
-   CosmOS portability pass.
+4c. **Slice 4c (done):** in-app repository New File / Rename / Delete
+   sheets with name validation and boilerplate bodies, `.ast`-only compiler
+   gating, Repo test coverage and New File screenshot.
+4d. **Next:** folder rename/delete and recursive tree/filter; CosmOS
+   portability pass.
    Remaining editor polish: system clipboard/IME, squiggle spans, native
    rename/fsync primitives, true MSDF typography.
 5. **AI (deferred want, not a need):** after the app is largely complete —
