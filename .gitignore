@@ -1,0 +1,29 @@
+# Local sibling checkouts (Asterism, Accretion, Nebula, ...) are not tracked
+deps/
+
+# Build output
+build/
+target/
+*.o
+*.obj
+*.elf
+*.a
+*.so
+*.dylib
+*.exe
+*.out
+
+# Toolchains and caches
+.venv/
+.toolchains/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Editor and OS noise
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/
