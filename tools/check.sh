@@ -52,10 +52,11 @@ if [ "$want_gpu" = "1" ]; then
   ./build/sparta --shot "$OUT/repo-file.ppm" "$SPV" "$NREF" "$THEME" workspace 7 0 0 ".|workspace/asterism-guide/hello.ast"
   ./build/sparta --shot "$OUT/repo-preview.ppm" "$SPV" "$NREF" "$THEME" workspace 8 0 0 ".|src/core/search.ast"
   ./build/sparta --shot "$OUT/repo-new.ppm" "$SPV" "$NREF" "$THEME" workspace 9 0 0 "."
-  for f in hub search document asterism editor selection code modal-tab modal-doc hub-light document-light selection-light modal-tab-light repo-list repo-file repo-preview repo-new; do
+  ./build/sparta --shot "$OUT/repo-folder.ppm" "$SPV" "$NREF" "$THEME" workspace 10 0 0 "workspace"
+  for f in hub search document asterism editor selection code modal-tab modal-doc hub-light document-light selection-light modal-tab-light repo-list repo-file repo-preview repo-new repo-folder; do
     test "$(wc -c < "$OUT/$f.ppm")" -ge 3000000
   done
-  echo "ok sparta_gpu_shots (17 offscreen frames)"
+  echo "ok sparta_gpu_shots (18 offscreen frames)"
 fi
 
 echo "ok sparta_checks"

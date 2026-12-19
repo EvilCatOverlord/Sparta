@@ -1,6 +1,6 @@
 # Sparta Specification
 
-**Status:** living specification — slice 4c (repository New File / Rename / Delete, `.ast`-only compiler checks) implemented 2026-12-19
+**Status:** living specification — slice 4d (repository folder management, root guard, `.ast`-only compiler checks) implemented 2026-12-19
 **Repo:** `Sparta` (private; no license chosen yet)
 **Siblings used as dependencies:** `AsterismLang`, `Accretion`, `Nebula (Graphics API)`
 
@@ -385,13 +385,21 @@ Each rebuild zeroes a 2048-byte map from retained node id to `(action,arg)`:
 | 40 | confirm Rename File (`spa_repo_rename_file`) |
 | 41 | open repository Delete File confirm sheet (modal 9) |
 | 42 | confirm Delete File (`spa_repo_delete_file`) |
+| 43 | open repository New Folder sheet (modal 10; folder view only) |
+| 44 | confirm New Folder (`spa_repo_new_folder`) |
+| 45 | open repository Rename Folder sheet prefilled with basename (modal 11; non-root folder view only) |
+| 46 | confirm Rename Folder (`spa_repo_rename_folder`) |
+| 47 | open repository Delete Folder confirm sheet (modal 12; non-root folder view only) |
+| 48 | confirm Delete Folder (`spa_repo_delete_folder`) |
 
 Modal ids: 1 New Tab, 2 New Document, 3 Page Actions, 4 Rename page, 5 Delete
 page confirm, 6 Open Repository, 7 New File, 8 Rename File, 9 Delete File
-confirm. Action 13 cancels any open modal; in repository mode it also clears
-`lmsg` and the modal string. While a modal is open only its own
-confirm/cancel/action codes are accepted: 7/8 accept Enter (confirm) and
-actions 38/40 + 13, 9 accepts actions 42 + 13 (Enter is not mapped).
+confirm, 10 New Folder, 11 Rename Folder, 12 Delete Folder confirm. Action 13
+cancels any open modal; in repository mode it also clears `lmsg` and the
+modal string. While a modal is open only its own confirm/cancel/action codes
+are accepted: 7/8/10/11 accept Enter (confirm) and actions 38/40/44/46 + 13,
+9 accepts actions 42 + 13 and 12 accepts actions 48 + 13 (Enter is not
+mapped for destructive delete sheets 9 and 12).
 
 ### 5.5 Repository / code workspace
 
@@ -401,7 +409,8 @@ workspace. Repository state lives in `SpaStrings`: `rpath` (current folder),
 full path, empty while browsing). `ap+232` holds the i64 repository signature:
 for a folder listing a hash of all `dirent` names, for an open file the
 `stat_size`/`stat_mtime` signature (`size * 1000003 + mtime`, masked to 61
-bits). Optional CLI `argv[6]` / `tools/run.sh` fourth argument opens
+bits), and `SpaStrings.rroot` stores the repository root path used for root
+guards. Optional CLI `argv[6]` / `tools/run.sh` fourth argument opens
 repository mode on launch via `spa_repo_open`.
 
 - **Open:** action 36 opens modal 6 (`spa_modal_open_repo`), a sheet with a
@@ -409,7 +418,8 @@ repository mode on launch via `spa_repo_open`.
   `spa_repo_open(ap, path)` trims trailing slashes, validates `stat_mode`
   exists and has `S_IFMT == S_IFDIR`, sets mode 2, clears modal/editing/save
   state and compiler state (`ap+160=-1`, `ap+164=0`, cancel pending
-  debounce/generation), and calls `spa_repo_list`. Failures set `lmsg`
+  debounce/generation), sets `rroot = rpath = p`, and calls `spa_repo_list`.
+  Failures set `lmsg`
   (`folder path is empty`, `folder not found`, `path is not a folder`)
   shown red in the modal, and return 0. Enter in modal 6 confirms.
 - **Listing:** `spa_repo_list` scans `dirent(rpath, k)` for `k < 4096` with a
@@ -424,9 +434,11 @@ repository mode on launch via `spa_repo_open`.
   fill-width subtle button with action 32 + index; folders get a `/` suffix
   and accent text, files primary text. `Empty folder` appears when
   `rentries` is empty; `lmsg` (if set by a failed open/size guard/file
-  operation) renders red above the list. Top bar has `New File` (action 37)
-  and `Up` (action 33; `spa_path_parent` or closes an open file); top bar
-  label shows `REPOSITORY / FOLDER`.
+  operation) renders red above the list. Folder top bar has `New File`
+  (action 37), `New Folder` (action 43), `Up` (action 33; `spa_path_parent`
+  or closes an open file, returns 0 at `rroot`), and — only when
+  `rpath != rroot` — `Rename Folder` (action 45) and `Delete Folder` (action
+  47, danger); top bar label shows `REPOSITORY / FOLDER`.
 - **Opening entries:** `spa_repo_enter_entry(ap, idx)` scans `rentries` to
   line `idx`, joins the name to `rpath`, stats it; folders become the new
   `rpath`, clear file/editing/message/check state and relist; files call
@@ -465,8 +477,9 @@ repository mode on launch via `spa_repo_open`.
 - **New File / Rename / Delete:** `spa_repo_name_err(name)` returns an empty
   string for valid names or a message for: empty name, `>120` bytes, leading
   dot, or any `/` (47), `\` (92) or NUL byte. All three sheets
-  are rendered on `main` by `spa_build_repo` early-returning when modal 7/8/9
-  is open; each shows `lmsg` in red, modal 7/8 autofocus their text input via
+  are rendered on `main` by `spa_build_repo` early-returning when modal
+  7/8/9/10/11/12 is open; each shows `lmsg` in red, input modals (7/8/10/11)
+  autofocus their text field via
   `ap+140`, and action 13 clears the modal, modal string and (in mode 2)
   `lmsg`.
   - **New File** (`spa_modal_new_file`, action 37/38, Enter in modal 7):
@@ -498,8 +511,46 @@ repository mode on launch via `spa_repo_open`.
     modal string, sets modal=0, editing=0, save_state=0, resets check state
     and calls `spa_repo_list` so the folder listing and hash are current.
     Returns 1 on success, 0 on failure.
-  Only the currently open file can be renamed or deleted in this slice;
-  folder rename/delete and row-level actions are not implemented yet.
+  - **Folder actions** (folder view only, i.e. `rfile` empty; action 43/45/47
+    are guarded by `rlen==0` and 45/47 additionally by `rpath != rroot`):
+    - **New Folder** (`spa_modal_new_folder`, actions 43/44, Enter in modal
+      10): `spa_repo_new_folder(ap)` validates `modal` with
+      `spa_repo_name_err`, rejects an existing path with `already exists`,
+      creates the directory via `spa_mkdir(path)` (`mkdir(path, 493)` then
+      verifies `stat_mode` is a directory; failure `unable to create
+      folder`), clears lmsg/modal/modal string and modal=0, calls
+      `spa_repo_list` (folder appears sorted folders-first) and returns 1/0.
+      It stays in the current folder; it does not auto-enter the new folder.
+    - **Rename Folder** (`spa_modal_rename_folder`, actions 45/46, Enter in
+      modal 11): action 45 prefills `modal` with `spa_path_base(rpath)`.
+      `spa_repo_rename_folder(ap)` rejects `rpath == rroot` (`cannot rename
+      the repository root`), validates the new name, treats the same
+      basename as a closing no-op, requires `par = spa_path_parent(rpath)`
+      to differ from `rpath` (`cannot rename this folder`), joins the new
+      path under `par` and rejects existing targets (`already exists`), then
+      calls `spa_mv(old, np)` (`/bin/mv -f`, failure `unable to rename
+      folder`). On success it sets `rpath = np`, clears `rfile`, lmsg, modal
+      and modal string, sets modal=0, editing=0, save_state=0, resets check
+      state, reloads `spa_repo_list` for the renamed folder, and returns 1.
+    - **Delete Folder** (`spa_modal_delete_folder`, actions 47/48; modal 12
+      has no input, Enter is not mapped; action 47 stores the basename in
+      `modal` only for display): `spa_repo_delete_folder(ap)` rejects
+      `rpath == rroot` (`cannot delete the repository root`), requires a
+      distinct parent (`cannot delete this folder`), and checks emptiness
+      with `spa_repo_dir_empty(cur)` — a stop-flag `dirent` scan that skips
+      `.` / `..` via `spa_repo_dot_name` and returns 1 only when no other
+      entry exists. Non-empty folders set `folder is not empty` and keep the
+      sheet open. Otherwise `spa_rmdir(cur)` spawns `/bin/rmdir` with argv
+      `rmdir\1<path>` (failure `unable to delete folder`); on success it
+      moves `rpath = par`, clears rfile/lmsg/modal/modal string, sets modal=0,
+      editing=0, save_state=0, resets check state, reloads `spa_repo_list`
+      for the parent and returns 1.
+    Folder rename/delete act on the **currently open folder**, not on a
+    selected row; folder delete is empty-only. `spa_build_repo` renders
+    sheets 10/11/12 via early return just like 7/8/9.
+  Only the currently open file or current folder can be renamed/deleted in
+  this slice; row-level actions, multi-select and non-empty folder deletion
+  are not implemented.
 - **Repository compiler checks:** `spa_compile_schedule`, `spa_compile_check`,
   `spa_compile_start_job`, `spa_compile_tick`, and `spa_compile_render`
   generalize a checked/job target: `>=0` document tab, `-2` repository file,
@@ -541,16 +592,18 @@ repository mode on launch via `spa_repo_open`.
   run only in modes 1 and 0.
 - **Back to Hub:** sidebar action 3 clears mode/editing and returns to the
   document hub; repository browsing never copies files into the workspace.
-- **Known limits:** only the currently open regular file can be renamed or
-  deleted (no folder rename/delete, row action menu or multi-select); no
-  recursive tree/filter; flat listing capped at 48 non-hidden entries;
-  binary-looking files within size limits are shown as text; only `.ast`
-  files ≤16 KiB are compiled (other non-Markdown text files are plain code;
-  read-only `.ast` >16 KiB and `.md` are not compiled); file change detection
-  uses a 1-second mtime + size signature before comparing content, so a
-  same-size edit landing in the same second can be missed; the repository
-  watcher runs only while no modal is open; `Back to Hub` does not restore
-  the previous repository view.
+- **Known limits:** rename/delete operate on the currently open regular file
+  or current folder only (no row action menu or multi-select); folder delete
+  is empty-only and the repository root is protected; folder actions are
+  hidden/disabled at the root and `Up` stops at the root; no recursive
+  tree/filter; flat listing capped at 48 non-hidden entries; binary-looking
+  files within size limits are shown as text; only `.ast` files ≤16 KiB are
+  compiled (other non-Markdown text files are plain code; read-only `.ast`
+  >16 KiB and `.md` are not compiled); file change detection uses a 1-second
+  mtime + size signature before comparing content, so a same-size edit
+  landing in the same second can be missed; the repository watcher runs only
+  while no modal is open; `Back to Hub` does not restore the previous
+  repository view.
 ---
 
 ## 6. Application architecture
@@ -591,7 +644,8 @@ workspace-watch last check ns (224..231), repository signature i64
 checked/job targets use `-2` for a repository file (`-1` none). Typed
 `SpaStrings` holds query, modal, workspace, `tpath` (current theme path),
 `wssig` (workspace watch signature), repository path/entries/open-file,
-clipboard, compiler summary and diagnostic list.
+`rroot` (repository root path for root guards), clipboard, compiler summary
+and diagnostic list.
 
 ### 6.3 Typography, glyph budget and color
 
@@ -798,10 +852,11 @@ By explicit user direction AI waits until the app is largely complete.
 | 4 | Repository/code workspace: Open Repository sheet + optional CLI repo arg, sorted folder browsing, in-place edit/autosave/preview with token spans, 16 KiB edit / 64 KiB preview size guards, error rows | **first pass done** (2026-12-19) |
 | 4b | Repository compiler checks (sync/Preview/Check/debounced, diagnostics), folders-first listing, live folder/file watcher with caret adoption and read-only preview refresh, stop-flag directory scans | **done** (2026-12-19) |
 | 4c | Repository New File / Rename / Delete sheets with name validation and boilerplate bodies, `.ast`-only compiler gating, real-button repo test flows, New File screenshot | **done** (2026-12-19) |
-| 4d | Repository folder rename/delete and recursive tree/filter; CosmOS portability pass | next |
+| 4d | Repository current-folder New Folder / Rename Folder / Delete Folder (empty-only) sheets, repository root path guard, `Up` stop at root, folder action GPU frame | **done** (2026-12-19) |
+| 4e | Repository recursive tree/filter; CosmOS portability pass | next |
 | 5 | AI panel (deferred want): GUI provider/model settings, effort levels, transport, streaming | after app largely complete |
 
-### Slice 4c acceptance (current)
+### Slice 4d acceptance (current)
 
 - Upstream Accretion (`87995b4`) colored text spans remain covered by
   `test_accretion` (`ok accretion_text_spans=0.1`, zero validation errors).
@@ -819,42 +874,40 @@ By explicit user direction AI waits until the app is largely complete.
     internal clipboard, selection overlay, New Tab/Document, Page actions,
     synchronous and debounced compiler checks, theme toggle, token-span
     presence, external file change reload, narrow hub scroll, external
-    document folder detection, and repository basics: Open Repository modal
+    document folder detection, repository basics (Open Repository modal
     open/cancel, invalid path error, open workspace root, folders-first
-    listing prefix, enter folder, open Markdown edit/autosave, Preview toggle,
-    Files return, open `hello.ast` as code with synchronous `COMPILER OK`
-    (`ap+160=-2`, `ap+164=1`), Back to Hub
-    (`theme=1 scroll=1 watch=1 wswatch=1 repo=1`).
+    prefix, enter folder, Markdown edit/autosave, Preview toggle, Files
+    return, `hello.ast` code with synchronous `COMPILER OK`, Back to Hub) —
+    summary `theme=1 scroll=1 watch=1 wswatch=1 repo=1`.
   - app `--ui-test-repo` (fresh `repo_workspace`) — Open Repository modal
     open/cancel, invalid path error, root open with folders-first prefix,
-    sorted folder listing, open `hello.ast` (sync check clean, preview toggle
-    both ways, actions 5/22/34 present), broken edit diagnostics
-    (`PARSER_EXTRA_CLOSING_BRACKET`, status 2), preview diagnostic build,
-    preview→edit reload, backspace fix and save, debounced background job
-    targeting `-2` applying clean, idle watcher tick after autosave leaving
-    the clean check untouched, external file edit adopting into the editor
-    and rechecking, Files close, folder watcher relisting an externally
-    added `medium.md` and an externally created `zzz/` folder (folders-first
-    prefix), 20 KB `medium.md` opening read-only with action 5 ignored and
-    hidden, 76.8 KB `huge.md` rejected with `file too large` and no open file.
-    It then drives New File / Rename File / Delete File through the real
-    sheet buttons: New File sheet opens (action 37) and shows Create File
-    (38); invalid `../evil`, empty and existing names keep the sheet open
-    with a message; `fresh.ast` is created atomically, opened editable and
-    compiles clean with the `; fresh` + minimal `main` boilerplate; Rename
-    opens prefilled with `fresh.ast` (39), rejects `../bad` and existing
-    `hello.ast`, accepts `renamed.ast` (40) via `/bin/mv -f` leaving the old
-    path gone, new path present, same content and clean compile; Delete
-    confirm (41→42) removes it with `/bin/rm -f`, clears `rfile`/editing and
-    refreshes the folder listing; `notes.md` gets `# notes`; `tool.txt`
-    starts empty, opens as plain code (`active_kind=2`) without compiling
-    (`160=-1`, no Check button but Rename/Delete present) and deletes cleanly
-    (`repocheck=1 repowatch=1 repolist=1 reposize=1 repofiles=1`).
-- `tools/check.sh --gpu` renders 17 offscreen Vulkan frames: 9 dark, 4 light,
-  and 4 repository workspace frames (`repo-list.ppm`, `repo-file.ppm` showing
-  `hello.ast` with compiler OK plus Rename/Delete buttons, `repo-preview.ppm`
-  showing a repository `.ast` preview with compiler diagnostic rows, and
-  `repo-new.ppm` showing the New File sheet).
+    sorted folder listing, `hello.ast` sync check/preview toggle/broken edit
+    diagnostics/background job/idle watcher tick/external edit adoption,
+    folder watcher relisting `medium.md` and `zzz/`, 20 KB read-only preview
+    with hidden toggle, 76.8 KB rejection, New File/Rename/Delete File sheet
+    flows (validation, `.ast` boilerplate compile, `.md` heading, `tool.txt`
+    empty plain code without compiler, listing refresh). It then drives
+    folder management through real sheet buttons: New Folder (43→44) opens
+    modal 10 with Create Folder; rejects `../bad` and existing `zzz`; creates
+    `freshdir`, relists folders-first (`freshdir\nzzz\n`); entering it shows
+    Rename Folder (45) and Delete Folder (47); Rename Folder opens modal 11
+    prefilled `freshdir`, rejects `../x` and existing `zzz`, accepts
+    `renameddir` via 46, old directory gone, new directory present and
+    `rpath` updated; `Up` (33) returns to the parent listing; Delete Folder
+    on the non-empty parent opens modal 12 (47), refuses with `folder is not
+    empty` on 48, Cancel (13) closes and clears `lmsg`; entering
+    `renameddir` and 47→48 deletes the empty directory via `/bin/rmdir` and
+    refreshes the parent listing; re-opening the workspace root makes
+    `rpath == rroot`, `Up` returns 0, Rename/Delete Folder nodes are absent
+    while New Folder is present, and direct rename/delete folder helpers
+    refuse with `repository root` in `lmsg`
+    (`repocheck=1 repowatch=1 repolist=1 reposize=1 repofiles=1 repodirs=1`).
+- `tools/check.sh --gpu` renders 18 offscreen Vulkan frames: 9 dark, 4 light,
+  and 5 repository workspace frames (`repo-list.ppm`, `repo-file.ppm` with
+  `hello.ast` compiler OK + Rename/Delete, `repo-preview.ppm` with compiler
+  diagnostic rows, `repo-new.ppm` with the New File sheet, and
+  `repo-folder.ppm` inside `workspace/asterism-guide` showing New Folder /
+  Rename Folder / Delete Folder).
 - Live Wayland smoke runs exit 0 for dark document mode, light theme, and
   repository mode (`tools/run.sh 3 workspace "" .`).
 
@@ -902,19 +955,20 @@ By explicit user direction AI waits until the app is largely complete.
    sheets.** Theme invalid paths fall back to no-op on toggle; custom themes
    without a `dark.m10theme`/`light.m10theme` suffix cannot toggle.
 7. **Repository workspace:** folders-first flat listing capped at 48
-   non-hidden entries; in-app New File / Rename / Delete operate only on the
-   currently open regular file (no folder rename/delete, row action menu or
-   multi-select) and still run `/bin/mv -f` and `/bin/rm -f`; no recursive
-   tree/filter; files ≤16 KiB edit, 16–64 KiB preview read-only truncated,
-   >64 KiB rejected; binary files within size limits can appear as text;
-   only `.ast` files ≤16 KiB are compiled automatically (other non-Markdown
-   text files are plain code; library `.ast` files without `main` report
-   `LOWER_MAIN_MISSING`; read-only `.ast` >16 KiB and `.md` are not
-   compiled); file change detection compares a 1-second mtime + size
-   signature before reading content (same-size same-second external edits
-   can be missed); the repo watcher runs only while no modal is open; Back
-   to Hub does not restore the previous repository view. **CosmOS
+   non-hidden entries; rename/delete operate only on the currently open
+   regular file or current folder (no row action menu or multi-select) and
+   still run `/bin/mv -f`, `/bin/rm -f` and `/bin/rmdir`; folder delete is
+   empty-only and the repository root cannot be renamed/deleted (`Up` stops
+   there); no recursive tree/filter; files ≤16 KiB edit, 16–64 KiB preview
+   read-only truncated, >64 KiB rejected; binary files within size limits
+   can appear as text; only `.ast` files ≤16 KiB are compiled automatically
+   (other non-Markdown text files are plain code; library `.ast` files
+   without `main` report `LOWER_MAIN_MISSING`; read-only `.ast` >16 KiB and
+   `.md` are not compiled); file change detection compares a 1-second mtime
+   + size signature before reading content (same-size same-second external
+   edits can be missed); the repo watcher runs only while no modal is open;
+   Back to Hub does not restore the previous repository view. **CosmOS
    portability pass still ahead.**
-8. **AI, remaining repo depth (folder rename/delete, recursive tree/filter)
-   and editor polish still ahead; AI last.**
+8. **AI, remaining repo depth (row-level actions, non-empty folder delete,
+   recursive tree/filter) and editor polish still ahead; AI last.**
 9. **Licensing** intentionally undecided; repositories private.

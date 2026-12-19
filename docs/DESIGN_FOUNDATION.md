@@ -473,11 +473,11 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   engine and atomic autosave; `save_state` drives the meta warning on failure.
   Sizes: ≤16 KiB edit; 16–64 KiB read-only preview (truncated to 16 KiB);
   >64 KiB refused with a red row in the listing.
-- **Debt:** no recursive tree/search, no folder rename/delete, read-only
+- **Debt:** no recursive tree/search, no row-level actions, read-only
   >16 KiB files are not compiled, and binary files under the size limits can
   show as text. (Folders-first ordering, compiler checks and watching landed
-  in slice 4b; New File/Rename/Delete sheets landed in slice 4c; see sections
-  17 and 18.)
+  in slice 4b; file sheets landed in slice 4c; folder action sheets landed in
+  slice 4d; see sections 17–19.)
 
 
 ---
@@ -549,7 +549,47 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   spans and Rename/Delete/Files but no Check button and no auto compile, so
   creating `notes.txt` or opening JSON/shell files does not produce false
   Asterism diagnostics.
-- **Debt:** only the open regular file can be renamed/deleted (no folder
-  rename/delete, row-level menu, or multi-select); rename/delete shell out to
-  `/bin/mv -f` and `/bin/rm -f` (native primitives still pending); sheet
-  lmsg is not announced beyond the red line.
+- **Debt:** rename/delete act on the open regular file or current folder
+  (no row-level menu or multi-select; folder delete is empty-only); shell
+  helpers use `/bin/mv -f`, `/bin/rm -f` and `/bin/rmdir` (native primitives
+  still pending); sheet lmsg is not announced beyond the red line. (Folder
+  sheets landed in slice 4d; see section 19.)
+
+
+---
+
+## 19. Slice-4d repository folder sheets: New Folder, Rename Folder, Delete Folder
+
+- **Folder top bar:** inside the repository workspace the folder view shows
+  `Up` (secondary), `New File` (primary accent), `New Folder` (secondary),
+  and — only when the current folder is not the repository root —
+  `Rename Folder` (secondary) and `Delete Folder` (danger red). The buttons
+  fit on one row at 1280×800 and use the same label sizing as file view
+  actions (`repo-folder.png`). The root hides folder rename/delete and `Up`
+  stops there so the workspace boundary is stable.
+- **New Folder sheet:** mirrors New File with a blue `NEW FOLDER` overline,
+  `Create a folder here` title, caption reminding users to avoid slashes and
+  leading dots, focused `FOLDER NAME` field, primary `Create Folder` and
+  ghost `Cancel`, plus `ENTER CREATES THE FOLDER`. Creating closes the sheet
+  back to the current listing with the new folder sorted into the folder
+  block; it does not auto-enter.
+- **Rename Folder sheet:** mirrors Rename File: `RENAME FOLDER` overline,
+  focused field prefilled with the current folder basename, `Save Name` and
+  `Cancel`, hint `ENTER RENAMES THE FOLDER`. A same-name save closes as a
+  no-op; a valid rename moves the folder in its parent, updates the current
+  path in place, and reloads that folder's listing (empty for a fresh
+  folder).
+- **Delete Folder sheet:** mirrors Delete File with a danger `Delete Folder`
+  button and the folder basename. The copy states the **empty-only** rule:
+  non-empty folders keep the sheet open with a red `folder is not empty`
+  line; `Cancel` clears the sheet and repo message. Deleting an empty folder
+  returns the browser to the parent listing with the folder gone.
+- **Validation reuse:** folder names use the same rules as file names
+  (non-empty, ≤120 bytes, no leading dot, no `/`, `\` or NUL); existing
+  targets show `already exists`, filesystem failures stay in the sheet, and
+  the repository root cannot be renamed or deleted even via direct helper
+  calls.
+- **Debt:** folder actions act only on the current folder (no per-row menu or
+  multi-select); non-empty folder deletion is intentionally refused rather
+  than recursive; rename/delete still depend on `/bin/mv`, `/bin/rmdir`; no
+  recursive tree/filter yet.

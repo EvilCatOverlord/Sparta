@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 4c is implemented and runnable (2026-12-19).
+> **Status:** slice 4d is implemented and runnable (2026-12-19).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, internal clipboard + auto-indent, fast
@@ -17,8 +17,9 @@ until the app itself is largely complete.
 > replacement, active-file and workspace change watching, external file
 > change reload, and a **repository / code workspace** with folders-first
 > browsing, in-place editing/autosave, `.ast` compiler checks, live
-> folder/file watching, and in-app **New File / Rename / Delete** file
-> sheets all work in the native Accretion/Vulkan window.
+> folder/file watching, in-app **New File / Rename / Delete** file sheets,
+> and **New Folder / Rename Folder / Delete Folder** management all work in
+> the native Accretion/Vulkan window.
 
 ## Screens
 
@@ -48,6 +49,11 @@ Offscreen 1280×800 frames from the current build:
 |---|---|
 | ![Repository New File sheet](docs/screenshots/repo-new.png) | ![Repository preview](docs/screenshots/repo-preview.png) |
 
+Repository folder actions inside the workspace (New Folder, Rename Folder,
+Delete Folder; root hides rename/delete):
+
+![Repository folder actions](docs/screenshots/repo-folder.png)
+
 Light theme (switched from the sidebar):
 
 | Light hub | Light Markdown preview |
@@ -66,7 +72,7 @@ Accretion, Nebula). No vendored source, no C glue, no network at runtime.
 ```bash
 tools/build.sh          # compile build/sparta + 4 headless test binaries
 tools/check.sh          # all core suites + app probe + both scripted UI tests
-tools/check.sh --gpu    # also render 17 offscreen Vulkan frames (dark + light + repo)
+tools/check.sh --gpu    # also render 18 offscreen Vulkan frames (dark + light + repo)
 tools/run.sh            # launch the live Wayland window (Esc closes)
 tools/run.sh 3          # render three frames and exit (smoke run)
 tools/run.sh 3 workspace deps/accretion/bin/themes/dark.m10theme .   # open repo mode on launch
@@ -187,6 +193,17 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   name is a no-op. Delete confirms the basename, removes the file with
   `/bin/rm -f`, closes it and refreshes the listing. Validation or filesystem
   errors render in red inside the open sheet; Enter confirms New File/Rename.
+- **Folder actions.** The folder top bar also has **New Folder** (sheet modal
+  10: validates the name, creates the directory in the current folder and
+  relists), plus **Rename Folder** (modal 11, prefilled with the current
+  folder's basename, `/bin/mv -f` in its parent, updates the current path and
+  relists) and **Delete Folder** (modal 12, danger button) whenever the
+  current folder is not the repository root. Delete only removes **empty**
+  folders via `/bin/rmdir`; non-empty folders keep the sheet open with
+  `folder is not empty`. The repository root cannot be renamed or deleted and
+  `Up` stops at the root. Enter confirms New Folder/Rename Folder; Delete
+  Folder requires the explicit button; Cancel clears the sheet and repo
+  message.
 - **Repository compiler checks.** `.ast` files ≤16 KiB are compiled with
   `asterism-s2`: synchronously on open, when toggling to Preview, via a
   `Check` button, and debounced 650 ms after edits (including a background
@@ -205,12 +222,12 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   the listing with a red message. Autosave updates the file signature so idle
   ticks skip re-reading and never clear a clean check. Read-only previews
   refresh on external changes without running the compiler.
-- **Still ahead:** only the currently open file can be renamed/deleted (no
-  folder rename/delete or row-level selection yet), no recursive tree/filter,
-  flat listing capped at 48, binary-looking files within size limits are
-  shown as text, external file detection keys on size + 1 s mtime before
-  comparing content on ≤16 KiB buffers, and Back to Hub does not restore the
-  previous repository view.
+- **Still ahead:** rename/delete act on the open file or current folder (no
+  row-level action menu or multi-select), folder delete is empty-only and the
+  repo root is protected, no recursive tree/filter yet, flat listing capped
+  at 48, binary-looking files within size limits are shown as text, external
+  file detection keys on size + 1 s mtime before comparing content on ≤16 KiB
+  buffers, and Back to Hub does not restore the previous repository view.
 
 ### Asterism mode
 - **Fast structural checker** (`src/core/asterism_check.ast`) runs on every
@@ -325,8 +342,10 @@ deps/                        tracked symlinks to sibling repos
 4c. **Slice 4c (done):** in-app repository New File / Rename / Delete
    sheets with name validation and boilerplate bodies, `.ast`-only compiler
    gating, Repo test coverage and New File screenshot.
-4d. **Next:** folder rename/delete and recursive tree/filter; CosmOS
-   portability pass.
+4d. **Slice 4d (done):** current-folder New Folder / Rename Folder / Delete
+   Folder (empty-only) sheets, repository root protection, `Up` stops at the
+   root, folder action GPU frame and repo test coverage.
+4e. **Next:** recursive tree/filter; CosmOS portability pass.
    Remaining editor polish: system clipboard/IME, squiggle spans, native
    rename/fsync primitives, true MSDF typography.
 5. **AI (deferred want, not a need):** after the app is largely complete —
