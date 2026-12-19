@@ -1,0 +1,546 @@
+; Sparta/src/core/editor.ast
+; Headless multiline text engine for Sparta document editing.
+;
+; A buffer is a pointer (ed_create) to a small header:
+;   +0  len      i32   current UTF-8/ASCII byte length
+;   +4  caret    i32   byte offset 0..len
+;   +8  anchor   i32   selection anchor (anchor == caret when no selection)
+;   +12 cap      i32   16384 bytes
+;   +16 undo_n   i32   snapshots on undo stack
+;   +20 redo_n   i32   snapshots on redo stack
+;   +24 text     i64   byte storage (cap bytes)
+;   +32 undo     i64   24 snapshots, stride 16392: [len i32][caret i32][bytes]
+;   +40 redo     i64   24 snapshots, same format
+;
+; All mutations snapshot the pre-edit state once, clear redo, and operate on
+; byte offsets. ASCII text is the slice contract; newlines are byte 10.
+
+; ---------------------------------------------------------------------------
+; Small pointer helpers
+; ---------------------------------------------------------------------------
+
+[F:ed_cap@5:i32:[X:16384]]
+[F:ed_snap_stride@5:i32:[X:16392]]
+[F:ed_snap_max@5:i32:[X:24]]
+
+[F:ed_len@5:bp:i64:i32:[X:[C:ptr_load32:bp:0]]]
+[F:ed_caret@5:bp:i64:i32:[X:[C:ptr_load32:bp:4]]]
+[F:ed_anchor@5:bp:i64:i32:[X:[C:ptr_load32:bp:8]]]
+[F:ed_text_ptr@5:bp:i64:i64:[X:[C:ptr_load64:bp:24]]]
+
+; ---------------------------------------------------------------------------
+; Lifecycle and full-text access
+; ---------------------------------------------------------------------------
+
+[F:ed_reset@5:bp:i64:void:
+  [Seq:
+    [C:ptr_store32:bp:0:0]
+    [C:ptr_store32:bp:4:0]
+    [C:ptr_store32:bp:8:0]
+    [C:ptr_store32:bp:16:0]
+    [C:ptr_store32:bp:20:0]
+    [X:]]]
+
+[F:ed_create@5:i64:
+  [Seq:
+    [=:bp:[C:ptr_alloc:64]]
+    [I:[==:bp:0]:[X:0]:[N:]]
+    [L:zi:i32:0:8:[C:ptr_store64:bp:[*:zi:8]:0]]
+    [=:tx:[C:ptr_alloc:16384]]
+    [=:un:[C:ptr_alloc:393408]]
+    [=:rn:[C:ptr_alloc:393408]]
+    [I:[|:[==:tx:0]:[|:[==:un:0]:[==:rn:0]]]:
+      [Seq:
+        [I:[!=:tx:0]:[C:ptr_free:tx:16384]:[N:]]
+        [I:[!=:un:0]:[C:ptr_free:un:393408]:[N:]]
+        [I:[!=:rn:0]:[C:ptr_free:rn:393408]:[N:]]
+        [C:ptr_free:bp:64]
+        [X:0]]
+      [N:]]
+    [C:ptr_store32:bp:0:0]
+    [C:ptr_store32:bp:4:0]
+    [C:ptr_store32:bp:8:0]
+    [C:ptr_store32:bp:12:16384]
+    [C:ptr_store32:bp:16:0]
+    [C:ptr_store32:bp:20:0]
+    [C:ptr_store64:bp:24:tx]
+    [C:ptr_store64:bp:32:un]
+    [C:ptr_store64:bp:40:rn]
+    [X:bp]]]
+
+[F:ed_destroy@5:bp:i64:void:
+  [Seq:
+    [I:[==:bp:0]:[X:]:[N:]]
+    [C:ptr_free:[C:ptr_load64:bp:24]:16384]
+    [C:ptr_free:[C:ptr_load64:bp:32]:393408]
+    [C:ptr_free:[C:ptr_load64:bp:40]:393408]
+    [C:ptr_free:bp:64]
+    [X:]]]
+
+; Replace buffer contents with `s`. Returns byte length or -1 if too large.
+[F:ed_set_text@5:bp:i64:s:s:i32:
+  [Seq:
+    [=:n:[C:len:s]]
+    [I:[>:n:16384]:[X:-1]:[N:]]
+    [=:tx:[C:ptr_load64:bp:24]]
+    [=:sp:[C:str_ptr:s]]
+    [L:i:i32:0:n:
+      [C:ptr_store8:tx:i:[C:ptr_load8:sp:i]]]
+    [C:ptr_store32:bp:0:n]
+    [C:ptr_store32:bp:4:0]
+    [C:ptr_store32:bp:8:0]
+    [C:ptr_store32:bp:16:0]
+    [C:ptr_store32:bp:20:0]
+    [X:n]]]
+
+; Materialize the whole buffer as a string.
+[F:ed_text@5:bp:i64:s:
+  [Seq:
+    [=:n:[C:ptr_load32:bp:0]]
+    [=:tx:[C:ptr_load64:bp:24]]
+    [=:out:[Ch:]]
+    [L:i:i32:0:n:
+      [=:out:[C:cat:out:[C:chr:[C:ptr_load8:tx:i]]]]]
+    [X:out]]]
+
+; ---------------------------------------------------------------------------
+; Line and column geometry
+; ---------------------------------------------------------------------------
+
+[F:ed_line_start_of@5:bp:i64:pos:i32:i32:
+  [Seq:
+    [=:tx:[C:ptr_load64:bp:24]]
+    [=:p:pos]
+    [I:[>:p:[C:ptr_load32:bp:0]]:[=:p:[C:ptr_load32:bp:0]]:[N:]]
+    [L:it:i32:0:16384:
+      [I:[>:p:0]:
+        [I:[!=:[C:ptr_load8:tx:[-:p:1]]:10]:
+          [=:p:[-:p:1]]
+          [N:]]
+        [N:]]]
+    [X:p]]]
+
+[F:ed_line_end_of@5:bp:i64:pos:i32:i32:
+  [Seq:
+    [=:tx:[C:ptr_load64:bp:24]]
+    [=:n:[C:ptr_load32:bp:0]]
+    [=:p:pos]
+    [I:[<:p:0]:[=:p:0]:[N:]]
+    [I:[>:p:n]:[=:p:n]:[N:]]
+    [L:it:i32:0:16384:
+      [I:[<:p:n]:
+        [I:[!=:[C:ptr_load8:tx:p]:10]:
+          [=:p:[+:p:1]]
+          [N:]]
+        [N:]]]
+    [X:p]]]
+
+[F:ed_col_at@6:bp:i64:pos:i32:i32:
+  [X:[-:pos:[C:ed_line_start_of:bp:pos]]]]
+
+[F:ed_line_of@5:bp:i64:pos:i32:i32:
+  [Seq:
+    [=:tx:[C:ptr_load64:bp:24]]
+    [=:n:[C:ptr_load32:bp:0]]
+    [=:p:pos]
+    [I:[<:p:0]:[=:p:0]:[N:]]
+    [I:[>:p:n]:[=:p:n]:[N:]]
+    [=:line:0]
+    [L:i:i32:0:n:
+      [I:[&:[<:i:p]:[==:[C:ptr_load8:tx:i]:10]]:
+        [=:line:[+:line:1]]
+        [N:]]]
+    [X:line]]]
+
+[F:ed_line_count@5:bp:i64:i32:
+  [Seq:
+    [=:tx:[C:ptr_load64:bp:24]]
+    [=:n:[C:ptr_load32:bp:0]]
+    [=:c:1]
+    [L:i:i32:0:n:
+      [I:[==:[C:ptr_load8:tx:i]:10]:[=:c:[+:c:1]]:[N:]]]
+    [X:c]]]
+
+[F:ed_caret_line@6:bp:i64:i32:
+  [X:[C:ed_line_of:bp:[C:ed_caret:bp]]]]
+
+[F:ed_caret_col@7:bp:i64:i32:
+  [X:[C:ed_col_at:bp:[C:ed_caret:bp]]]]
+
+; Byte offset where 0-based line `want` begins (clamped to last line end).
+[F:ed_line_start@5:bp:i64:want:i32:i32:
+  [Seq:
+    [=:tx:[C:ptr_load64:bp:24]]
+    [=:n:[C:ptr_load32:bp:0]]
+    [=:line:0]
+    [=:p:0]
+    [L:i:i32:0:n:
+      [I:[&:[<:line:want]:[==:[C:ptr_load8:tx:i]:10]]:
+        [Seq:
+          [=:line:[+:line:1]]
+          [=:p:[+:i:1]]]
+        [N:]]]
+    [X:p]]]
+
+[F:ed_line_len@6:bp:i64:line:i32:i32:
+  [Seq:
+    [=:s:[C:ed_line_start:bp:line]]
+    [X:[-:[C:ed_line_end_of:bp:s]:s]]]]
+
+; Extract one line without its newline.
+[F:ed_line_text@6:bp:i64:line:i32:s:
+  [Seq:
+    [=:s:[C:ed_line_start:bp:line]]
+    [=:e:[C:ed_line_end_of:bp:s]]
+    [=:tx:[C:ptr_load64:bp:24]]
+    [=:out:[Ch:]]
+    [L:i:i32:s:e:
+      [=:out:[C:cat:out:[C:chr:[C:ptr_load8:tx:i]]]]]
+    [X:out]]]
+
+[F:ed_is_word@5:c:i32:i32:
+  [X:[I:[|:[&:[>=:c:65]:[<=:c:90]]:[|:[&:[>=:c:97]:[<=:c:122]]:[|:[&:[>=:c:48]:[<=:c:57]]:[|:[==:c:95]:[==:c:45]]]]]:1:0]]]
+
+; ---------------------------------------------------------------------------
+; Undo / redo stacks (snapshots of full buffer)
+; ---------------------------------------------------------------------------
+
+[F:ed_stack_ptr@5:bp:i64:which:i32:i64:
+  [X:[I:[==:which:0]:[C:ptr_load64:bp:32]:[C:ptr_load64:bp:40]]]]
+
+[F:ed_stack_count@5:bp:i64:which:i32:i32:
+  [X:[I:[==:which:0]:[C:ptr_load32:bp:16]:[C:ptr_load32:bp:20]]]]
+
+[F:ed_set_stack_count@5:bp:i64:which:i32:v:i32:void:
+  [Seq:
+    [I:[==:which:0]:[C:ptr_store32:bp:16:v]:[C:ptr_store32:bp:20:v]]
+    [X:]]]
+
+[F:ed_push_stack@6:bp:i64:which:i32:void:
+  [Seq:
+    [=:cnt:[C:ed_stack_count:bp:which]]
+    [I:[>=:cnt:24]:[X:]:[N:]]
+    [=:st:[C:ed_stack_ptr:bp:which]]
+    [=:o:[*:cnt:16392]]
+    [=:tx:[C:ptr_load64:bp:24]]
+    [=:n:[C:ptr_load32:bp:0]]
+    [C:ptr_store32:st:o:n]
+    [C:ptr_store32:st:[+:o:4]:[C:ptr_load32:bp:4]]
+    [L:i:i32:0:n:
+      [C:ptr_store8:st:[+:o:[+:8:i]]:[C:ptr_load8:tx:i]]]
+    [C:ed_set_stack_count:bp:which:[+:cnt:1]]
+    [X:]]]
+
+[F:ed_restore_top@6:bp:i64:which:i32:void:
+  [Seq:
+    [=:st:[C:ed_stack_ptr:bp:which]]
+    [=:cnt:[-:[C:ed_stack_count:bp:which]:1]]
+    [=:o:[*:cnt:16392]]
+    [=:tx:[C:ptr_load64:bp:24]]
+    [=:n:[C:ptr_load32:st:o]]
+    [L:i:i32:0:n:
+      [C:ptr_store8:tx:i:[C:ptr_load8:st:[+:o:[+:8:i]]]]]
+    [C:ptr_store32:bp:0:n]
+    [=:c:[C:ptr_load32:st:[+:o:4]]]
+    [I:[>:c:n]:[=:c:n]:[N:]]
+    [C:ptr_store32:bp:4:c]
+    [C:ptr_store32:bp:8:c]
+    [C:ed_set_stack_count:bp:which:cnt]
+    [X:]]]
+
+; Must be called once before a mutating edit.
+[F:ed_checkpoint@7:bp:i64:void:
+  [Seq:
+    [C:ed_push_stack:bp:0]
+    [C:ptr_store32:bp:20:0]
+    [X:]]]
+
+[F:ed_undo@7:bp:i64:i32:
+  [Seq:
+    [I:[<=:[C:ed_stack_count:bp:0]:0]:[X:0]:[N:]]
+    [C:ed_push_stack:bp:1]
+    [C:ed_restore_top:bp:0]
+    [X:1]]]
+
+[F:ed_redo@7:bp:i64:i32:
+  [Seq:
+    [I:[<=:[C:ed_stack_count:bp:1]:0]:[X:0]:[N:]]
+    [C:ed_push_stack:bp:0]
+    [C:ed_restore_top:bp:1]
+    [X:1]]]
+
+; ---------------------------------------------------------------------------
+; Selection and caret movement
+; ---------------------------------------------------------------------------
+
+[F:ed_sel_start@6:bp:i64:i32:
+  [X:[I:[<:[C:ed_caret:bp]:[C:ed_anchor:bp]]:[C:ed_caret:bp]:[C:ed_anchor:bp]]]]
+
+[F:ed_sel_end@6:bp:i64:i32:
+  [X:[I:[>:[C:ed_caret:bp]:[C:ed_anchor:bp]]:[C:ed_caret:bp]:[C:ed_anchor:bp]]]]
+
+[F:ed_has_sel@6:bp:i64:i32:
+  [X:[I:[!=:[C:ed_caret:bp]:[C:ed_anchor:bp]]:1:0]]]
+
+[F:ed_set_caret@5:bp:i64:pos:i32:void:
+  [Seq:
+    [=:p:pos]
+    [=:n:[C:ptr_load32:bp:0]]
+    [I:[<:p:0]:[=:p:0]:[N:]]
+    [I:[>:p:n]:[=:p:n]:[N:]]
+    [C:ptr_store32:bp:4:p]
+    [C:ptr_store32:bp:8:p]
+    [X:]]]
+
+[F:ed_set_caret_keep@5:bp:i64:pos:i32:void:
+  [Seq:
+    [=:p:pos]
+    [=:n:[C:ptr_load32:bp:0]]
+    [I:[<:p:0]:[=:p:0]:[N:]]
+    [I:[>:p:n]:[=:p:n]:[N:]]
+    [C:ptr_store32:bp:4:p]
+    [X:]]]
+
+[F:ed_select_all@5:bp:i64:void:
+  [Seq:
+    [C:ptr_store32:bp:8:0]
+    [C:ptr_store32:bp:4:[C:ptr_load32:bp:0]]
+    [X:]]]
+
+; Remove [start,end) without snapshotting; caller checkpoints.
+[F:ed_remove_raw@5:bp:i64:start:i32:end:i32:void:
+  [Seq:
+    [=:a:start]
+    [=:b:end]
+    [I:[<:a:0]:[=:a:0]:[N:]]
+    [I:[>:b:[C:ptr_load32:bp:0]]:[=:b:[C:ptr_load32:bp:0]]:[N:]]
+    [I:[>=:a:b]:[X:]:[N:]]
+    [=:tx:[C:ptr_load64:bp:24]]
+    [=:n:[C:ptr_load32:bp:0]]
+    [=:d:[-:b:a]]
+    [L:i:i32:a:[-:n:d]:
+      [C:ptr_store8:tx:i:[C:ptr_load8:tx:[+:i:d]]]]
+    [C:ptr_store32:bp:0:[-:n:d]]
+    [=:c:[C:ptr_load32:bp:4]]
+    [=:an:[C:ptr_load32:bp:8]]
+    [I:[&:[>=:c:a]:[<=:c:b]]:[C:ptr_store32:bp:4:a]:[I:[>:c:b]:[C:ptr_store32:bp:4:[-:c:d]]:[N:]]]
+    [I:[&:[>=:an:a]:[<=:an:b]]:[C:ptr_store32:bp:8:a]:[I:[>:an:b]:[C:ptr_store32:bp:8:[-:an:d]]:[N:]]]
+    [X:]]]
+
+[F:ed_delete_selection@7:bp:i64:i32:
+  [Seq:
+    [I:[==:[C:ed_has_sel:bp]:0]:[X:0]:[N:]]
+    [=:a:[C:ed_sel_start:bp]]
+    [=:b:[C:ed_sel_end:bp]]
+    [C:ed_remove_raw:bp:a:b]
+    [C:ptr_store32:bp:4:a]
+    [C:ptr_store32:bp:8:a]
+    [X:1]]]
+
+[F:ed_left@7:bp:i64:keep:i32:word:i32:void:
+  [Seq:
+    [=:c:[C:ed_caret:bp]]
+    [I:[&:[==:keep:0]:[!=:[C:ed_has_sel:bp]:0]]:
+      [Seq:
+        [C:ed_set_caret:bp:[C:ed_sel_start:bp]]
+        [X:]]
+      [N:]]
+    [=:p:c]
+    [I:[==:word:0]:
+      [I:[>:p:0]:[=:p:[-:p:1]]:[N:]]
+      [Seq:
+        [L:it:i32:0:16384:
+          [I:[>:p:0]:
+            [I:[==:[C:ed_is_word:[C:ptr_load8:[C:ptr_load64:bp:24]:[-:p:1]]]:0]:
+              [=:p:[-:p:1]]
+              [N:]]
+            [N:]]]
+        [L:it:i32:0:16384:
+          [I:[>:p:0]:
+            [I:[!=:[C:ed_is_word:[C:ptr_load8:[C:ptr_load64:bp:24]:[-:p:1]]]:0]:
+              [=:p:[-:p:1]]
+              [N:]]
+            [N:]]]]]
+    [I:[==:keep:0]:[C:ed_set_caret:bp:p]:[C:ed_set_caret_keep:bp:p]]
+    [X:]]]
+
+[F:ed_right@7:bp:i64:keep:i32:word:i32:void:
+  [Seq:
+    [=:c:[C:ed_caret:bp]]
+    [=:n:[C:ptr_load32:bp:0]]
+    [I:[&:[==:keep:0]:[!=:[C:ed_has_sel:bp]:0]]:
+      [Seq:
+        [C:ed_set_caret:bp:[C:ed_sel_end:bp]]
+        [X:]]
+      [N:]]
+    [=:p:c]
+    [I:[==:word:0]:
+      [I:[<:p:n]:[=:p:[+:p:1]]:[N:]]
+      [Seq:
+        [L:it:i32:0:16384:
+          [I:[<:p:n]:
+            [I:[!=:[C:ed_is_word:[C:ptr_load8:[C:ptr_load64:bp:24]:p]]:0]:
+              [=:p:[+:p:1]]
+              [N:]]
+            [N:]]]
+        [L:it:i32:0:16384:
+          [I:[<:p:n]:
+            [I:[==:[C:ed_is_word:[C:ptr_load8:[C:ptr_load64:bp:24]:p]]:0]:
+              [=:p:[+:p:1]]
+              [N:]]
+            [N:]]]]]
+    [I:[==:keep:0]:[C:ed_set_caret:bp:p]:[C:ed_set_caret_keep:bp:p]]
+    [X:]]]
+
+[F:ed_up@8:bp:i64:keep:i32:void:
+  [Seq:
+    [=:line:[C:ed_caret_line:bp]]
+    [I:[<=:line:0]:
+      [C:ed_home:bp:keep]
+      [Seq:
+        [=:col:[C:ed_caret_col:bp]]
+        [=:s:[C:ed_line_start:bp:[-:line:1]]]
+        [=:e:[C:ed_line_end_of:bp:s]]
+        [=:len:[-:e:s]]
+        [=:p:[+:s:[I:[>:col:len]:len:col]]]
+        [I:[==:keep:0]:[C:ed_set_caret:bp:p]:[C:ed_set_caret_keep:bp:p]]]]
+    [X:]]]
+
+[F:ed_down@8:bp:i64:keep:i32:void:
+  [Seq:
+    [=:line:[C:ed_caret_line:bp]]
+    [=:last:[-:[C:ed_line_count:bp]:1]]
+    [I:[>=:line:last]:
+      [C:ed_end:bp:keep]
+      [Seq:
+        [=:col:[C:ed_caret_col:bp]]
+        [=:s:[C:ed_line_start:bp:[+:line:1]]]
+        [=:e:[C:ed_line_end_of:bp:s]]
+        [=:len:[-:e:s]]
+        [=:p:[+:s:[I:[>:col:len]:len:col]]]
+        [I:[==:keep:0]:[C:ed_set_caret:bp:p]:[C:ed_set_caret_keep:bp:p]]]]
+    [X:]]]
+
+[F:ed_home@6:bp:i64:keep:i32:void:
+  [Seq:
+    [=:p:[C:ed_line_start_of:bp:[C:ed_caret:bp]]]
+    [I:[==:keep:0]:[C:ed_set_caret:bp:p]:[C:ed_set_caret_keep:bp:p]]
+    [X:]]]
+
+[F:ed_end@6:bp:i64:keep:i32:void:
+  [Seq:
+    [=:p:[C:ed_line_end_of:bp:[C:ed_caret:bp]]]
+    [I:[==:keep:0]:[C:ed_set_caret:bp:p]:[C:ed_set_caret_keep:bp:p]]
+    [X:]]]
+
+[F:ed_doc_start@6:bp:i64:keep:i32:void:
+  [Seq:
+    [I:[==:keep:0]:[C:ed_set_caret:bp:0]:[C:ed_set_caret_keep:bp:0]]
+    [X:]]]
+
+[F:ed_doc_end@6:bp:i64:keep:i32:void:
+  [Seq:
+    [=:p:[C:ptr_load32:bp:0]]
+    [I:[==:keep:0]:[C:ed_set_caret:bp:p]:[C:ed_set_caret_keep:bp:p]]
+    [X:]]]
+
+[F:ed_page_up@9:bp:i64:void:
+  [Seq:
+    [L:k:i32:0:14:[C:ed_up:bp:0]]
+    [X:]]]
+
+[F:ed_page_down@9:bp:i64:void:
+  [Seq:
+    [L:k:i32:0:14:[C:ed_down:bp:0]]
+    [X:]]]
+
+; ---------------------------------------------------------------------------
+; Mutations
+; ---------------------------------------------------------------------------
+
+; Insert string at caret (replacing selection). Returns 1/0.
+[F:ed_insert_str@8:bp:i64:s:s:i32:
+  [Seq:
+    [=:n:[C:len:s]]
+    [I:[>:n:16384]:[X:0]:[N:]]
+    [=:oldlen:[C:ptr_load32:bp:0]]
+    [I:[>:oldlen:16384]:[X:0]:[N:]]
+    [C:ed_checkpoint:bp]
+    [C:ed_delete_selection:bp]
+    [=:len:[C:ptr_load32:bp:0]]
+    [I:[>:[+:len:n]:16384]:[X:0]:[N:]]
+    [=:at:[C:ptr_load32:bp:4]]
+    [=:tx:[C:ptr_load64:bp:24]]
+    ; Shift tail right by n (backwards).
+    [L:k:i32:0:[-:len:at]:
+      [Seq:
+        [=:src:[-:[-:len:1]:k]]
+        [C:ptr_store8:tx:[+:src:n]:[C:ptr_load8:tx:src]]]]
+    [=:sp:[C:str_ptr:s]]
+    [L:i:i32:0:n:
+      [C:ptr_store8:tx:[+:at:i]:[C:ptr_load8:sp:i]]]
+    [C:ptr_store32:bp:0:[+:len:n]]
+    [C:ptr_store32:bp:4:[+:at:n]]
+    [C:ptr_store32:bp:8:[+:at:n]]
+    [X:1]]]
+
+[F:ed_insert_char@9:bp:i64:ch:i32:i32:
+  [X:[C:ed_insert_str:bp:[C:chr:ch]]]]
+
+[F:ed_enter@10:bp:i64:i32:
+  [X:[C:ed_insert_char:bp:10]]]
+
+[F:ed_insert_spaces@9:bp:i64:n:i32:i32:
+  [Seq:
+    [=:sp:[Ch:]]
+    [L:k:i32:0:n:[=:sp:[C:cat:sp:[Ch:32]]]]
+    [X:[C:ed_insert_str:bp:sp]]]]
+
+; Backspace: delete selection if any, else previous byte. Returns 1 if changed.
+[F:ed_backspace@8:bp:i64:i32:
+  [Seq:
+    [I:[!=:[C:ed_has_sel:bp]:0]:
+      [Seq:
+        [C:ed_checkpoint:bp]
+        [X:[C:ed_delete_selection:bp]]]]
+    [=:c:[C:ed_caret:bp]]
+    [I:[<=:c:0]:[X:0]:[N:]]
+    [C:ed_checkpoint:bp]
+    [C:ed_remove_raw:bp:[-:c:1]:c]
+    [C:ptr_store32:bp:4:[-:c:1]]
+    [C:ptr_store32:bp:8:[-:c:1]]
+    [X:1]]]
+
+; Delete key: selection if any, else byte under caret. Returns 1 if changed.
+[F:ed_delete@8:bp:i64:i32:
+  [Seq:
+    [I:[!=:[C:ed_has_sel:bp]:0]:
+      [Seq:
+        [C:ed_checkpoint:bp]
+        [X:[C:ed_delete_selection:bp]]]]
+    [=:c:[C:ed_caret:bp]]
+    [=:n:[C:ptr_load32:bp:0]]
+    [I:[>=:c:n]:[X:0]:[N:]]
+    [C:ed_checkpoint:bp]
+    [C:ed_remove_raw:bp:c:[+:c:1]]
+    [X:1]]]
+
+; ---------------------------------------------------------------------------
+; File I/O (headless; used by tests and UI save)
+; ---------------------------------------------------------------------------
+
+[F:ed_load_file@6:bp:i64:path:s:i32:
+  [Seq:
+    [I:[<:[C:stat_mode:path:0]:0]:[X:-1]:[N:]]
+    [=:txt:[C:readfile:path]]
+    [X:[C:ed_set_text:bp:txt]]]]
+
+[F:ed_save_file@5:bp:i64:path:s:i32:
+  [Seq:
+    [=:fd:[C:bopen:path]]
+    [I:[==:fd:0]:[X:0]:[N:]]
+    [=:n:[C:ptr_load32:bp:0]]
+    [=:w:1]
+    [I:[>:n:0]:[=:w:[C:bwrite_buf:fd:[C:ptr_load64:bp:24]:n]]:[N:]]
+    [=:c:[C:bclose:fd]]
+    [I:[|:[==:w:0]:[==:c:0]]:[X:0]:[X:1]]]]

@@ -214,8 +214,10 @@ text labels so icon addition is additive and accessible.
   labels. Light theme is deferred until glyph color is token-driven.
 - Do not encode selection by color alone in future work: pair with weight,
   icon, or position (active tab also raises shade + border).
-- Copy is plain and declarative; no fake latency spinners, no invented
-  AI/status text, and the preview explicitly says `READ-ONLY PREVIEW`.
+- Copy is plain and declarative; no fake latency spinners or invented AI/status
+  text. Mode is explicit: `PREVIEW` versus `EDITING / AUTO-SAVED TO <file>`.
+- Editor shortcuts are mirrored by visible toolbar buttons (Edit/Preview,
+  Undo, Redo, New Tab) so mouse and keyboard paths both exist.
 - Planned: screen-reader roles/names from role fields, keyboard activation
   of focused buttons via Enter/Space, adjustable UI density, 200% zoom.
 
@@ -238,3 +240,49 @@ Debt visible in screenshots:
 - Large empty card body below the CTA; slice 2 can add recent-edit or child
   tab preview when editing metadata exists (do not add fake data).
 - 512-glyph budget constrains copy; must be lifted by MSDF text layer.
+
+
+---
+
+## 10. Slice-2 UI polish audit (editing)
+
+Implemented:
+- **Edit/Preview mode switch** in the top bar; active primary button makes
+  the primary action obvious. Mode is restated in the page meta line
+  (`EDITING / AUTO-SAVED TO start.md` vs `PREVIEW / start.md / PLAIN FILE`).
+- **Source editor view:** line-number gutter `> 001  ` (active line) /
+  `  002  `, 14 px code rhythm, 22 px line height, 88-column hard wrap with
+  continuation indent, visible `|` caret at the exact column, accent-tinted
+  frame when editing, dark preview frame otherwise.
+- **Undo / Redo buttons** appear only while editing and sit next to
+  Preview and New Tab; same actions are available as Ctrl+Z, Ctrl+Y,
+  Ctrl+Shift+Z. Autosave removes a separate Save button and the meta line
+  reports save failure if a write fails.
+- **Two generation sheets** share the card treatment inside the workspace:
+  New Tab (Markdown Page primary, Asterism Code secondary, Cancel subtle)
+  and New Document (Create Document primary, Cancel subtle). Input focus is
+  reasserted after every scene rebuild; input uses the accent focus ring.
+- **Asterism diagnostics:** page meta appends `/ SYNTAX OK` or `/ N ISSUES`;
+  diagnostic rows begin `! LINE r:c - ...` and are clickable to jump to the
+  line in edit mode. Errors are textual, not color-only.
+- **Hub growth:** New Document button in the sidebar under All Documents;
+  document/tab counts are live; button uses secondary glass styling.
+- **Accessibility:** editor shortcuts for arrows/Home/End/Page/Ctrl words
+  work; Tab inserts spaces while editing (buttons remain mouse-reachable;
+  leaving edit or modal Tab still cycles focus).
+
+Debt visible or known:
+- Selection exists in the buffer (Shift+arrows/Ctrl+A) but has no visual
+  highlight; cut/copy/paste and IME are not implemented.
+- Caret is a static `|` glyph with no blink option or reduced-motion
+  behavior (intentionally no motion yet).
+- Click-to-caret lands at the start of the wrapped visual chunk, not the
+  exact character column.
+- Diagnostic state uses the same white glyph style as body text; a later
+  colored-text pass should use warning/danger token tint plus an editor
+  gutter marker, never color alone.
+- Modal sheets replace the page body instead of floating over a dimmed
+  scrim; this avoids overlay/portal machinery but is less spatially direct
+  than a true centered dialog.
+- MSDF typography, light theme, responsive breakpoints and larger copy
+  budgets remain the primary polish items for the next slice.

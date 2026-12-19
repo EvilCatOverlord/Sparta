@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the headless core suite, app probe, scripted UI test, and optional GPU shots.
+# Run headless core suites, app probe, scripted UI test, and optional GPU frames.
 # Usage: tools/check.sh [--gpu]
 set -euo pipefail
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -9,13 +9,19 @@ cd "$ROOT"
 
 rm -rf build/test_tmp
 mkdir -p build/test_tmp/roundtrip
+cp -R workspace build/test_tmp/tabs_ws
+cp -R workspace build/test_tmp/ui_workspace
+
 ./build/test_core
+./build/test_editor
+./build/test_store_tabs
+./build/test_asterism
 
 ./build/sparta --probe
 
 ACC="$ROOT/deps/accretion/bin"
 THEME="$ACC/themes/dark.m10theme"
-./build/sparta --ui-test "$THEME" workspace
+./build/sparta --ui-test "$THEME" build/test_tmp/ui_workspace
 
 want_gpu=0
 if [ "${1:-}" = "--gpu" ] || [ "${SPARTA_GPU_TESTS:-0}" = "1" ]; then
@@ -30,10 +36,14 @@ if [ "$want_gpu" = "1" ]; then
   ./build/sparta --shot "$OUT/search.ppm" "$SPV" "$NREF" "$THEME" workspace 0 0 0 "asterism"
   ./build/sparta --shot "$OUT/document.ppm" "$SPV" "$NREF" "$THEME" workspace 1 0 1 ""
   ./build/sparta --shot "$OUT/asterism.ppm" "$SPV" "$NREF" "$THEME" workspace 1 0 3 ""
-  for f in hub search document asterism; do
+  ./build/sparta --shot "$OUT/editor.ppm" "$SPV" "$NREF" "$THEME" workspace 2 0 0 ""
+  ./build/sparta --shot "$OUT/code.ppm" "$SPV" "$NREF" "$THEME" workspace 2 0 3 ""
+  ./build/sparta --shot "$OUT/modal-tab.ppm" "$SPV" "$NREF" "$THEME" workspace 3 0 0 "Sprint Notes"
+  ./build/sparta --shot "$OUT/modal-doc.ppm" "$SPV" "$NREF" "$THEME" workspace 4 0 0 "Field Notes"
+  for f in hub search document asterism editor code modal-tab modal-doc; do
     test "$(wc -c < "$OUT/$f.ppm")" -ge 3000000
   done
-  echo "ok sparta_gpu_shots (4 offscreen frames)"
+  echo "ok sparta_gpu_shots (8 offscreen frames)"
 fi
 
 echo "ok sparta_checks"

@@ -1,0 +1,106 @@
+; Sparta/src/core/asterism_check.ast
+; Fast tolerant structural checker for Asterism source pages (no global state).
+;
+; Result buffer (ast_create / ptr_alloc 512 B):
+;   +0  count i32
+;   +4  entries[32], stride 12: line i32, col i32, code i32
+;       code 1 = unmatched closing bracket
+;       code 2 = unclosed opening bracket
+;
+; Bracket stack with ';' line comments ignored. Runs on every edit/preview
+; rebuild without spawning a compiler; authoritative asterism-s2 phase/type
+; diagnostics remain the next editor milestone.
+
+[F:ast_create@3:i64:
+  [Seq:
+    [=:rp:[C:ptr_alloc:512]]
+    [I:[==:rp:0]:[X:0]:[N:]]
+    [C:ptr_store32:rp:0:0]
+    [X:rp]]]
+
+[F:ast_destroy@3:rp:i64:void:
+  [Seq:
+    [I:[!=:rp:0]:[C:ptr_free:rp:512]:[N:]]
+    [X:]]]
+
+[F:ast_add@3:rp:i64:line:i32:col:i32:code:i32:void:
+  [Seq:
+    [=:n:[C:ptr_load32:rp:0]]
+    [I:[<:n:32]:
+      [Seq:
+        [=:o:[+:4:[*:n:12]]]
+        [C:ptr_store32:rp:o:line]
+        [C:ptr_store32:rp:[+:o:4]:col]
+        [C:ptr_store32:rp:[+:o:8]:code]
+        [C:ptr_store32:rp:0:[+:n:1]]]
+      [N:]]
+    [X:]]]
+
+; Check `src` into result buffer `rp`. Returns diagnostic count.
+[F:ast_check_into@4:rp:i64:src:s:i32:
+  [Seq:
+    [I:[==:rp:0]:[X:0]:[N:]]
+    [C:ptr_store32:rp:0:0]
+    [=:st:[C:ptr_alloc:1024]]
+    [I:[==:st:0]:[X:0]:[N:]]
+    [=:sp:0]
+    [=:n:[C:len:src]]
+    [=:i:0]
+    [=:line:1]
+    [=:col:1]
+    [=:comment:0]
+    [L:it:i32:0:262144:
+      [I:[<:i:n]:
+        [Seq:
+          [=:c:[C:byte:src:i]]
+          [I:[==:comment:0]:
+            [Seq:
+              [I:[==:c:59]:[=:comment:1]:[N:]]
+              [I:[==:c:91]:
+                [Seq:
+                  [I:[<:sp:128]:
+                    [Seq:
+                      [C:ptr_store32:st:[*:sp:8]:line]
+                      [C:ptr_store32:st:[+:[:*:sp:8]:4]:col]
+                      [=:sp:[+:sp:1]]]
+                    [N:]]]
+                [N:]]
+              [I:[==:c:93]:
+                [Seq:
+                  [I:[==:sp:0]:
+                    [Seq:
+                      [C:ast_add:rp:line:col:1]
+                      [=:sp:0]]
+                    [=:sp:[-:sp:1]]]]
+                [N:]]]
+            [N:]]
+          [I:[==:c:10]:
+            [Seq:[=:line:[+:line:1]][=:col:1][=:comment:0]]
+            [=:col:[+:col:1]]]
+          [=:i:[+:i:1]]]
+        [N:]]]
+    [L:k:i32:0:sp:
+      [Seq:
+        [=:idx:[-:[-:sp:1]:k]]
+        [C:ast_add:rp:[C:ptr_load32:st:[*:idx:8]]:[C:ptr_load32:st:[+:[:*:idx:8]:4]]:2]]]
+    [C:ptr_free:st:1024]
+    [X:[C:ptr_load32:rp:0]]]]
+
+[F:ast_count@3:rp:i64:i32:
+  [X:[C:ptr_load32:rp:0]]]
+
+[F:ast_line@3:rp:i64:i:i32:i32:
+  [X:[C:ptr_load32:rp:[+:4:[*:i:12]]]]]
+
+[F:ast_col@3:rp:i64:i:i32:i32:
+  [X:[C:ptr_load32:rp:[+:8:[*:i:12]]]]]
+
+[F:ast_code@3:rp:i64:i:i32:i32:
+  [X:[C:ptr_load32:rp:[+:12:[*:i:12]]]]]
+
+[F:ast_msg@3:rp:i64:i:i32:s:
+  [Seq:
+    [=:c:[C:ptr_load32:rp:[+:12:[*:i:12]]]]
+    [I:[==:c:1]:[X:[Ch:\117\110\109\97\116\99\104\101\100\32\99\108\111\115\105\110\103\32\98\114\97\99\107\101\116]]:[N:]]
+    [I:[==:c:2]:[X:[Ch:\117\110\99\108\111\115\101\100\32\111\112\101\110\105\110\103\32\98\114\97\99\107\101\116]]:[N:]]
+    [X:]]]

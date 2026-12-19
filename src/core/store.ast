@@ -621,6 +621,37 @@
       [N:]]
     [X:[C:sp_load_doc:folder]]]]
 
+; Shift tabs [ins,from) right by one slot and keep later document ranges and
+; parent indices coherent when a tab is inserted before them.
+[F:sp_shift_tab_right@1:doc:i32:ins:i32:from:i32:void:
+  [Seq:
+    [L:k:i32:0:[-:from:ins]:
+      [Seq:
+        [=:src:[-:[-:from:1]:k]]
+        [=:dst:[+:src:1]]
+        [=:[.:doc:[M:sp_tabs:dst]]:[.:doc:[M:sp_tabs:src]]]
+        [=:[.:id:[M:sp_tabs:dst]]:[.:id:[M:sp_tabs:src]]]
+        [=:[.:title:[M:sp_tabs:dst]]:[.:title:[M:sp_tabs:src]]]
+        [=:[.:file:[M:sp_tabs:dst]]:[.:file:[M:sp_tabs:src]]]
+        [=:[.:pid:[M:sp_tabs:dst]]:[.:pid:[M:sp_tabs:src]]]
+        [=:[.:parent:[M:sp_tabs:dst]]:[.:parent:[M:sp_tabs:src]]]
+        [=:[.:ord:[M:sp_tabs:dst]]:[.:ord:[M:sp_tabs:src]]]
+        [=:[.:kind:[M:sp_tabs:dst]]:[.:kind:[M:sp_tabs:src]]]
+        [=:[.:depth:[M:sp_tabs:dst]]:[.:depth:[M:sp_tabs:src]]]
+        [=:[.:body:[M:sp_tabs:dst]]:[.:body:[M:sp_tabs:src]]]
+        [=:par:[.:parent:[M:sp_tabs:dst]]]
+        [I:[>=:par:ins]:
+          [=:[.:parent:[M:sp_tabs:dst]]:[+:par:1]]
+          [N:]]]]
+    [=:nd:[.:ndocs:[M:sp_state:0]]]
+    [L:d:i32:0:nd:
+      [Seq:
+        [=:f:[.:first:[M:sp_docs:d]]]
+        [I:[&:[!=:d:doc]:[>=:f:ins]]:
+          [=:[.:first:[M:sp_docs:d]]:[+:f:1]]
+          [N:]]]]
+    [X:]]]
+
 ; Add a tab to an existing in-memory document (caller writes body + save).
 [F:sp_tab_add@4:doc:i32:parent:i32:id:s:title:s:file:s:ord:i32:i32:
   [Seq:
@@ -634,10 +665,27 @@
       [N:]]
     [=:ti:[C:sp_append_tab:doc:id:title:file:pid:ord]]
     [I:[<:ti:0]:[X:-1]:[N:]]
-    [=:[.:parent:[M:sp_tabs:ti]]:parent]
+    [=:ins:[+:d0:dn]]
+    [=:place:ti]
+    [I:[>:ti:ins]:
+      [Seq:
+        [C:sp_shift_tab_right:doc:ins:ti]
+        [=:[.:doc:[M:sp_tabs:ins]]:doc]
+        [=:[.:id:[M:sp_tabs:ins]]:id]
+        [=:[.:title:[M:sp_tabs:ins]]:title]
+        [=:[.:file:[M:sp_tabs:ins]]:file]
+        [=:[.:pid:[M:sp_tabs:ins]]:pid]
+        [=:[.:parent:[M:sp_tabs:ins]]:-1]
+        [=:[.:ord:[M:sp_tabs:ins]]:ord]
+        [=:[.:kind:[M:sp_tabs:ins]]:[C:sp_kind_for:file]]
+        [=:[.:depth:[M:sp_tabs:ins]]:0]
+        [=:[.:body:[M:sp_tabs:ins]]:[Ch:]]
+        [=:place:ins]]
+      [N:]]
+    [=:[.:parent:[M:sp_tabs:place]]:parent]
     [=:[.:count:[M:sp_docs:doc]]:[+:dn:1]]
-    [=:[.:depth:[M:sp_tabs:ti]]:[C:sp_chain_depth:doc:ti]]
-    [X:ti]]]
+    [=:[.:depth:[M:sp_tabs:place]]:[C:sp_chain_depth:doc:place]]
+    [X:place]]]
 
 ; Update a tab body and write its backing file. Returns 1 on success.
 [F:sp_tab_set_body@2:tab:i32:body:s:i32:

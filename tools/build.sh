@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compile Sparta and its headless core test with the sibling native compiler.
+# Compile Sparta, its editing core tests, and the UI test harness.
 set -euo pipefail
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
@@ -13,4 +13,7 @@ fi
 mkdir -p build
 "$CC" src/app.ast build/sparta
 "$CC" tests/test_core.ast build/test_core
-echo "Built build/sparta and build/test_core"
+"$CC" tests/test_editor.ast build/test_editor
+"$CC" tests/test_store_tabs.ast build/test_store_tabs
+"$CC" tests/test_asterism.ast build/test_asterism
+echo "Built build/sparta and core test binaries"
