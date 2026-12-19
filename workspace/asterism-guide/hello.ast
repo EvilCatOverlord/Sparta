@@ -1,0 +1,5 @@
+; hello.ast - first Sparta code page
+[F:main@15:i32:
+  [Seq:
+    [C:put:[Ch:104\101\108\108\111\10]]
+    [X:0]]]

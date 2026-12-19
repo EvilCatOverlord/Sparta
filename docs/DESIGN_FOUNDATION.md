@@ -1,0 +1,240 @@
+# Sparta Design Foundation
+
+**Status:** foundation applied in slice 1 (dark glass); light theme and MSDF
+type require renderer work listed below.
+**Token source of truth:** `.m10theme` files loaded through
+`Accretion/src/theme.ast` (`theme_load`, `theme_color`, `theme_num`,
+`theme_reduced_motion`). CSS-like values below are the reference for future
+web/Tauri polish surfaces; the native app reads the theme tokens directly.
+
+---
+
+## 1. Design direction
+
+**Calm local workspace, not a developer HUD.** A near-black navy canvas,
+two restrained ambient light fields, frosted navy glass panels, cool cyan-blue
+accent for action and selection, violet secondary only in ambient depth.
+Content is dense enough to navigate many tabs, with clear overlines, strong
+page titles, and quiet metadata. Every interactive control has a visible
+hover, pressed, and focus-visible state. Decoration never competes with text.
+
+Brand line: **Sparta — local-first documents**. No cloud badges, no account
+nag, no fabricated status indicators.
+
+---
+
+## 2. Color tokens
+
+Semantic IDs from `theme.ast`:
+
+| Token | Theme ID | Dark value | Role |
+|---|---:|---|---|
+| `accent` | color 0 | `#4FA3F7` | primary actions, active tabs, selection, links |
+| `accent2` | color 1 | `#8A6CFF` | ambient depth, secondary accents only |
+| `glass_tint` | color 2 | `#0E1524` | panel fill base, sidebar, cards |
+| `text_primary` | color 3 | `#F0F4FA` | primary prose, titles |
+| `text_secondary` | color 4 | `#9FB0C8` | metadata, overlines, inactive labels |
+| `text_on_accent` | color 5 | `#FFFFFF` | labels on accent fills |
+| `danger` | color 6 | `#E63846` | destructive/error (not yet used in UI) |
+
+Light theme reference (`light.m10theme`): accent `#1F6FE0`, accent2 `#6B4EE6`,
+glass_tint `#EAF1FB`, text `#111827` / `#4B5563`, danger `#DC2626`.
+
+Derived surfaces used by the slice-1 native UI:
+
+| Surface | Recipe / value | Notes |
+|---|---|---|
+| Canvas base | shader base `#0D0F1A` | ambient glows overlay it |
+| Canvas glow A | accent, opacity 0.23, top-left | 2DGS Gaussian, large sigma |
+| Canvas glow B | accent2, opacity 0.17, bottom-right | 2DGS Gaussian |
+| Canvas glow C | accent, opacity 0.07, center | subtle lift behind glass |
+| Sidebar glass | glass_tint × 1.05–1.18 + lift, alpha 0.95 | 1 px border `#33476B`/0.58 |
+| Card glass | glass_tint × 1.28 + lift, alpha 0.94 | border `#3A4F73`/0.60, soft shadow |
+| Preview surface | `#080C14`–`#0B1220`, alpha 0.92 | accent-tinted border for code pages |
+| Active / selected | accent × 0.34–0.58, alpha 0.92 | 1.4 px accent stroke, accent-tinted glow |
+| Primary button | accent × 0.72, alpha 0.97 | accent + 12–14% stroke, shadow 12/0.30 |
+| Ghost button | `#131A29`, alpha 0.94 | accent × 0.52 stroke, no shadow |
+| Subtle button | `#121724`, alpha 0.70 | accent × 0.38 stroke |
+
+Rules:
+- Never place gray body text on accent fills; labels on accent are white.
+- Accent marks **one primary action** per card/row and the current tab/tree
+  row. Everything else is glass + border.
+- Text glyphs currently render white by shader; `text_secondary` is therefore
+  expressed through size, spacing, and placement until colored text lands.
+- Light theme must not be exposed until shader glyph color comes from node
+  style (otherwise white text fails contrast on light surfaces).
+
+---
+
+## 3. Typography
+
+### 3.1 Slice-1 native implementation
+
+A 5×7 SDF/bitmap HUD glyph table rendered by `accretion_ui.nsl`.
+Advance is `0.65 × size`; mixed case and ASCII punctuation are baked in
+Accretion (`d1bf8c0`). Text is uppercase/lowercase as authored; no italics,
+no multiple weights yet, no wrapping by the engine (Sparta wraps Markdown
+and card copy itself). Placement buffer budget: **512 non-space glyphs**.
+
+Type ramp in use (Accretion `scale` values):
+
+| Role | Size | Line box | Usage |
+|---|---:|---:|---|
+| Display / brand | 32 | 40 | `Sparta` wordmark, hub title |
+| Page H1 | 28 | 38 | document page title |
+| Markdown H1 | 22 | 32 | `#` heading in preview |
+| Hero / card title | 20 | 32 | document card title |
+| Markdown H2 | 18 | 28 | `##` heading |
+| Sidebar document title | 17 | 24 | document tree header |
+| Section / hit title | 16 | 22 | search hit page title |
+| Markdown H3 / button | 15–16 | 25–28 | `###`, body scale 15 |
+| Body / code | 14–15 | 22–24 | preview prose and `.ast` source |
+| Card description | 12 | 18 | wrapped, max 56 characters |
+| Metadata, buttons, tabs | 11–13 | 16–34 | overlines, chips, controls |
+
+Word wrap: card copy 33 chars; Markdown body 84 / headings 58; code 94 at
+1280 px. These are constants in slice 1 and should become measured wraps
+when the text engine lands.
+
+### 3.2 Target MSDF ramp (next typography slice)
+
+Integrate Accretion's `msdf_font.ast` + Nebula `.msdf` packs so the same
+roles render with real outlines, weights 400/600, and per-run color:
+
+| Token | Size / line | Weight | Use |
+|---|---|---|---|
+| `display` | 32 / 38 | 600 | brand, hub title |
+| `title` | 26 / 32 | 600 | page title |
+| `heading` | 20 / 28 | 600 | Markdown headings |
+| `subheading` | 16 / 24 | 600 | card titles, hit titles |
+| `body` | 15 / 24 | 400 | prose, controls |
+| `code` | 14 / 22 | 400 mono | Asterism source |
+| `meta` | 11 / 16 | 500, tracking +0.04em | overlines, metadata |
+| `micro` | 10 / 14 | 500, tracking +0.06em | chips, counts |
+
+Story text measure target: 62–78 characters; code 90–100 columns at 1280.
+
+---
+
+## 4. Spacing, density, radii, elevation
+
+- **Base unit:** 4 px. Working scale: 4, 8, 12, 16, 20, 24, 28, 32, 40.
+- **Density:** `ui_density` token (1.0 default). Slice 1 uses:
+  sidebar padding 18–20, content padding 26, card padding 18, gaps 8–14,
+  control heights 26 (chip/clear), 34–40 (buttons/inputs/tabs), 22–24
+  (code/body lines).
+- **Radii:** from theme — window 12, button 9, menu 7; applied as
+  sidebar 0 (flush shell), cards `window + 4` (16), preview `window + 2`,
+  small chips/buttons `radius_button`, accent stripe 2.
+- **Borders:** 1.0–1.4 px glass strokes; focus uses shader override 2.0 px
+  cyan-accent ring; no border-only clickable targets without a fill.
+- **Elevation:** card shadow radius `16 + radius_window`, alpha
+  `0.55 × shadow_opacity`; primary button 12/0.30; active tab 8–9/0.18–0.20;
+  sidebar and preview surfaces flat (no shadow), ambient glow supplies
+  depth.
+- **Layout shell:** sidebar fixed 236 px; main column: header block,
+  1 px accent-tinted rule, section row, fill-height content, optional
+  footer. Document shell: top bar, tab strip, page heading, fill-height
+  preview scroll.
+- **Glass rule:** fill alpha 0.90–0.97 over ambient glows; never stack more
+  than two glass layers (page card → button only).
+
+---
+
+## 5. Component state matrix
+
+Required states (implemented ones are marked):
+
+| Component | Rest | Hover | Pressed | Focus-visible | Selected / Active | Disabled |
+|---|---|---|---|---|---|---|
+| Primary button | accent×0.72 fill, accent stroke | Accretion hover lift (+0.08 RGB) ✓ | Accretion press darken ×0.75–0.8 ✓ | 2 px focus ring, no layout shift ✓ | n/a | 0.45 alpha, no glow, not focusable — planned |
+| Ghost / secondary button | `#131A29` glass fill, 52% accent stroke ✓ | hover lift ✓ | press darken ✓ | focus ring ✓ | active variant uses accent×0.46 fill ✓ | planned |
+| Subtle / clear button | 70% glass, 38% accent stroke ✓ | hover lift ✓ | press darken ✓ | focus ring ✓ | n/a | planned |
+| Tab (breadcrumb / strip) | ghost button | hover lift ✓ | press darken ✓ | focus ring ✓ | active button style, one per strip ✓ | n/a |
+| Document card | glass card, border, shadow ✓ | action button reacts; card itself static | button press | button focus ring | n/a | planned |
+| Search hit row | glass row, 4 px accent stripe ✓ | bound labels + Open button; row static | Open press | Open focus ring | n/a | n/a |
+| Tree row (outliner) | 82% dark fill, subtle border ✓ | static in slice 1 | static | focusable via Tab but no custom ring state beyond Accretion ✓ | accent×0.34 fill + accent stroke ✓ | planned |
+| Search input | dark inset fill, accent border, shadow ✓ | n/a | n/a | focus ring + caret — focus ring ✓, caret missing | n/a | planned |
+| Link / breadcrumb | same as ghost button | ✓ | ✓ | ✓ | current tab active | n/a |
+| Inline AI panel (later) | right dock glass, collapsed by default | | | | | |
+
+Focus rules: visible ring on every focused control; logical tab order is
+creation order (hub: search field, clear, card buttons; document: back,
+tree rows, breadcrumb, tabs, Open buttons if any); never trap focus outside
+modal dialogs. Slice 1 has no dialogs or menus yet.
+
+---
+
+## 6. Motion
+
+Tokens: `animation_speed` (multiplier), `reduced_motion` (0/1), both already
+parsed by `theme.ast`. Slice 1 uses scene rebuilds rather than transitions,
+so nothing animates; this is reduced-motion-safe by construction. When
+incremental updates land, use:
+
+| Token | Duration | Easing | Use |
+|---|---|---|---|
+| `motion.instant` | 0 ms | linear | reduced-motion replacement |
+| `motion.quick` | 120 ms / speed | cubic-bezier(0.2, 0, 0, 1) | hover/press tint, focus ring |
+| `motion.standard` | 180 ms / speed | cubic-bezier(0.2, 0, 0, 1) | tab indicator, row selection |
+| `motion.emphasized` | 260 ms / speed | cubic-bezier(0.2, 0.8, 0.2, 1) | panel/menu/dialog enter, workspace switch |
+| `motion.exit` | 140 ms / speed | cubic-bezier(0.4, 0, 1, 1) | dismiss/popover exit |
+
+Reduced motion (`reduced_motion = 1`): durations become 0, no spring/scale
+bounce, no parallax/glow pulse; state changes are instant or a ≤80 ms
+opacity cross-fade only. Never gate information behind animation.
+
+---
+
+## 7. SDF iconography
+
+Planned icon set is drawn as analytic 2D SDF primitives / stroked paths
+(not font glyphs, not raster sprites), 20×20 box, 1.6 px stroke, round caps
+and joins, rendered with the accent or primary text token:
+
+- `document` (page with folded corner), `folder`, `tab` / `subtabs`
+  (branching tree), `markdown` (M + down chevron), `asterism` (bracket pair
+  with center dot), `search`, `back`, `forward`, `plus`, `more` (ellipsis),
+  `close`, `check`, `warning`, `spark` (AI, used sparingly), `pin`.
+
+Slice 1 uses typographic labels only (no emoji, no placeholder icon font).
+Buttons that will gain icons (`Back to Hub`, `Clear`, `Open`, AI) keep their
+text labels so icon addition is additive and accessible.
+
+---
+
+## 8. Accessibility and keyboard foundation
+
+- All actionable controls use Accretion focusable button/tree/input nodes
+  and respond to real hit testing.
+- Tab cycles focus (visible ring), Enter opens the first search hit, Esc
+  exits, Backspace edits the query; typing is confined to the focused input.
+- Contrast: white glyphs on navy glass exceed 7:1; accent fills keep white
+  labels. Light theme is deferred until glyph color is token-driven.
+- Do not encode selection by color alone in future work: pair with weight,
+  icon, or position (active tab also raises shade + border).
+- Copy is plain and declarative; no fake latency spinners, no invented
+  AI/status text, and the preview explicitly says `READ-ONLY PREVIEW`.
+- Planned: screen-reader roles/names from role fields, keyboard activation
+  of focused buttons via Enter/Space, adjustable UI density, 200% zoom.
+
+---
+
+## 9. Slice-1 UI polish audit
+
+Implemented:
+- Theme-token driven accent/glass/radius/shadow; ambient 2DGS glows.
+- Mixed-case readable font + ASCII punctuation via upstream Accretion change.
+- Two coherent screens with empty, results, zero-results, deep-nesting and
+  code-page variants; focused, hover and pressed states from Accretion.
+- Offscreen deterministic renders at 1280×800 for visual review; live
+  Wayland frames verified.
+
+Debt visible in screenshots:
+- Bitmap HUD letterforms (largest gap to Tauri-grade polish).
+- White-only glyphs block light theme and secondary text hierarchy.
+- Fixed text wraps and card heights; no responsive breakpoint yet.
+- Large empty card body below the CTA; slice 2 can add recent-edit or child
+  tab preview when editing metadata exists (do not add fake data).
+- 512-glyph budget constrains copy; must be lifted by MSDF text layer.

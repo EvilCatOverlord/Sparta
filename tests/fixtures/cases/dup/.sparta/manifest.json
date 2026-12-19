@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "title": "Dup",
+  "description": "",
+  "pages": [
+    {
+      "id": "same",
+      "title": "One",
+      "file": "one.md",
+      "parent": null,
+      "order": 0
+    },
+    {
+      "id": "same",
+      "title": "Two",
+      "file": "two.md",
+      "parent": null,
+      "order": 1
+    }
+  ]
+}

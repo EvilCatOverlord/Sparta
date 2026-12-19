@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "title": "Missing Parent",
+  "description": "",
+  "pages": [
+    {
+      "id": "a",
+      "title": "A",
+      "file": "a.md",
+      "parent": "ghost",
+      "order": 0
+    }
+  ]
+}

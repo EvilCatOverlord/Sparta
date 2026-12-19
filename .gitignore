@@ -1,6 +1,4 @@
-# Local sibling checkouts (Asterism, Accretion, Nebula, ...) are not tracked
-deps/
-
+# Local dependency symlinks are tracked (superdirectory pattern).
 # Build output
 build/
 target/

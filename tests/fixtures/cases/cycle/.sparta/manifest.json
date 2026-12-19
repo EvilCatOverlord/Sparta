@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "title": "Cycle",
+  "description": "",
+  "pages": [
+    {
+      "id": "a",
+      "title": "A",
+      "file": "a.md",
+      "parent": "b",
+      "order": 0
+    },
+    {
+      "id": "b",
+      "title": "B",
+      "file": "b.md",
+      "parent": "a",
+      "order": 1
+    }
+  ]
+}

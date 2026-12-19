@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "title": "Asterism Field Guide",
+  "description": "Editing and understanding Asterism code pages.",
+  "pages": [
+    {
+      "id": "overview",
+      "title": "Overview",
+      "file": "overview.md",
+      "parent": null,
+      "order": 0
+    },
+    {
+      "id": "forms",
+      "title": "Forms and Calls",
+      "file": "forms.md",
+      "parent": "overview",
+      "order": 1
+    },
+    {
+      "id": "hello",
+      "title": "Hello World",
+      "file": "hello.ast",
+      "parent": null,
+      "order": 2
+    }
+  ]
+}

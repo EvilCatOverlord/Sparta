@@ -1,58 +1,133 @@
 # Sparta
 
-A **local-first alternative to Google Docs** built around **unlimited nesting
-of subtabs**: every tab can hold its own subtabs, so a workspace has unbounded
-breadth and depth. Sparta also merges the earlier plan for a text editor for
-Asterism — written in Asterism — into that same subtab system, and explores
-managing code databases and repositories the same way.
+**Local-first documents with unlimited nested subtabs**, built natively in
+Asterism with Accretion + Nebula on Linux Wayland. The planned Asterism code
+editor and AI panel live inside the same tab tree; there is no cloud
+account requirement and files stay on disk as plain Markdown, Asterism, and
+a small `manifest.json`.
 
-> **Status:** new project, begun 2026-12-19. This repository is a baseline only
-> — no code or design docs yet. Everything under *Vision* is intent; the
-> stack and architecture are not settled.
+> **Status:** slice 1 is implemented and runnable (2026-12-19). The hub,
+> ranked local search, document workspace, breadcrumb/level tab navigation,
+> nested tree, Markdown preview and Asterism code preview all work in a
+> native Accretion/Vulkan window. Editing, live compiler diagnostics, AI,
+> and MSDF typography are the next slices. The app currently labels
+> documents `READ-ONLY PREVIEW`.
 
-## Vision
+## Screens
 
-- **Local-first documents.** Documents and workspaces live on disk first; no
-  cloud account is required to read, organize, or edit them.
-- **Subtabs all the way down.** A level can have as many sibling tabs as you
-  need, and any tab can open nested subtabs of its own. Organization is a tree
-  you can keep expanding in both directions.
-- **The Asterism editor, folded in.** The planned text editor for Asterism
-  (implemented in Asterism) is not a separate application — it is what lives
-  inside the subtab system.
-- **Code and repository workspaces (exploratory).** The same hierarchy may be
-  a neat way to manage code databases and repositories, not just prose.
+Offscreen 1280×800 frames from this slice:
 
-## Open questions for the first design pass
+| Hub | Live ranked search |
+|---|---|
+| ![Sparta hub](docs/screenshots/hub.png) | ![Sparta search](docs/screenshots/search.png) |
 
-- Storage format: what is a tab on disk, how does nesting map to files, and
-  what survives renames or moves?
-- Editor scope: plain text first, or Asterism-aware editing from day one?
-- Presentation: which UI/compositor layer hosts the workspace?
-- Whether the code/repository angle is core from the start or a later mode.
-- Licensing: no `LICENSE` file yet — none of the sibling repositories carry
-  one either.
+| Nested document workspace | Asterism code page |
+|---|---|
+| ![Document workspace](docs/screenshots/document.png) | ![Asterism code preview](docs/screenshots/asterism.png) |
 
-## Tentative stack
+## Quick start
 
-- **Language:** Asterism (`asterism-s2` from `../AsterismLang`). The editor is
-  meant to be written in the language it edits.
-- **UI / runtime:** undecided. The natural candidates in this workspace are
-  Accretion (UI framework) and Nebula (Vulkan runtime / shader toolchain),
-  likely pulled in as local sibling checkouts under `deps/` the way Quasar
-  Engine does it.
+Dependencies are tracked sibling symlinks in `deps/` (AsterismLang,
+Accretion, Nebula). No vendored source, no C glue, no network at runtime.
 
-## Repository layout
+```bash
+tools/build.sh          # compile build/sparta + build/test_core
+tools/check.sh          # headless core + app probe + scripted UI test
+tools/check.sh --gpu    # also render 4 offscreen Vulkan snapshots
+tools/run.sh            # launch the live Wayland window (Esc closes)
+tools/run.sh 3          # render three frames and exit (smoke run)
+```
 
-Only `README.md` and `.gitignore` exist so far. The source layout will land
-with the first design pass.
+Tested against the live Wayland + Vulkan 1.3 environment in the workspace.
+The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
 
-## Getting started
+## What works in slice 1
 
-Nothing to build yet.
+- **Filesystem-native documents.** Each document folder has
+  `.sparta/manifest.json` and one plain file per tab (`.md` or `.ast`).
+  A tab can own child tabs to any depth; nesting lives in the manifest,
+  never in directory structure.
+- **Hub.** Cards for the shipped workspace with document titles,
+  descriptions, tab/Asterism counts, and open actions.
+- **Live ranked search.** Typing filters pages case-insensitively across
+  titles, document titles, and bodies. Title matches always rank above
+  body-only matches; results carry plain snippets. `Enter` opens the first
+  hit, `Backspace` edits, `Tab` moves focus, `Esc` exits.
+- **Document workspace.** Breadcrumb trail, level-scoped tab strip, full
+  nested tree in the sidebar, page metadata, scrollable preview.
+- **Rendered Markdown preview** (headings, paragraphs, list lines, blank
+  rhythm) and a distinct **Asterism code preview** (real ASCII glyphs for
+  brackets/punctuation, monospace rhythm).
+- **Safe core.** Schema-aware bounded manifest parser, path traversal and
+  extension rejection, duplicate/parent/cycle diagnostics, rollback of
+  failed loads, create/save/reload round-trip.
+- **Theme-driven dark glass UI** with ambient 2DGS glows, accent actions,
+  hover/press/focus states, and a font extension made upstream in Accretion
+  (lowercase + ASCII punctuation, commit `d1bf8c0`).
 
-## Related projects
+## Documentation
 
-- `../AsterismLang` — the language and its self-hosted compiler.
-- `../Accretion` — hybrid SDF UI framework.
-- `../Nebula (Graphics API)` — native graphics API, shader compiler, MSDF fonts.
+- [`SPARTA_SPEC.md`](SPARTA_SPEC.md) — vision, superdirectory rules, data
+  model, search ranking, architecture, AI/edit/Asterism plans, milestones,
+  known limitations.
+- [`docs/DESIGN_FOUNDATION.md`](docs/DESIGN_FOUNDATION.md) — color, type,
+  spacing, radius, elevation, motion, component state matrix, SDF icon
+  plan, accessibility and slice-1 polish audit.
+
+## Layout
+
+```
+src/app.ast            native UI, event loop, key mapping, CLI, UI test
+src/core/store.ast     filesystem-native store + manifest parser + save
+src/core/search.ast    ranked search + snippets
+tests/test_core.ast    headless acceptance checks
+tests/fixtures/        malformed manifests for diagnostics tests
+workspace/             demo workspace (3 documents, 11 tabs)
+docs/                  design foundation
+tools/                 build / check / run scripts
+deps/                  tracked symlinks to sibling repos
+```
+
+## Storage example
+
+```
+workspace/welcome/
+  .sparta/manifest.json
+  start.md
+  nested.md       (child of start)
+  deep.md         (child of nested — level 3)
+  shape.ast       (Asterism code tab)
+  roadmap.md
+```
+
+Manifest v1: `{version, title, description, pages:[{id,title,file,parent,order}]}`.
+See `SPARTA_SPEC.md` §3 for validation rules and error codes.
+
+## Dependencies / superdirectory
+
+- `../AsterismLang` — language, native compiler `bin/asterism-s2`.
+- `../Accretion` — retained SDF UI framework, input, layout, theme, font.
+- `../Nebula (Graphics API)` — Vulkan runtime, Wayland surface, shaders.
+
+Sparta consumes these through `deps/` symlinks. Upstream work made for
+Sparta so far: Accretion HUD font now bakes lowercase and ASCII punctuation
+(`Accretion/src/text.ast`, commit `d1bf8c0`).
+
+## Roadmap
+
+1. **Slice 1 (done):** spec, skeleton, headless core, native hub/document
+   navigation slice, tests, design foundation.
+2. **Slice 2:** editable workspace — multiline text engine, Markdown
+   editing/source toggle, file watching, atomic manifest writes,
+   create/rename/move docs and tabs, responsive layout.
+3. **Slice 3:** Asterism mode — tolerant incremental lexer/parser tree,
+   live `asterism-s2` diagnostics, facets, brackets, editor tools.
+4. **Slice 4:** AI panel — GUI-only provider/model configuration, per-model
+   adapters, reasoning effort levels (`low`…`max`), streaming; transport
+   abstraction with Linux native HTTP(S) and CosmOS TCP/TLS reuse.
+5. **Slice 5:** repository/code workspaces and CosmOS portability pass.
+
+## Licensing
+
+No license file yet; repositories are private. Licensing is intentionally
+undecided for now.

@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "title": "Design Atlas",
+  "description": "Visual language, components and motion for Sparta.",
+  "pages": [
+    {
+      "id": "principles",
+      "title": "Design Principles",
+      "file": "principles.md",
+      "parent": null,
+      "order": 0
+    },
+    {
+      "id": "tokens",
+      "title": "Tokens",
+      "file": "tokens.md",
+      "parent": null,
+      "order": 1
+    },
+    {
+      "id": "components",
+      "title": "Components",
+      "file": "components.md",
+      "parent": null,
+      "order": 2
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "title": "Welcome to Sparta",
+  "description": "Start here: local-first documents with unlimited nested tabs.",
+  "pages": [
+    {
+      "id": "start",
+      "title": "Start Here",
+      "file": "start.md",
+      "parent": null,
+      "order": 0
+    },
+    {
+      "id": "nested",
+      "title": "Nested Tabs",
+      "file": "nested.md",
+      "parent": "start",
+      "order": 1
+    },
+    {
+      "id": "deep",
+      "title": "Deep Work",
+      "file": "deep.md",
+      "parent": "nested",
+      "order": 2
+    },
+    {
+      "id": "shape",
+      "title": "Document Shape",
+      "file": "shape.ast",
+      "parent": "start",
+      "order": 3
+    },
+    {
+      "id": "roadmap",
+      "title": "Roadmap Notes",
+      "file": "roadmap.md",
+      "parent": null,
+      "order": 4
+    }
+  ]
+}

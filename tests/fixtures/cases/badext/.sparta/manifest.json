@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "title": "Bad Ext",
+  "description": "",
+  "pages": [
+    {
+      "id": "a",
+      "title": "A",
+      "file": "notes.txt",
+      "parent": null,
+      "order": 0
+    }
+  ]
+}

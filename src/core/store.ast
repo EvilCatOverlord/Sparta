@@ -1,0 +1,748 @@
+; Sparta/src/core/store.ast
+; Filesystem-native document store for Sparta.
+;
+; A document is a folder:
+;   <doc>/.sparta/manifest.json   schema + tab tree + ordering
+;   <doc>/<page>.md | .ast        one plain file per tab body
+;
+; A tab is a file, not a directory. Nesting lives in the manifest parent/order
+; fields, so moving a tab is one manifest edit and every body stays plain text.
+; The workspace hub indexes registered document folders; it never imports them.
+
+[D:SpTab:[doc:i32][id:s][title:s][file:s][pid:s][parent:i32][ord:i32][kind:i32][depth:i32][body:s]]
+[R:sp_tabs:512:SpTab]
+
+[D:SpDoc:[folder:s][title:s][desc:s][first:i32][count:i32]]
+[R:sp_docs:64:SpDoc]
+
+[D:SpHit:[doc:i32][tab:i32][score:i32][snippet:s]]
+[R:sp_hits:64:SpHit]
+
+; err: 0 ok, 1 capacity, 2 invalid JSON, 3 invalid schema, 4 duplicate tab id,
+;      5 unknown parent, 6 parent cycle, 7 unsafe/unknown page path,
+;      8 missing body file, 9 I/O failure.
+[D:SpState:[ndocs:i32][ntabs:i32][nhits:i32][err:i32][msg:s]]
+[R:sp_state:1:SpState]
+
+; ---------------------------------------------------------------------------
+; Lifecycle and diagnostics
+; ---------------------------------------------------------------------------
+
+; Activate the module's regions and clear logical state. Call once at startup
+; (and between independent tests). Indexing counts are all that need clearing;
+; region bytes are overwritten before read.
+[F:sp_reset@1:void:
+  [Seq:
+    [L:r:i32:0:64:
+      [C:region_activate:r:0]]
+    [=:[.:ndocs:[M:sp_state:0]]:0]
+    [=:[.:ntabs:[M:sp_state:0]]:0]
+    [=:[.:nhits:[M:sp_state:0]]:0]
+    [=:[.:err:[M:sp_state:0]]:0]
+    [=:[.:msg:[M:sp_state:0]]:[Ch:]]
+    [X:]]]
+
+[F:sp_clear_err@1:void:
+  [Seq:
+    [=:[.:err:[M:sp_state:0]]:0]
+    [=:[.:msg:[M:sp_state:0]]:[Ch:]]
+    [X:]]]
+
+[F:sp_fail@1:code:i32:msg:s:void:
+  [Seq:
+    [I:[==:[.:err:[M:sp_state:0]]:0]:
+      [Seq:
+        [=:[.:err:[M:sp_state:0]]:code]
+        [=:[.:msg:[M:sp_state:0]]:msg]]
+      [N:]]
+    [X:]]]
+
+[F:sp_err@1:i32:
+  [X:[.:err:[M:sp_state:0]]]]
+
+[F:sp_last_err@1:i32:
+  [X:[.:err:[M:sp_state:0]]]]
+
+[F:sp_last_msg@1:s:
+  [X:[.:msg:[M:sp_state:0]]]]
+
+[F:sp_doc_count@1:i32:
+  [X:[.:ndocs:[M:sp_state:0]]]]
+
+[F:sp_tab_count@1:i32:
+  [X:[.:ntabs:[M:sp_state:0]]]]
+
+[F:sp_hit_count@1:i32:
+  [X:[.:nhits:[M:sp_state:0]]]]
+
+; ---------------------------------------------------------------------------
+; Small string / path helpers (pure, no runtime extensions)
+; ---------------------------------------------------------------------------
+
+[F:sp_u2s@1:v:i32:s:
+  [Seq:
+    [I:[<:v:0]:[X:[Ch:48]]:[N:]]
+    [I:[<:v:10]:[X:[C:at:[Ch:48\49\50\51\52\53\54\55\56\57]:v]]:[N:]]
+    [X:[C:cat:[C:sp_u2s:[/:v:10]]:[C:at:[Ch:48\49\50\51\52\53\54\55\56\57]:[%:v:10]]]]]]
+
+[F:sp_i2s@2:v:i32:s:
+  [X:[I:[<:v:0]:[C:cat:[Ch:45]:[C:sp_u2s:[-:0:v]]]:[C:sp_u2s:v]]]]
+
+[F:sp_ends_with@1:a:s:b:s:i32:
+  [Seq:
+    [=:la:[C:len:a]]
+    [=:lb:[C:len:b]]
+    [I:[<:la:lb]:[X:0]:[N:]]
+    [I:[C:streq:[C:sub:a:[-:la:lb]:la]:b]:[X:1]:[X:0]]]]
+
+[F:sp_starts_with@1:a:s:b:s:i32:
+  [Seq:
+    [=:la:[C:len:a]]
+    [=:lb:[C:len:b]]
+    [I:[<:la:lb]:[X:0]:[N:]]
+    [I:[C:streq:[C:sub:a:0:lb]:b]:[X:1]:[X:0]]]]
+
+[F:sp_find_lit@1:h:s:n:s:i32:
+  [Seq:
+    [=:lh:[C:len:h]]
+    [=:ln:[C:len:n]]
+    [I:[<=:ln:0]:[X:0]:[N:]]
+    [I:[>:ln:lh]:[X:-1]:[N:]]
+    [L:i:i32:0:[-:[+:lh:1]:ln]:
+      [Seq:
+        [=:ok:1]
+        [L:j:i32:0:ln:
+          [I:[!:[==:[C:byte:h:[+:i:j]]:[C:byte:n:j]]]:
+            [=:ok:0]
+            [N:]]]
+        [I:[==:ok:1]:[X:i]:[N:]]]]
+    [X:-1]]]
+
+; Relative page paths only: no absolute path and no '..' substring.
+[F:sp_safe_relpath@2:f:s:i32:
+  [Seq:
+    [=:n:[C:len:f]]
+    [I:[<=:n:0]:[X:0]:[N:]]
+    [I:[==:[C:byte:f:0]:47]:[X:0]:[N:]]
+    [I:[>=:[C:sp_find_lit:f:[Ch:46\46]]:0]:[X:0]:[N:]]
+    [X:1]]]
+
+[F:sp_kind_for@2:f:s:i32:
+  [Seq:
+    [I:[C:sp_ends_with:f:[Ch:46\109\100]]:[X:1]:[N:]]
+    [I:[C:sp_ends_with:f:[Ch:46\97\115\116]]:[X:2]:[N:]]
+    [X:0]]]
+
+[F:sp_join@1:a:s:b:s:s:
+  [X:[C:cat:[C:cat:a:[Ch:47]]:b]]]
+
+; Write a complete string to a file (truncating). Returns 1 on success.
+[F:sp_write_file@1:path:s:text:s:i32:
+  [Seq:
+    [=:fd:[C:bopen:path]]
+    [I:[==:fd:0]:[X:0]:[N:]]
+    [=:w:[C:bwrite_buf:fd:[C:str_ptr:text]:[C:len:text]]]
+    [=:c:[C:bclose:fd]]
+    [I:[|:[==:w:0]:[==:c:0]]:[X:0]:[X:1]]]]
+
+; ---------------------------------------------------------------------------
+; Bounded JSON reader (objects, arrays, strings, ints, null/bool literals)
+; ---------------------------------------------------------------------------
+
+[F:sp_skip_ws@1:s:s:p:i64:void:
+  [Seq:
+    [=:i:[C:ptr_load32:p:0]]
+    [I:[>=:i:[C:len:s]]:[X:]:[N:]]
+    [=:c:[C:byte:s:i]]
+    [I:[|:[==:c:32]:[|:[==:c:10]:[|:[==:c:13]:[==:c:9]]]]:
+      [Seq:
+        [C:ptr_store32:p:0:[+:i:1]]
+        [C:sp_skip_ws:s:p]]
+      [X:]]]]
+
+[F:sp_expect@2:s:s:p:i64:ch:i32:i32:
+  [Seq:
+    [C:sp_skip_ws:s:p]
+    [=:i:[C:ptr_load32:p:0]]
+    [I:[>=:i:[C:len:s]]:
+      [Seq:[C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]][X:0]]
+      [N:]]
+    [I:[==:[C:byte:s:i]:ch]:
+      [Seq:[C:ptr_store32:p:0:[+:i:1]][X:1]]
+      [Seq:[C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]][X:0]]]]]
+
+[F:sp_parse_string@3:s:s:p:i64:s:
+  [Seq:
+    [C:sp_skip_ws:s:p]
+    [=:i:[C:ptr_load32:p:0]]
+    [I:[>=:i:[C:len:s]]:
+      [Seq:[C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]][X:[Ch:]]]
+      [N:]]
+    [I:[!=:[C:byte:s:i]:34]:
+      [Seq:[C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]][X:[Ch:]]]
+      [N:]]
+    [C:ptr_store32:p:0:[+:i:1]]
+    [X:[C:sp_str_loop:s:p:[Ch:]]]]]
+
+[F:sp_str_loop@2:s:s:p:i64:out:s:s:
+  [Seq:
+    [=:i:[C:ptr_load32:p:0]]
+    [I:[>=:i:[C:len:s]]:
+      [Seq:[C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]][X:out]]
+      [N:]]
+    [=:c:[C:byte:s:i]]
+    [I:[==:c:34]:
+      [Seq:[C:ptr_store32:p:0:[+:i:1]][X:out]]
+      [N:]]
+    [I:[==:c:92]:
+      [Seq:
+        [=:j:[+:i:1]]
+        [I:[>=:j:[C:len:s]]:
+          [Seq:[C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]][X:out]]
+          [N:]]
+        [=:e:[C:byte:s:j]]
+        [C:ptr_store32:p:0:[+:j:1]]
+        [=:d:0]
+        [I:[==:e:110]:[=:d:10]:[N:]]
+        [I:[==:e:114]:[=:d:13]:[N:]]
+        [I:[==:e:116]:[=:d:9]:[N:]]
+        [I:[==:e:98]:[=:d:8]:[N:]]
+        [I:[==:e:102]:[=:d:12]:[N:]]
+        [I:[==:e:34]:[=:d:34]:[N:]]
+        [I:[==:e:92]:[=:d:92]:[N:]]
+        [I:[==:e:47]:[=:d:47]:[N:]]
+        [I:[==:d:0]:
+          [Seq:[C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]][X:out]]
+          [N:]]
+        [X:[C:sp_str_loop:s:p:[C:cat:out:[C:chr:d]]]]]
+      [Seq:
+        [C:ptr_store32:p:0:[+:i:1]]
+        [X:[C:sp_str_loop:s:p:[C:cat:out:[C:chr:c]]]]]]]]
+
+[F:sp_int_loop@1:s:s:p:i64:acc:i32:i32:
+  [Seq:
+    [=:i:[C:ptr_load32:p:0]]
+    [I:[>=:i:[C:len:s]]:[X:acc]:[N:]]
+    [=:c:[C:byte:s:i]]
+    [I:[&:[>=:c:48]:[<=:c:57]]:
+      [Seq:
+        [C:ptr_store32:p:0:[+:i:1]]
+        [X:[C:sp_int_loop:s:p:[+:[:*:acc:10]:[-:c:48]]]]]
+      [X:acc]]]]
+
+[F:sp_parse_int@2:s:s:p:i64:i32:
+  [Seq:
+    [C:sp_skip_ws:s:p]
+    [=:i:[C:ptr_load32:p:0]]
+    [I:[>=:i:[C:len:s]]:
+      [Seq:[C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]][X:0]]
+      [N:]]
+    [=:neg:0]
+    [I:[==:[C:byte:s:i]:45]:
+      [Seq:[=:neg:1][C:ptr_store32:p:0:[+:i:1]]]
+      [N:]]
+    [=:st:[C:ptr_load32:p:0]]
+    [=:v:[C:sp_int_loop:s:p:0]]
+    [I:[==:st:[C:ptr_load32:p:0]]:
+      [Seq:[C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]][X:0]]
+      [N:]]
+    [I:[==:neg:1]:[X:[-:0:v]]:[X:v]]]]
+
+[F:sp_skip_compound@4:s:s:p:i64:close:i32:void:
+  [Seq:
+    [C:sp_skip_ws:s:p]
+    [=:i:[C:ptr_load32:p:0]]
+    [C:ptr_store32:p:0:[+:i:1]]
+    [=:done:0]
+    [L:it:i32:0:4096:
+      [I:[==:done:0]:
+        [Seq:
+          [C:sp_skip_ws:s:p]
+          [=:q:[C:ptr_load32:p:0]]
+          [I:[>=:q:[C:len:s]]:
+            [Seq:[C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]][=:done:1]]
+            [Seq:
+              [=:c:[C:byte:s:q]]
+              [I:[==:c:close]:
+                [Seq:[C:ptr_store32:p:0:[+:q:1]][=:done:1]]
+                [I:[==:c:44]:
+                  [Seq:[C:ptr_store32:p:0:[+:q:1]][C:sp_skip_value:s:p]]
+                  [C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]]]]]
+          [I:[!=:[.:err:[M:sp_state:0]]:0]:[=:done:1]:[N:]]]
+        [N:]]]
+    [X:]]]]
+[F:sp_skip_value@4:s:s:p:i64:void:
+  [Seq:
+    [C:sp_skip_ws:s:p]
+    [=:i:[C:ptr_load32:p:0]]
+    [I:[>=:i:[C:len:s]]:
+      [Seq:[C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]][X:]]
+      [Seq:
+        [=:c:[C:byte:s:i]]
+        [I:[==:c:34]:
+          [Seq:[=:ignored:[C:sp_parse_string:s:p]][X:]]
+          [I:[==:c:123]:
+            [Seq:[C:sp_skip_compound:s:p:125][X:]]
+            [I:[==:c:91]:
+              [Seq:[C:sp_skip_compound:s:p:93][X:]]
+              [Seq:
+                [=:q:i]
+                [=:done:0]
+                [L:it:i32:0:4096:
+                  [I:[==:done:0]:
+                    [Seq:
+                      [I:[>=:q:[C:len:s]]:
+                        [=:done:1]
+                        [Seq:
+                          [=:d:[C:byte:s:q]]
+                          [I:[|:[==:d:44]:[|:[==:d:125]:[|:[==:d:93]:[|:[==:d:32]:[|:[==:d:10]:[|:[==:d:13]:[==:d:9]]]]]]]:
+                            [Seq:[=:done:1][C:ptr_store32:p:0:q]]
+                            [=:q:[+:q:1]]]]]]]]]
+                [X:]]]]]]]]
+[F:sp_append_tab@3:doc:i32:id:s:title:s:file:s:pid:s:ord:i32:i32:
+  [Seq:
+    [=:n:[.:ntabs:[M:sp_state:0]]]
+    [I:[>=:n:512]:
+      [Seq:[C:sp_fail:1:[Ch:99\97\112\97\99\105\116\121]][X:-1]]
+      [N:]]
+    [=:k:[C:sp_kind_for:file]]
+    [I:[==:k:0]:
+      [Seq:[C:sp_fail:7:[Ch:98\97\100\95\112]][X:-1]]
+      [N:]]
+    [I:[==:[C:sp_safe_relpath:file]:0]:
+      [Seq:[C:sp_fail:7:[Ch:98\97\100\95\112]][X:-1]]
+      [N:]]
+    [L:i:i32:0:n:
+      [I:[&:[==:[.:doc:[M:sp_tabs:i]]:doc]:[C:streq:[.:id:[M:sp_tabs:i]]:id]]:
+        [Seq:[C:sp_fail:4:[Ch:100\117\112\95\105\100]][X:-1]]
+        [N:]]]
+    [=:[.:doc:[M:sp_tabs:n]]:doc]
+    [=:[.:id:[M:sp_tabs:n]]:id]
+    [=:[.:title:[M:sp_tabs:n]]:title]
+    [=:[.:file:[M:sp_tabs:n]]:file]
+    [=:[.:pid:[M:sp_tabs:n]]:pid]
+    [=:[.:parent:[M:sp_tabs:n]]:-1]
+    [=:[.:ord:[M:sp_tabs:n]]:ord]
+    [=:[.:kind:[M:sp_tabs:n]]:k]
+    [=:[.:depth:[M:sp_tabs:n]]:0]
+    [=:[.:body:[M:sp_tabs:n]]:[Ch:]]
+    [=:[.:ntabs:[M:sp_state:0]]:[+:n:1]]
+    [X:n]]]
+
+[F:sp_parse_page@5:doc:i32:js:s:p:i64:def_ord:i32:i32:
+  [Seq:
+    [=:id:[Ch:]]
+    [=:title:[Ch:]]
+    [=:file:[Ch:]]
+    [=:pid:[Ch:]]
+    [=:ord:def_ord]
+    [=:stop:0]
+    [C:sp_expect:js:p:123]
+    [L:it:i32:0:4096:
+      [I:[==:[.:err:[M:sp_state:0]]:0]:
+        [I:[==:stop:0]:
+          [Seq:
+            [C:sp_skip_ws:js:p]
+            [=:q:[C:ptr_load32:p:0]]
+            [I:[<:q:[C:len:js]]:
+              [I:[==:[C:byte:js:q]:125]:
+                [Seq:[C:ptr_store32:p:0:[+:q:1]][=:stop:1]]
+                [Seq:
+                  [=:k:[C:sp_parse_string:js:p]]
+                  [C:sp_expect:js:p:58]
+                  [=:kh:0]
+                  [I:[C:streq:k:[Ch:105\100]]:
+                    [Seq:[=:kh:1][=:id:[C:sp_parse_string:js:p]]]
+                    [N:]]
+                  [I:[C:streq:k:[Ch:116\105\116\108\101]]:
+                    [Seq:[=:kh:1][=:title:[C:sp_parse_string:js:p]]]
+                    [N:]]
+                  [I:[C:streq:k:[Ch:102\105\108\101]]:
+                    [Seq:[=:kh:1][=:file:[C:sp_parse_string:js:p]]]
+                    [N:]]
+                  [I:[C:streq:k:[Ch:112\97\114\101\110\116]]:
+                    [Seq:
+                      [=:kh:1]
+                      [C:sp_skip_ws:js:p]
+                      [=:j:[C:ptr_load32:p:0]]
+                      [I:[&:[<:j:[C:len:js]]:[==:[C:byte:js:j]:110]]:
+                        [Seq:[C:ptr_store32:p:0:[+:j:4]][=:pid:[Ch:]]]
+                        [=:pid:[C:sp_parse_string:js:p]]]]
+                    [N:]]
+                  [I:[C:streq:k:[Ch:111\114\100\101\114]]:
+                    [Seq:[=:kh:1][=:ord:[C:sp_parse_int:js:p]]]
+                    [N:]]
+                  [I:[==:kh:0]:[C:sp_skip_value:js:p]:[N:]]
+                  [C:sp_skip_ws:js:p]
+                  [=:j:[C:ptr_load32:p:0]]
+                  [I:[&:[==:[.:err:[M:sp_state:0]]:0]:[<:j:[C:len:js]]]:
+                    [Seq:
+                      [=:d:[C:byte:js:j]]
+                      [I:[==:d:44]:[C:ptr_store32:p:0:[+:j:1]]:[N:]]
+                      [I:[==:d:125]:[Seq:[C:ptr_store32:p:0:[+:j:1]][=:stop:1]]:[N:]]]
+                    [N:]]]]
+              [N:]]
+            [N:]]
+          [N:]]
+        [N:]]
+      [N:]]
+    [I:[!=:[.:err:[M:sp_state:0]]:0]:[X:-1]:[N:]]
+    [I:[==:stop:0]:[Seq:[C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]][X:-1]]:[N:]]
+    [I:[==:[C:len:id]:0]:[Seq:[C:sp_fail:3:[Ch:109\105\115\115\105\110\103\95\105\100]][X:-1]]:[N:]]
+    [I:[==:[C:len:file]:0]:[Seq:[C:sp_fail:3:[Ch:109\105\115\115\105\110\103\95\102\105\108\101]][X:-1]]:[N:]]
+    [I:[==:[C:len:title]:0]:[=:title:id]:[N:]]
+    [X:[C:sp_append_tab:doc:id:title:file:pid:ord]]]]
+
+[F:sp_parse_pages@6:doc:i32:js:s:p:i64:base:i32:void:
+  [Seq:
+    [C:sp_expect:js:p:91]
+    [=:stop:0]
+    [L:it:i32:0:4096:
+      [I:[==:stop:0]:
+        [I:[!=:[.:err:[M:sp_state:0]]:0]:
+          [=:stop:1]
+          [Seq:
+            [C:sp_skip_ws:js:p]
+            [=:q:[C:ptr_load32:p:0]]
+            [I:[>=:q:[C:len:js]]:
+              [Seq:[C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]][=:stop:1]]
+              [I:[==:[C:byte:js:q]:93]:
+                [Seq:[C:ptr_store32:p:0:[+:q:1]][=:stop:1]]
+                [Seq:
+                  [=:def:[+:[-:[.:ntabs:[M:sp_state:0]]:base]:1]]
+                  [=:ti:[C:sp_parse_page:doc:js:p:def]]
+                  [I:[<:ti:0]:
+                    [=:stop:1]
+                    [Seq:
+                      [C:sp_skip_ws:js:p]
+                      [=:j:[C:ptr_load32:p:0]]
+                      [I:[>=:j:[C:len:js]]:
+                        [Seq:[C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]][=:stop:1]]
+                        [I:[==:[C:byte:js:j]:44]:
+                          [C:ptr_store32:p:0:[+:j:1]]
+                          [I:[==:[C:byte:js:j]:93]:
+                            [Seq:[C:ptr_store32:p:0:[+:j:1]][=:stop:1]]
+                            [C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]]]]]]]]]]]]
+        [N:]]]
+    [X:]]]
+[F:sp_find_tab@1:doc:i32:id:s:i32:
+  [Seq:
+    [L:i:i32:0:[.:ntabs:[M:sp_state:0]]:
+      [I:[&:[==:[.:doc:[M:sp_tabs:i]]:doc]:[C:streq:[.:id:[M:sp_tabs:i]]:id]]:
+        [X:i]
+        [N:]]]
+    [X:-1]]]
+
+; Walk parent pointers; returns depth or -1 when a cycle/out-of-range is seen.
+[F:sp_chain_depth@1:doc:i32:start:i32:i32:
+  [Seq:
+    [=:t:start]
+    [=:d:0]
+    [=:bad:0]
+    [=:limit:[.:ntabs:[M:sp_state:0]]]
+    [L:it:i32:0:512:
+      [I:[&:[==:bad:0]:[>=:[.:parent:[M:sp_tabs:t]]:0]]:
+        [Seq:
+          [=:p:[.:parent:[M:sp_tabs:t]]]
+          [=:d:[+:d:1]]
+          [I:[>:d:limit]:[=:bad:1]:[=:t:p]]]
+        [N:]]]
+    [I:[==:bad:1]:[X:-1]:[X:d]]]]
+
+; Resolve parent ids, reject missing parents/cycles, compute depths.
+[F:sp_finalize_doc@2:doc:i32:first:i32:i32:
+  [Seq:
+    [=:n:[.:ntabs:[M:sp_state:0]]]
+    ; Pass 1: map each parent id to its tab index in this document.
+    [L:i:i32:first:n:
+      [Seq:
+        [=:pid:[.:pid:[M:sp_tabs:i]]]
+        [I:[==:[C:len:pid]:0]:
+          [=:[.:parent:[M:sp_tabs:i]]:-1]
+          [Seq:
+            [=:p:[C:sp_find_tab:doc:pid]]
+            [I:[<:p:0]:
+              [C:sp_fail:5:[Ch:117\110\107\110\111\119\110\95\112\97\114\101\110\116]]
+              [Seq:
+                [I:[==:p:i]:
+                  [C:sp_fail:6:[Ch:112\97\114\101\110\116\95\99\121\99\108\101]]
+                  [=:[.:parent:[M:sp_tabs:i]]:p]]]]]]]]
+    [I:[==:[.:err:[M:sp_state:0]]:0]:
+      [Seq:
+        ; Pass 2: compute depth, rejecting longer parent cycles.
+        [L:i:i32:first:n:
+          [Seq:
+            [=:d:[C:sp_chain_depth:doc:i]]
+            [I:[<:d:0]:
+              [C:sp_fail:6:[Ch:112\97\114\101\110\116\95\99\121\99\108\101]]
+              [=:[.:depth:[M:sp_tabs:i]]:d]]]]
+        [X:[I:[==:[.:err:[M:sp_state:0]]:0]:1:0]]]
+      [X:0]]]]
+[F:sp_parse_manifest@7:doc:i32:js:s:i32:
+  [Seq:
+    [=:nd:[.:ndocs:[M:sp_state:0]]]
+    [=:first:[.:ntabs:[M:sp_state:0]]]
+    [=:p:[C:ptr_alloc:8]]
+    [C:ptr_store64:p:0:0]
+    [=:title:[Ch:]]
+    [=:desc:[Ch:]]
+    [=:version:0]
+    [=:pages_seen:0]
+    [=:stop:0]
+    [C:sp_expect:js:p:123]
+    [L:it:i32:0:8192:
+      [I:[&:[==:stop:0]:[==:[.:err:[M:sp_state:0]]:0]]:
+        [Seq:
+          [C:sp_skip_ws:js:p]
+          [=:q:[C:ptr_load32:p:0]]
+          [I:[&:[<:q:[C:len:js]]:[==:[C:byte:js:q]:125]]:
+            [Seq:[C:ptr_store32:p:0:[+:q:1]][=:stop:1]]
+            [Seq:
+              [=:k:[C:sp_parse_string:js:p]]
+              [C:sp_expect:js:p:58]
+              [I:[C:streq:k:[Ch:118\101\114\115\105\111\110]]:[=:version:[C:sp_parse_int:js:p]]:
+                [I:[C:streq:k:[Ch:116\105\116\108\101]]:[=:title:[C:sp_parse_string:js:p]]:
+                  [I:[C:streq:k:[Ch:100\101\115\99\114\105\112\116\105\111\110]]:[=:desc:[C:sp_parse_string:js:p]]:
+                    [I:[C:streq:k:[Ch:112\97\103\101\115]]:
+                      [Seq:
+                        [=:pages_seen:1]
+                        [C:sp_parse_pages:doc:js:p:first]]
+                      [C:sp_skip_value:js:p]]]]]
+              [C:sp_skip_ws:js:p]
+              [=:j:[C:ptr_load32:p:0]]
+              [I:[&:[==:[.:err:[M:sp_state:0]]:0]:[<:j:[C:len:js]]]:
+                [Seq:
+                  [=:d:[C:byte:js:j]]
+                  [I:[==:d:44]:[C:ptr_store32:p:0:[+:j:1]]:
+                    [I:[==:d:125]:[Seq:[C:ptr_store32:p:0:[+:j:1]][=:stop:1]]:
+                      [C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]]]]]
+                [N:]]]
+            [N:]]]
+        [N:]]]
+    [I:[==:[.:err:[M:sp_state:0]]:0]:[N:]:[X:0]]
+    [I:[==:stop:0]:[Seq:[C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]][X:0]]:[N:]]
+    [I:[==:version:1]:[N:]:[Seq:[C:sp_fail:3:[Ch:98\97\100\95\118\101\114\115\105\111\110]][X:0]]]
+    [I:[==:pages_seen:1]:[N:]:[Seq:[C:sp_fail:3:[Ch:109\105\115\115\105\110\103\95\112\97\103\101\115]][X:0]]]
+    [I:[>: [C:len:title]:0]:[N:]:[Seq:[C:sp_fail:3:[Ch:109\105\115\115\105\110\103\95\116\105\116\108\101]][X:0]]]
+    [I:[==:[C:sp_finalize_doc:doc:first]:0]:[X:0]:[N:]]
+    [=:[.:folder:[M:sp_docs:doc]]:[Ch:]]
+    [=:[.:title:[M:sp_docs:doc]]:title]
+    [=:[.:desc:[M:sp_docs:doc]]:desc]
+    [=:[.:first:[M:sp_docs:doc]]:first]
+    [=:[.:count:[M:sp_docs:doc]]:[.:ntabs:[M:sp_state:0]]]
+    [C:ptr_free:p:8]
+    [X:1]]]
+
+; Load one document folder. Returns doc index >= 0 or -1.
+[F:sp_load_doc@8:folder:s:i32:
+  [Seq:
+    [C:sp_clear_err]
+    [=:man:[C:sp_join:[C:sp_join:folder:[Ch:46\115\112\97\114\116\97]]:[Ch:109\97\110\105\102\101\115\116\46\106\115\111\110]]]
+    [I:[<:[C:stat_mode:man:0]:0]:
+      [Seq:[C:sp_fail:9:[Ch:109\105\115\115\105\110\103\95\109\97\110\105\102\101\115\116]][X:-1]]
+      [N:]]
+    [=:js:[C:readfile:man]]
+    [I:[==:[C:len:js]:0]:
+      [Seq:[C:sp_fail:2:[Ch:101\109\112\116\121\95\109\97\110\105\102\101\115\116]][X:-1]]
+      [N:]]
+    [=:doc:[.:ndocs:[M:sp_state:0]]]
+    [=:first:[.:ntabs:[M:sp_state:0]]]
+    [I:[>=:doc:64]:
+      [Seq:[C:sp_fail:1:[Ch:99\97\112\97\99\105\116\121]][X:-1]]
+      [N:]]
+    [I:[==:[C:sp_parse_manifest:doc:js]:0]:
+      [Seq:[=:[.:ntabs:[M:sp_state:0]]:first][X:-1]]
+      [N:]]
+    [=:cnt:[-:[.:ntabs:[M:sp_state:0]]:first]]
+    [=:ok:1]
+    [L:k:i32:0:cnt:
+      [I:[==:ok:1]:
+        [Seq:
+          [=:ti:[+:first:k]]
+          [=:fp:[C:sp_join:folder:[.:file:[M:sp_tabs:ti]]]]
+          [I:[<:[C:stat_mode:fp:0]:0]:
+            [Seq:[C:sp_fail:8:[.:file:[M:sp_tabs:ti]]][=:ok:0]]
+            [=:[.:body:[M:sp_tabs:ti]]:[C:readfile:fp]]]]
+        [N:]]]
+    [I:[==:ok:0]:
+      [Seq:[=:[.:ntabs:[M:sp_state:0]]:first][X:-1]]
+      [N:]]
+    [=:[.:folder:[M:sp_docs:doc]]:folder]
+    [=:[.:count:[M:sp_docs:doc]]:cnt]
+    [=:[.:ndocs:[M:sp_state:0]]:[+:doc:1]]
+    [X:doc]]]
+
+; Scan a workspace root for direct child document folders. If the root itself
+; is a document folder it is loaded alone. Invalid sibling folders are skipped.
+[F:sp_try_doc@9:path:s:void:
+  [Seq:
+    [=:m:[C:sp_join:[C:sp_join:path:[Ch:46\115\112\97\114\116\97]]:[Ch:109\97\110\105\102\101\115\116\46\106\115\111\110]]]
+    [I:[>=:[C:stat_mode:m:0]:0]:
+      [Seq:
+        [=:di:[C:sp_load_doc:path]]
+        [I:[<:di:0]:[C:sp_clear_err]:[N:]]]
+      [N:]]]]
+
+[F:sp_load_workspace@10:root:s:i32:
+  [Seq:
+    [C:sp_reset]
+    [=:root_man:[C:sp_join:[C:sp_join:root:[Ch:46\115\112\97\114\116\97]]:[Ch:109\97\110\105\102\101\115\116\46\106\115\111\110]]]
+    [I:[>=:[C:stat_mode:root_man:0]:0]:
+      [X:[I:[>=:[C:sp_load_doc:root]:0]:1:0]]
+      [N:]]
+    [=:done:0]
+    [L:k:i32:0:4096:
+      [I:[==:done:0]:
+        [Seq:
+          [=:nm:[C:dirent:root:k]]
+          [I:[<=:[C:len:nm]:0]:
+            [=:done:1]
+            [Seq:
+              [=:p:[C:sp_join:root:nm]]
+              [I:[!=:[C:byte:nm:0]:46]:
+                [I:[==:[&:[C:stat_mode:p:0]:61440]:16384]:
+                  [C:sp_try_doc:p]
+                  [N:]]]]]]]]
+    [X:[.:ndocs:[M:sp_state:0]]]]]
+[F:sp_create_doc@9:root:s:slug:s:title:s:i32:
+  [Seq:
+    [C:sp_clear_err]
+    [I:[==:[C:sp_safe_relpath:slug]:0]:
+      [Seq:[C:sp_fail:7:[Ch:98\97\100\95\115\108\117\103]][X:-1]]
+      [N:]]
+    [=:folder:[C:sp_join:root:slug]]
+    [=:meta:[C:sp_join:folder:[Ch:46\115\112\97\114\116\97]]]
+    [=:mr:[C:mkdir:folder:493]]
+    [=:mr2:[C:mkdir:meta:493]]
+    [=:man:[C:sp_join:meta:[Ch:109\97\110\105\102\101\115\116\46\106\115\111\110]]]
+    [=:txt:[C:cat:[Ch:123\34\118\101\114\115\105\111\110\34\58\49\44\34\116\105\116\108\101\34\58\34]:[C:cat:title:[Ch:34\44\34\100\101\115\99\114\105\112\116\105\111\110\34\58\34\34\44\34\112\97\103\101\115\34\58\91\93\125]]]]
+    [I:[==:[C:sp_write_file:man:txt]:0]:
+      [Seq:[C:sp_fail:9:[Ch:119\114\105\116\101\95\109\97\110\105\102\101\115\116]][X:-1]]
+      [N:]]
+    [X:[C:sp_load_doc:folder]]]]
+
+; Add a tab to an existing in-memory document (caller writes body + save).
+[F:sp_tab_add@4:doc:i32:parent:i32:id:s:title:s:file:s:ord:i32:i32:
+  [Seq:
+    [=:d0:[.:first:[M:sp_docs:doc]]]
+    [=:dn:[.:count:[M:sp_docs:doc]]]
+    [=:pid:[Ch:]]
+    [I:[>=:parent:0]:
+      [I:[&:[>=:parent:d0]:[<:parent:[+:d0:dn]]]:
+        [=:pid:[.:id:[M:sp_tabs:parent]]]
+        [N:]]
+      [N:]]
+    [=:ti:[C:sp_append_tab:doc:id:title:file:pid:ord]]
+    [I:[<:ti:0]:[X:-1]:[N:]]
+    [=:[.:parent:[M:sp_tabs:ti]]:parent]
+    [=:[.:count:[M:sp_docs:doc]]:[+:dn:1]]
+    [=:[.:depth:[M:sp_tabs:ti]]:[C:sp_chain_depth:doc:ti]]
+    [X:ti]]]
+
+; Update a tab body and write its backing file. Returns 1 on success.
+[F:sp_tab_set_body@2:tab:i32:body:s:i32:
+  [Seq:
+    [=:d:[.:doc:[M:sp_tabs:tab]]]
+    [=:folder:[.:folder:[M:sp_docs:d]]]
+    [=:fp:[C:sp_join:folder:[.:file:[M:sp_tabs:tab]]]]
+    [I:[==:[C:sp_write_file:fp:body]:0]:
+      [Seq:[C:sp_fail:9:[Ch:119\114\105\116\101\95\112\97\103\101]][X:0]]
+      [N:]]
+    [=:[.:body:[M:sp_tabs:tab]]:body]
+    [X:1]]]
+
+[F:sp_json_str@1:s:s:s:
+  [Seq:
+    [=:n:[C:len:s]]
+    [=:out:[Ch:34]]
+    [L:i:i32:0:n:
+      [Seq:
+        [=:c:[C:byte:s:i]]
+        [I:[==:c:34]:[=:out:[C:cat:out:[Ch:92\34]]]:
+          [I:[==:c:92]:[=:out:[C:cat:out:[Ch:92\92]]]:
+            [I:[==:c:10]:[=:out:[C:cat:out:[Ch:92\110]]]:
+              [I:[==:c:13]:[=:out:[C:cat:out:[Ch:92\114]]]:
+                [I:[==:c:9]:[=:out:[C:cat:out:[Ch:92\116]]]:
+                  [=:out:[C:cat:out:[C:chr:c]]]]]]]]]]
+    [X:[C:cat:out:[Ch:34]]]]]
+
+; Serialize the document manifest back to disk (atomicity is a later stage).
+[F:sp_save_doc@3:doc:i32:i32:
+  [Seq:
+    [=:d0:[.:first:[M:sp_docs:doc]]]
+    [=:dn:[.:count:[M:sp_docs:doc]]]
+    [=:txt:[Ch:123\34\118\101\114\115\105\111\110\34\58\49\44\34\116\105\116\108\101\34\58]]
+    [=:txt:[C:cat:txt:[C:sp_json_str:[.:title:[M:sp_docs:doc]]]]]
+    [=:txt:[C:cat:txt:[Ch:44\34\100\101\115\99\114\105\112\116\105\111\110\34\58]]]
+    [=:txt:[C:cat:txt:[C:sp_json_str:[.:desc:[M:sp_docs:doc]]]]]
+    [=:txt:[C:cat:txt:[Ch:44\34\112\97\103\101\115\34\58\91]]]
+    [L:k:i32:0:dn:
+      [Seq:
+        [=:ti:[+:d0:k]]
+        [=:p:[.:parent:[M:sp_tabs:ti]]]
+        [=:par:[I:[<:p:0]:[Ch:110\117\108\108]:[C:sp_json_str:[.:id:[M:sp_tabs:p]]]]]
+        [I:[>:k:0]:[=:txt:[C:cat:txt:[Ch:44]]]:[N:]]
+        [=:txt:[C:cat:txt:[Ch:123\34\105\100\34\58]]]
+        [=:txt:[C:cat:txt:[C:sp_json_str:[.:id:[M:sp_tabs:ti]]]]]
+        [=:txt:[C:cat:txt:[Ch:44\34\116\105\116\108\101\34\58]]]
+        [=:txt:[C:cat:txt:[C:sp_json_str:[.:title:[M:sp_tabs:ti]]]]]
+        [=:txt:[C:cat:txt:[Ch:44\34\102\105\108\101\34\58]]]
+        [=:txt:[C:cat:txt:[C:sp_json_str:[.:file:[M:sp_tabs:ti]]]]]
+        [=:txt:[C:cat:txt:[Ch:44\34\112\97\114\101\110\116\34\58]]]
+        [=:txt:[C:cat:txt:par]]
+        [=:txt:[C:cat:txt:[Ch:44\34\111\114\100\101\114\34\58]]]
+        [=:txt:[C:cat:txt:[C:sp_i2s:[.:ord:[M:sp_tabs:ti]]]]]
+        [=:txt:[C:cat:txt:[Ch:125]]]]]
+    [=:txt:[C:cat:txt:[Ch:93\125]]]
+    [=:man:[C:sp_join:[C:sp_join:[.:folder:[M:sp_docs:doc]]:[Ch:46\115\112\97\114\116\97]]:[Ch:109\97\110\105\102\101\115\116\46\106\115\111\110]]]
+    [X:[C:sp_write_file:man:txt]]]]
+
+; ---------------------------------------------------------------------------
+; Read accessors used by the UI and tests
+; ---------------------------------------------------------------------------
+
+[F:sp_doc_folder@1:d:i32:s:[X:[.:folder:[M:sp_docs:d]]]]
+[F:sp_doc_title@1:d:i32:s:[X:[.:title:[M:sp_docs:d]]]]
+[F:sp_doc_desc@1:d:i32:s:[X:[.:desc:[M:sp_docs:d]]]]
+[F:sp_doc_first@1:d:i32:i32:[X:[.:first:[M:sp_docs:d]]]]
+[F:sp_doc_tabs@1:d:i32:i32:[X:[.:count:[M:sp_docs:d]]]]
+
+[F:sp_tab_doc@1:t:i32:i32:[X:[.:doc:[M:sp_tabs:t]]]]
+[F:sp_tab_id@1:t:i32:s:[X:[.:id:[M:sp_tabs:t]]]]
+[F:sp_tab_title@1:t:i32:s:[X:[.:title:[M:sp_tabs:t]]]]
+[F:sp_tab_file@1:t:i32:s:[X:[.:file:[M:sp_tabs:t]]]]
+[F:sp_tab_parent@1:t:i32:i32:[X:[.:parent:[M:sp_tabs:t]]]]
+[F:sp_tab_order@1:t:i32:i32:[X:[.:ord:[M:sp_tabs:t]]]]
+[F:sp_tab_kind@1:t:i32:i32:[X:[.:kind:[M:sp_tabs:t]]]]
+[F:sp_tab_depth@1:t:i32:i32:[X:[.:depth:[M:sp_tabs:t]]]]
+[F:sp_tab_body@1:t:i32:s:[X:[.:body:[M:sp_tabs:t]]]]
+
+; Child at rank `rank`, sorted by (order, manifest index).
+[F:sp_child_at@1:doc:i32:parent:i32:rank:i32:i32:
+  [Seq:
+    [=:d0:[.:first:[M:sp_docs:doc]]]
+    [=:dn:[.:count:[M:sp_docs:doc]]]
+    [L:k:i32:0:dn:
+      [Seq:
+        [=:i:[+:d0:k]]
+        [I:[==:[.:parent:[M:sp_tabs:i]]:parent]:
+          [Seq:
+            [=:r:0]
+            [L:j:i32:0:dn:
+              [Seq:
+                [=:q:[+:d0:j]]
+                [I:[&:[==:[.:parent:[M:sp_tabs:q]]:parent]:[|:[<:[.:ord:[M:sp_tabs:q]]:[.:ord:[M:sp_tabs:i]]]:[&:[==:[.:ord:[M:sp_tabs:q]]:[.:ord:[M:sp_tabs:i]]]:[<:q:i]]]]:
+                  [=:r:[+:r:1]]
+                  [N:]]]]
+            [I:[==:r:rank]:[X:i]:[N:]]]
+          [N:]]]]
+    [X:-1]]]
+
+[F:sp_child_count@1:doc:i32:parent:i32:i32:
+  [Seq:
+    [=:d0:[.:first:[M:sp_docs:doc]]]
+    [=:dn:[.:count:[M:sp_docs:doc]]]
+    [=:c:0]
+    [L:k:i32:0:dn:
+      [I:[==:[.:parent:[M:sp_tabs:[+:d0:k]]]:parent]:[=:c:[+:c:1]]:[N:]]]
+    [X:c]]]

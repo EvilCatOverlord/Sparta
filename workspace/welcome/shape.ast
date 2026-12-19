@@ -1,0 +1,7 @@
+; shape.ast - an Asterism code page
+[D:Doc:[title:s][pages:i32]]
+[F:main@15:i32:
+  [Seq:
+    [=:d:[A:Doc]]
+    [=:[.:title:[M:d:0]]:[Ch:83\112\97\114\116\97]]
+    [X:0]]]

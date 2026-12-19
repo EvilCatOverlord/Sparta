@@ -1,0 +1,1142 @@
+; Sparta/src/app.ast (generated source, readable string escapes normalized)
+; Native Accretion + Vulkan/Wayland application slice:
+;   - Hub: document cards + live ranked page search
+;   - Document workspace: breadcrumbs, level tab strip, nested tree, preview
+;
+; Run modes:
+;   sparta --probe
+;   sparta <accretion_ui.spv> <accretion_ui.nref> <theme.m10theme> [frames] [workspace]
+
+[Import:../deps/accretion/src/renderer_nebula.ast]
+[Import:../deps/accretion/src/theme.ast]
+[Import:../deps/accretion/src/../deps/nebula/nebula-rt/src/wl_surface.ast]
+[Import:core/search.ast]
+
+[D:SpaStrings:[query:s]]
+[R:spa_strings:1:SpaStrings]
+
+; App pointer layout (256 bytes):
+;   +0 doc i32   +4 tab i32   +8 mode i32(0 hub,1 doc)   +12 focus_search i32
+;   +16 query s  +24 ui +32 vk +40 wl +48 gpu +56 img +64 theme
+;   +72 theme_path s +80 workspace s +88 click_map
+;   +96 search_node i32 +100 scroll_node i32 +104 w i32 +108 h i32
+;   +112 nhits i32 +116 last_open_tab i32
+
+; ---------------------------------------------------------------------------
+; Small shared helpers
+; ---------------------------------------------------------------------------
+
+[F:spa_imax@16:a:i32:b:i32:i32:
+  [X:[I:[>:a:b]:a:b]]]
+
+[F:spa_imin@16:a:i32:b:i32:i32:
+  [X:[I:[<:a:b]:a:b]]]
+
+[F:spa_clamp01@16:v:f64:f64:
+  [X:[I:[<:v:0.0]:0.0:[I:[>:v:1.0]:1.0:v]]]]
+
+[F:spa_clamp_i@17:v:i32:lo:i32:hi:i32:i32:
+  [X:[C:spa_imin:hi:[C:spa_imax:lo:v]]]]
+
+[F:spa_find_byte@16:s:s:ch:i32:from:i32:i32:
+  [Seq:
+    [=:n:[C:len:s]]
+    [=:st:from]
+    [I:[<:st:0]:[=:st:0]:[N:]]
+    [L:i:i32:st:n:
+      [I:[==:[C:byte:s:i]:ch]:[X:i]:[N:]]]
+    [X:-1]]]
+
+[F:spa_rfind_space@16:s:s:i32:
+  [Seq:
+    [=:n:[C:len:s]]
+    [L:k:i32:0:n:
+      [Seq:
+        [=:i:[-:[-:n:1]:k]]
+        [I:[==:[C:byte:s:i]:32]:[X:i]:[N:]]]]
+    [X:-1]]]
+
+[F:spa_indent@16:d:i32:s:
+  [Seq:
+    [=:out:[Ch:]]
+    [L:i:i32:0:d:
+      [=:out:[C:cat:out:[Ch:32\32]]]]
+    [X:out]]]
+
+[F:spa_trunc@2:s:s:maxc:i32:s:
+  [Seq:
+    [=:n:[C:len:s]]
+    [I:[<=:n:maxc]:[X:s]:[X:[C:sub:s:0:maxc]]]]]
+
+[F:spa_count_kind@16:doc:i32:kind:i32:i32:
+  [Seq:
+    [=:first:[C:sp_doc_first:doc]]
+    [=:cnt:[C:sp_doc_tabs:doc]]
+    [=:n:0]
+    [L:k:i32:0:cnt:
+      [I:[==:[C:sp_tab_kind:[+:first:k]]:kind]:[=:n:[+:n:1]]:[N:]]]
+    [X:n]]]
+
+[F:spa_ancestor_at@16:tab:i32:target:i32:i32:
+  [Seq:
+    [=:t:tab]
+    [=:d:[C:sp_tab_depth:tab]]
+    [=:steps:[-:d:target]]
+    [L:k:i32:0:steps:
+      [=:t:[C:sp_tab_parent:t]]]
+    [X:t]]]
+
+[F:spa_btn_w@18:title:s:i32:
+  [X:[C:spa_clamp_i:[+:32:[*:[C:len:title]:7]]:76:210]]]
+
+[F:spa_bind@16:ap:i64:nid:i32:act:i32:arg:i32:void:
+  [I:[&:[>=:nid:0]:[<:nid:256]]:
+    [Seq:
+      [=:m:[C:ptr_load64:ap:88]]
+      [=:o:[*:nid:8]]
+      [C:ptr_store32:m:o:act]
+      [C:ptr_store32:m:[+:o:4]:arg]]
+    [N:]]]
+
+; ---------------------------------------------------------------------------
+; Theme-driven styles
+; ---------------------------------------------------------------------------
+
+[F:spa_style_clear@16:ap:i64:id:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [C:acc_set_fill:ui:id:0.0:0.0:0.0:0.0]
+    [C:acc_set_stroke:ui:id:0.0:0.0:0.0:0.0:0.0]
+    [C:acc_set_shadow:ui:id:0.0:0.0]
+    [C:acc_set_radius:ui:id:0.0]
+    [X:]]]
+
+[F:spa_style_sidebar@16:ap:i64:id:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:th:[C:ptr_load64:ap:64]]
+    [C:acc_set_fill:ui:id:[+:0.008:[*:1.05:[C:theme_color:th:2:0]]]:[+:0.012:[*:1.05:[C:theme_color:th:2:1]]]:[+:0.022:[*:1.18:[C:theme_color:th:2:2]]]:0.95]
+    [C:acc_set_stroke:ui:id:1.0:0.20:0.28:0.42:0.58]
+    [C:acc_set_shadow:ui:id:0.0:0.0]
+    [C:acc_set_radius:ui:id:0.0]
+    [X:]]]
+
+[F:spa_style_card@16:ap:i64:id:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:th:[C:ptr_load64:ap:64]]
+    [=:so:[C:theme_num:th:3]]
+    [C:acc_set_fill:ui:id:[+:0.018:[*:1.28:[C:theme_color:th:2:0]]]:[+:0.026:[*:1.28:[C:theme_color:th:2:1]]]:[+:0.042:[*:1.32:[C:theme_color:th:2:2]]]:0.94]
+    [C:acc_set_stroke:ui:id:1.15:0.23:0.31:0.45:0.60]
+    [C:acc_set_shadow:ui:id:[+:16.0:[C:theme_num:th:5]]:[*:0.55:so]]
+    [C:acc_set_radius:ui:id:[+:4.0:[C:theme_num:th:5]]]
+    [X:]]]
+
+[F:spa_style_input@17:ap:i64:id:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:th:[C:ptr_load64:ap:64]]
+    [C:acc_set_fill:ui:id:0.035:0.05:0.085:0.97]
+    [C:acc_set_stroke:ui:id:1.25:[C:spa_clamp01:[+:0.16:[*:0.60:[C:theme_color:th:0:0]]]]:[C:spa_clamp01:[+:0.18:[*:0.60:[C:theme_color:th:0:1]]]]:[C:spa_clamp01:[+:0.22:[*:0.60:[C:theme_color:th:0:2]]]]:0.84]
+    [C:acc_set_shadow:ui:id:8.0:0.18]
+    [C:acc_set_radius:ui:id:[C:theme_num:th:6]]
+    [X:]]]
+
+[F:spa_style_btn_primary@17:ap:i64:id:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:th:[C:ptr_load64:ap:64]]
+    [=:r:[C:theme_color:th:0:0]]
+    [=:g:[C:theme_color:th:0:1]]
+    [=:b:[C:theme_color:th:0:2]]
+    [C:acc_set_fill:ui:id:[*:0.72:r]:[*:0.72:g]:[*:0.78:b]:0.97]
+    [C:acc_set_stroke:ui:id:1.35:[C:spa_clamp01:[+:0.12:r]]:[C:spa_clamp01:[+:0.14:g]]:[C:spa_clamp01:[+:0.08:b]]:0.92]
+    [C:acc_set_shadow:ui:id:12.0:0.30]
+    [C:acc_set_radius:ui:id:[C:theme_num:th:6]]
+    [X:]]]
+
+[F:spa_style_btn_ghost@16:ap:i64:id:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:th:[C:ptr_load64:ap:64]]
+    [=:r:[C:theme_color:th:0:0]]
+    [=:g:[C:theme_color:th:0:1]]
+    [=:b:[C:theme_color:th:0:2]]
+    [C:acc_set_fill:ui:id:0.075:0.10:0.16:0.94]
+    [C:acc_set_stroke:ui:id:1.1:[*:0.52:r]:[*:0.52:g]:[*:0.56:b]:0.60]
+    [C:acc_set_shadow:ui:id:0.0:0.0]
+    [C:acc_set_radius:ui:id:[C:theme_num:th:6]]
+    [X:]]]
+
+[F:spa_style_btn_active@17:ap:i64:id:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:th:[C:ptr_load64:ap:64]]
+    [=:r:[C:theme_color:th:0:0]]
+    [=:g:[C:theme_color:th:0:1]]
+    [=:b:[C:theme_color:th:0:2]]
+    [C:acc_set_fill:ui:id:[*:0.46:r]:[*:0.48:g]:[*:0.55:b]:0.92]
+    [C:acc_set_stroke:ui:id:1.4:[C:spa_clamp01:[+:0.06:r]]:[C:spa_clamp01:[+:0.08:g]]:[C:spa_clamp01:[+:0.04:b]]:0.90]
+    [C:acc_set_shadow:ui:id:9.0:0.20]
+    [C:acc_set_radius:ui:id:[C:theme_num:th:6]]
+    [X:]]]
+
+[F:spa_style_btn_subtle@16:ap:i64:id:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:th:[C:ptr_load64:ap:64]]
+    [=:r:[C:theme_color:th:0:0]]
+    [=:g:[C:theme_color:th:0:1]]
+    [=:b:[C:theme_color:th:0:2]]
+    [C:acc_set_fill:ui:id:0.07:0.09:0.14:0.70]
+    [C:acc_set_stroke:ui:id:1.0:[*:0.38:r]:[*:0.38:g]:[*:0.42:b]:0.50]
+    [C:acc_set_shadow:ui:id:0.0:0.0]
+    [C:acc_set_radius:ui:id:[C:theme_num:th:6]]
+    [X:]]]
+
+; style: 1 primary, 2 ghost, 3 active, 4 subtle
+[F:spa_button@18:ap:i64:ui:i64:parent:i32:txt:s:style:i32:w:f64:h:f64:ts:f64:i32:
+  [Seq:
+    [=:id:[C:acc_button:ui:parent:txt:0:w:h]]
+    [I:[==:style:1]:[C:spa_style_btn_primary:ap:id]:[N:]]
+    [I:[==:style:2]:[C:spa_style_btn_ghost:ap:id]:[N:]]
+    [I:[==:style:3]:[C:spa_style_btn_active:ap:id]:[N:]]
+    [I:[==:style:4]:[C:spa_style_btn_subtle:ap:id]:[N:]]
+    [C:acc_set_text:ui:id:txt:ts]
+    [X:id]]]
+
+[F:spa_rule@16:ap:i64:parent:i32:h:f64:alpha:f64:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:th:[C:ptr_load64:ap:64]]
+    [=:id:[C:acc_panel:ui:parent:0:1:0.0:0:h:0.0:0.0]]
+    [C:acc_set_fill:ui:id:[*:0.82:[C:theme_color:th:0:0]]:[*:0.82:[C:theme_color:th:0:1]]:[*:0.90:[C:theme_color:th:0:2]]:alpha]
+    [C:acc_set_stroke:ui:id:0.0:0.0:0.0:0.0:0.0]
+    [C:acc_set_shadow:ui:id:0.0:0.0]
+    [C:acc_set_radius:ui:id:[*:0.5:h]]
+    [X:]]]
+
+; ---------------------------------------------------------------------------
+; Text rendering: word wrapping, Markdown preview, Asterism code preview
+; ---------------------------------------------------------------------------
+
+[F:spa_emit_seg@17:ap:i64:parent:i32:seg:s:scale:f64:line_h:f64:act:i32:arg:i32:i32:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:use:seg]
+    [I:[==:[C:len:use]:0]:[=:use:[Ch:32]]:[N:]]
+    [=:lid:[C:acc_label:ui:parent:use:scale:1:0.0:line_h]]
+    [I:[&:[>=:lid:0]:[>:act:0]]:[C:spa_bind:ap:lid:act:arg]:[N:]]
+    [X:lid]]]
+
+; Wrap `txt` greedily at spaces (hard cut if a token is too long) and emit
+; one fill-width label per line. Returns number of labels emitted.
+[F:spa_emit_wrapped@18:ap:i64:parent:i32:txt:s:scale:f64:maxc:i32:line_h:f64:act:i32:arg:i32:i32:
+  [Seq:
+    [=:line:[Ch:]]
+    [=:emitted:0]
+    [=:done:0]
+    [=:n:[C:len:txt]]
+    [L:i:i32:0:[+:n:1]:
+      [I:[&:[==:done:0]:[<:emitted:64]]:
+        [Seq:
+          [I:[>=:i:n]:
+            [Seq:
+              [I:[|:[>:[C:len:line]:0]:[==:emitted:0]]:
+                [Seq:
+                  [C:spa_emit_seg:ap:parent:line:scale:line_h:act:arg]
+                  [=:emitted:[+:emitted:1]]]
+                [N:]]
+              [=:done:1]]
+            [Seq:
+              [=:ch:[C:byte:txt:i]]
+              [=:line:[C:cat:line:[C:chr:ch]]]
+              [I:[>=:[C:len:line]:maxc]:
+                [Seq:
+                  [=:sp:[C:spa_rfind_space:line]]
+                  [=:cut:0]
+                  [=:rest:[Ch:]]
+                  [I:[>:sp:0]:
+                    [Seq:
+                      [=:cut:sp]
+                      [=:rest:[C:sub:line:[+:sp:1]:[C:len:line]]]]
+                    [Seq:
+                      [=:cut:[-:[C:len:line]:1]]
+                      [=:rest:[Ch:]]]]
+                  [=:seg:[C:sub:line:0:cut]]
+                  [C:spa_emit_seg:ap:parent:seg:scale:line_h:act:arg]
+                  [=:emitted:[+:emitted:1]]
+                  [=:line:rest]]]
+                [N:]]]]
+          [N:]]]
+    [X:emitted]]]
+
+[F:spa_trim_cr@16:s:s:s:
+  [Seq:
+    [=:n:[C:len:s]]
+    [I:[&:[>:n:0]:[==:[C:byte:s:[-:n:1]]:13]]:
+      [X:[C:sub:s:0:[-:n:1]]]
+      [X:s]]]]
+
+[F:spa_md_render@19:ap:i64:parent:i32:body:s:bchars:i32:hchars:i32:void:
+  [Seq:
+    [=:n:[C:len:body]]
+    [=:pos:0]
+    [=:done:0]
+    [L:loop:i32:0:2048:
+      [I:[==:done:0]:
+        [Seq:
+          [=:e:[C:spa_find_byte:body:10:pos]]
+          [=:last:0]
+          [I:[<:e:0]:[Seq:[=:e:n][=:last:1]]:[N:]]
+          [=:line:[C:spa_trim_cr:[C:sub:body:pos:e]]]
+          [=:ll:[C:len:line]]
+          [I:[==:ll:0]:
+            [Seq:
+              [=:spid:[C:acc_label:[C:ptr_load64:ap:24]:parent:[Ch:32]:8.0:1:0.0:9.0]]
+              [=:spid:spid]]
+            [Seq:
+              [I:[C:sp_starts_with:line:[Ch:\35\32]]:
+                [Seq:[C:spa_emit_wrapped:ap:parent:[C:sub:line:2:ll]:22.0:hchars:32.0:0:0]]
+                [I:[C:sp_starts_with:line:[Ch:\35\35\32]]:
+                  [Seq:[C:spa_emit_wrapped:ap:parent:[C:sub:line:3:ll]:18.0:hchars:28.0:0:0]]
+                  [I:[C:sp_starts_with:line:[Ch:\35\35\35\32]]:
+                    [Seq:[C:spa_emit_wrapped:ap:parent:[C:sub:line:4:ll]:16.0:hchars:25.0:0:0]]
+                    [I:[C:streq:line:[Ch:\96\96\96]]:
+                      [N:]
+                      [C:spa_emit_wrapped:ap:parent:line:15.0:bchars:24.0:0:0]]]]]]]
+          [I:[==:last:1]:
+            [=:done:1]
+            [=:pos:[+:e:1]]]]]]
+    [X:]]]
+
+[F:spa_code_render@19:ap:i64:parent:i32:body:s:maxc:i32:void:
+  [Seq:
+    [=:n:[C:len:body]]
+    [=:pos:0]
+    [=:done:0]
+    [L:loop:i32:0:2048:
+      [I:[==:done:0]:
+        [Seq:
+          [=:e:[C:spa_find_byte:body:10:pos]]
+          [=:last:0]
+          [I:[<:e:0]:[Seq:[=:e:n][=:last:1]]:[N:]]
+          [=:line:[C:spa_trim_cr:[C:sub:body:pos:e]]]
+          [C:spa_emit_wrapped:ap:parent:line:14.0:maxc:22.0:0:0]
+          [I:[==:last:1]:
+            [=:done:1]
+            [=:pos:[+:e:1]]]]]]
+    [X:]]]
+
+; ---------------------------------------------------------------------------
+; Hub sidebar + cards + results
+; ---------------------------------------------------------------------------
+
+[F:spa_sidebar_hub@19:ap:i64:root:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:th:[C:ptr_load64:ap:64]]
+    [=:sb:[C:acc_panel:ui:root:2:0:236.0:1:0.0:20.0:12.0]]
+    [C:spa_style_sidebar:ap:sb]
+    [C:acc_label:ui:sb:[Ch:\83\112\97\114\116\97]:32.0:1:0.0:38.0]
+    [C:acc_label:ui:sb:[Ch:\76\79\67\65\76\45\70\73\82\83\84\32\68\79\67\83]:10.0:1:0.0:14.0]
+    [C:spa_rule:ap:sb:2.0:0.75]
+    ; Workspace card
+    [=:ws:[C:acc_panel:ui:sb:2:1:0.0:0:88.0:12.0:4.0]]
+    [C:spa_style_card:ap:ws]
+    [C:acc_label:ui:ws:[Ch:\87\79\82\75\83\80\65\67\69]:10.0:1:0.0:14.0]
+    [C:acc_label:ui:ws:[Ch:\70\105\101\108\100\32\78\111\116\101\115]:16.0:1:0.0:22.0]
+    [C:acc_label:ui:ws:[Ch:\79\78\32\68\73\83\75]:9.0:1:0.0:14.0]
+    [C:acc_label:ui:sb:[Ch:\76\73\66\82\65\82\89]:10.0:1:0.0:16.0]
+    ; Active nav row
+    [=:nav:[C:acc_panel:ui:sb:0:1:0.0:0:36.0:0.0:0.0]]
+    [C:spa_style_btn_active:ap:nav]
+    [C:acc_label:ui:nav:[Ch:\65\108\108\32\68\111\99\117\109\101\110\116\115]:14.0:1:0.0:36.0]
+    [C:acc_label:ui:sb:[Ch:\51\32\68\79\67\83]:10.0:1:0.0:14.0]
+    [C:acc_label:ui:sb:[Ch:\49\49\32\84\65\66\83]:10.0:1:0.0:14.0]
+    [C:acc_label:ui:sb:[Ch:\77\65\82\75\68\79\87\78\32\43\32\65\83\84\69\82\73\83\77]:10.0:1:0.0:14.0]
+    [C:spa_rule:ap:sb:1.0:0.45]
+    ; Local-only note
+    [=:lo:[C:acc_panel:ui:sb:2:1:0.0:0:98.0:12.0:4.0]]
+    [C:spa_style_card:ap:lo]
+    [C:acc_label:ui:lo:[Ch:\76\79\67\65\76\32\79\78\76\89]:11.0:1:0.0:16.0]
+    [C:spa_emit_wrapped:ap:lo:[Ch:\83\116\111\114\101\100\32\111\110\108\121\32\111\110\32\116\104\105\115\32\100\101\118\105\99\101\46]:11.0:25:16.0:0:0]
+    [X:]]]
+
+[F:spa_hub_card@19:ap:i64:cards:i32:d:i32:idx:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:card:[C:acc_panel:ui:cards:2:1:0.0:1:0.0:18.0:8.0]]
+    [C:spa_style_card:ap:card]
+    [C:spa_bind:ap:card:1:d]
+    [=:meta:[C:cat:[Ch:\68\79\67\32\48]:[C:sp_i2s:[+:idx:1]]]]
+    [=:ml:[C:acc_label:ui:card:meta:10.0:1:0.0:16.0]]
+    [C:spa_bind:ap:ml:1:d]
+    [=:title:[C:sp_doc_title:d]]
+    [=:tl:[C:acc_label:ui:card:title:20.0:1:0.0:32.0]]
+    [C:spa_bind:ap:tl:1:d]
+    [=:desc:[C:spa_trunc:[C:sp_doc_desc:d]:56]]
+    [C:spa_emit_wrapped:ap:card:desc:12.0:33:18.0:1:d]
+    [=:tcnt:[C:sp_doc_tabs:d]]
+    [=:acnt:[C:spa_count_kind:d:2]]
+    [=:stats:[C:cat:[C:sp_i2s:tcnt]:[C:cat:[Ch:\32\84\65\66\83\32\32\47\32\32]:[C:cat:[C:sp_i2s:acnt]:[Ch:\32\67\79\68\69]]]]]
+    [=:sl:[C:acc_label:ui:card:stats:10.0:1:0.0:16.0]]
+    [C:spa_bind:ap:sl:1:d]
+    [=:btn:[C:spa_button:ap:ui:card:[Ch:\79\112\101\110\32\68\111\99\117\109\101\110\116]:1:0.0:38.0:13.0]]
+    [C:acc_set_size:ui:btn:1:0.0:0:38.0]
+    [C:spa_bind:ap:btn:1:d]
+    [X:]]]
+
+[F:spa_hub_cards@20:ap:i64:content:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:nd:[C:sp_doc_count]]
+    [I:[==:nd:0]:
+      [Seq:
+        [=:empty:[C:acc_panel:ui:content:2:1:0.0:0:190.0:22.0:8.0]]
+        [C:spa_style_card:ap:empty]
+        [C:acc_label:ui:empty:[Ch:\78\111\32\100\111\99\117\109\101\110\116\115\32\105\110\32\116\104\105\115\32\119\111\114\107\115\112\97\99\101]:20.0:1:0.0:34.0]
+        [C:acc_label:ui:empty:[Ch:\67\114\101\97\116\101\32\97\32\102\111\108\100\101\114\32\119\105\116\104\32\46\115\112\97\114\116\97\47\109\97\110\105\102\101\115\116\46\106\115\111\110\32\97\110\100\32\112\108\97\105\110\32\112\97\103\101\32\102\105\108\101\115\46]:12.0:1:0.0:20.0]]
+      [Seq:
+        [=:row:[C:acc_panel:ui:content:1:1:0.0:0:314.0:0.0:14.0]]
+        [C:spa_style_clear:ap:row]
+        [L:d:i32:0:nd:
+          [C:spa_hub_card:ap:row:d:d]]]]
+    [X:]]]
+
+[F:spa_hub_hits@19:ap:i64:content:i32:nh:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:th:[C:ptr_load64:ap:64]]
+    [I:[==:nh:0]:
+      [Seq:
+        [=:empty:[C:acc_panel:ui:content:2:1:0.0:0:188.0:22.0:8.0]]
+        [C:spa_style_card:ap:empty]
+        [C:acc_label:ui:empty:[Ch:\78\111\32\109\97\116\99\104\105\110\103\32\112\97\103\101\115]:22.0:1:0.0:36.0]
+        [C:acc_label:ui:empty:[Ch:\84\114\121\32\97\32\100\111\99\117\109\101\110\116\32\116\105\116\108\101\32\97\32\104\101\97\100\105\110\103\32\111\114\32\97\32\112\104\114\97\115\101\32\102\114\111\109\32\116\104\101\32\98\111\100\121\46]:12.0:1:0.0:20.0]
+        [C:spa_emit_wrapped:ap:empty:[Ch:\84\105\116\108\101\32\109\97\116\99\104\101\115\32\97\114\101\32\114\97\110\107\101\100\32\98\101\102\111\114\101\32\98\111\100\121\32\109\97\116\99\104\101\115\46]:11.0:78:17.0:0:0]
+        [=:cb:[C:spa_button:ap:ui:empty:[Ch:\67\108\101\97\114\32\83\101\97\114\99\104]:2:154.0:34.0:12.0]]
+        [C:spa_bind:ap:cb:4:0]]
+      [Seq:
+        [=:show:[C:spa_imin:nh:3]]
+        [L:i:i32:0:show:
+          [Seq:
+            [=:tab:[C:sp_hit_tab:i]]
+            [=:doc:[C:sp_hit_doc:i]]
+            [=:score:[C:sp_hit_score:i]]
+            [=:card:[C:acc_panel:ui:content:1:1:0.0:0:96.0:14.0:12.0]]
+            [C:spa_style_card:ap:card]
+            [=:stripe:[C:acc_panel:ui:card:0:0:4.0:1:0.0:0.0:0.0]]
+            [C:acc_set_fill:ui:stripe:[*:0.82:[C:theme_color:th:0:0]]:[*:0.82:[C:theme_color:th:0:1]]:[*:0.90:[C:theme_color:th:0:2]]:0.95]
+            [C:acc_set_stroke:ui:stripe:0.0:0.0:0.0:0.0:0.0]
+            [C:acc_set_shadow:ui:stripe:0.0:0.0]
+            [C:acc_set_radius:ui:stripe:2.0]
+            [=:mid:[C:acc_panel:ui:card:2:1:0.0:1:0.0:0.0:3.0]]
+            [C:spa_style_clear:ap:mid]
+            [=:band:[Ch:\66\79\68\89\32\77\65\84\67\72]]
+            [I:[>=:score:5000]:[=:band:[Ch:\84\73\84\76\69\32\77\65\84\67\72]]:[N:]]
+            [=:meta:[C:cat:band:[C:cat:[Ch:\32\32\47\32\32]:[C:sp_doc_title:doc]]]]
+            [=:mt:[C:acc_label:ui:mid:meta:10.0:1:0.0:14.0]]
+            [C:spa_bind:ap:mt:2:tab]
+            [=:title:[C:sp_tab_title:tab]]
+            [=:tl:[C:acc_label:ui:mid:title:16.0:1:0.0:22.0]]
+            [C:spa_bind:ap:tl:2:tab]
+            [=:snip:[C:spa_trunc:[C:sp_hit_snippet:i]:64]]
+            [=:sl:[C:acc_label:ui:mid:snip:11.0:1:0.0:17.0]]
+            [C:spa_bind:ap:sl:2:tab]
+            [=:btn:[C:spa_button:ap:ui:card:[Ch:\79\112\101\110]:1:86.0:36.0:12.0]]
+            [C:spa_bind:ap:btn:2:tab]]]
+        [I:[>:nh:show]:
+          [Seq:
+            [=:more:[C:cat:[Ch:\43\32]:[C:cat:[C:sp_i2s:[-:nh:show]]:[Ch:\32\77\79\82\69]]]]
+            [C:acc_label:ui:content:more:11.0:1:0.0:22.0]]
+          [N:]]]]
+    [X:]]]
+
+[F:spa_build_hub@21:ap:i64:root:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:th:[C:ptr_load64:ap:64]]
+    [C:spa_sidebar_hub:ap:root]
+    [=:main:[C:acc_panel:ui:root:2:1:0.0:1:0.0:26.0:12.0]]
+    [C:spa_style_clear:ap:main]
+    ; Header row
+    [=:hdr:[C:acc_panel:ui:main:1:1:0.0:0:84.0:0.0:0.0]]
+    [C:spa_style_clear:ap:hdr]
+    [=:tcol:[C:acc_panel:ui:hdr:2:1:0.0:1:0.0:0.0:6.0]]
+    [C:spa_style_clear:ap:tcol]
+    [C:acc_label:ui:tcol:[Ch:\87\79\82\75\83\80\65\67\69\32\47\32\70\73\69\76\68\32\78\79\84\69\83]:11.0:1:0.0:16.0]
+    [C:acc_label:ui:tcol:[Ch:\68\111\99\117\109\101\110\116\115]:32.0:1:0.0:40.0]
+    [C:acc_label:ui:tcol:[Ch:\80\108\97\105\110\32\102\105\108\101\115\32\111\110\32\100\105\115\107\46]:13.0:1:0.0:20.0]
+    [=:scol:[C:acc_panel:ui:hdr:2:0:390.0:1:0.0:0.0:6.0]]
+    [C:spa_style_clear:ap:scol]
+    [C:acc_label:ui:scol:[Ch:\83\69\65\82\67\72\32\84\73\84\76\69\83\32\65\78\68\32\66\79\68\89]:10.0:1:0.0:14.0]
+    [=:sni:[C:acc_text_input:ui:scol:[.:query:[M:spa_strings:0]]:0:390.0:40.0]]
+    [C:ptr_store32:ap:96:sni]
+    [C:spa_style_input:ap:sni]
+    [C:spa_rule:ap:main:1.0:0.35]
+    ; Section row with live search count / clear
+    [=:sec:[C:acc_panel:ui:main:1:1:0.0:0:28.0:0.0:8.0]]
+    [C:spa_style_clear:ap:sec]
+    [=:q:[.:query:[M:spa_strings:0]]]
+    [=:nh:0]
+    [I:[>:[C:len:q]:0]:[Seq:[=:nh:[C:sp_search:q:64]][C:ptr_store32:ap:112:nh]]:[C:ptr_store32:ap:112:0]]
+    [=:sect:[Ch:\48\32\68\79\67\85\77\69\78\84\83]]
+    [I:[==:[C:len:q]:0]:
+      [=:sect:[C:cat:[C:sp_i2s:[C:sp_doc_count]]:[Ch:\32\68\79\67\85\77\69\78\84\83]]]
+      [=:sect:[C:cat:[Ch:\83\69\65\82\67\72\32\47\32]:[C:cat:[C:sp_i2s:nh]:[Ch:\32\72\73\84\83]]]]]
+    [C:acc_label:ui:sec:sect:11.0:1:0.0:26.0]
+    [I:[>:[C:len:q]:0]:
+      [Seq:
+        [=:cb:[C:spa_button:ap:ui:sec:[Ch:\67\108\101\97\114]:4:96.0:26.0:11.0]]
+        [C:spa_bind:ap:cb:4:0]]
+      [N:]]
+    ; Content region gets the remaining viewport height.
+    [=:content:[C:acc_panel:ui:main:2:1:0.0:1:0.0:0.0:10.0]]
+    [C:spa_style_clear:ap:content]
+    [I:[>:[C:len:q]:0]:[C:spa_hub_hits:ap:content:nh]:[C:spa_hub_cards:ap:content]]
+    [X:]]]
+
+; ---------------------------------------------------------------------------
+; Document workspace
+; ---------------------------------------------------------------------------
+
+[F:spa_breadcrumbs@19:ap:i64:parent:i32:tab:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:d:[C:sp_tab_depth:tab]]
+    [=:tot:[+:d:1]]
+    [L:t:i32:0:tot:
+      [Seq:
+        [=:anc:[C:spa_ancestor_at:tab:t]]
+        [=:title:[C:sp_tab_title:anc]]
+        [=:w:[C:spa_btn_w:title]]
+        [=:style:2]
+        [I:[==:anc:tab]:[=:style:3]:[N:]]
+        [=:btn:[C:spa_button:ap:ui:parent:title:style:[*:1.0:w]:30.0:11.0]]
+        [C:spa_bind:ap:btn:2:anc]
+        [I:[<:t:d]:
+          [C:acc_label:ui:parent:[Ch:47]:12.0:0:18.0:30.0]
+          [N:]]]]
+    [X:]]]
+
+[F:spa_tree_emit@17:ap:i64:parent:i32:doc:i32:pt:i32:depth:i32:cur:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:th:[C:ptr_load64:ap:64]]
+    [=:cnt:[C:sp_child_count:doc:pt]]
+    [L:k:i32:0:cnt:
+      [Seq:
+        [=:t:[C:sp_child_at:doc:pt:k]]
+        [=:raw:[C:sp_tab_title:t]]
+        [=:label:[C:cat:[C:spa_indent:depth]:raw]]
+        [=:nid:[C:acc_outliner_row:ui:parent:label:depth:0:30.0]]
+        [C:acc_set_text:ui:nid:label:12.0]
+        [I:[==:t:cur]:
+          [Seq:
+            [C:acc_set_fill:ui:nid:[*:0.34:[C:theme_color:th:0:0]]:[*:0.36:[C:theme_color:th:0:1]]:[*:0.42:[C:theme_color:th:0:2]]:0.94]
+            [C:acc_set_stroke:ui:nid:1.4:[C:spa_clamp01:[+:0.04:[C:theme_color:th:0:0]]]:[C:spa_clamp01:[+:0.06:[C:theme_color:th:0:1]]]:[C:spa_clamp01:[+:0.02:[C:theme_color:th:0:2]]]:0.9]]
+          [Seq:
+            [C:acc_set_fill:ui:nid:0.065:0.09:0.145:0.82]
+            [C:acc_set_stroke:ui:nid:1.0:0.17:0.23:0.35:0.52]]]
+        [C:acc_set_shadow:ui:nid:0.0:0.0]
+        [C:acc_set_radius:ui:nid:8.0]
+        [C:spa_bind:ap:nid:2:t]
+        [=:cc:[C:sp_child_count:doc:t]]
+        [I:[>:cc:0]:[C:spa_tree_emit:ap:parent:doc:t:[+:depth:1]:cur]:[N:]]]]
+    [X:]]]
+
+[F:spa_sidebar_doc@19:ap:i64:root:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:th:[C:ptr_load64:ap:64]]
+    [=:doc:[C:ptr_load32:ap:0]]
+    [=:tab:[C:ptr_load32:ap:4]]
+    [=:sb:[C:acc_panel:ui:root:2:0:236.0:1:0.0:18.0:8.0]]
+    [C:spa_style_sidebar:ap:sb]
+    [=:back:[C:spa_button:ap:ui:sb:[Ch:\66\97\99\107\32\116\111\32\72\117\98]:2:0.0:34.0:11.0]]
+    [C:acc_set_size:ui:back:1:0.0:0:34.0]
+    [C:spa_bind:ap:back:3:0]
+    [C:spa_rule:ap:sb:2.0:0.65]
+    [C:acc_label:ui:sb:[Ch:\68\79\67\85\77\69\78\84\32\84\82\69\69]:10.0:1:0.0:14.0]
+    [=:dt:[C:sp_doc_title:doc]]
+    [C:spa_emit_wrapped:ap:sb:dt:17.0:22:24.0:0:0]
+    [=:tcnt:[C:sp_doc_tabs:doc]]
+    [=:tl:[C:cat:[Ch:\84\65\66\83\32\47\32]:[C:sp_i2s:tcnt]]]
+    [C:acc_label:ui:sb:tl:10.0:1:0.0:16.0]
+    ; Scrollable full tree (all levels, indentation from depth)
+    [=:sv:[C:acc_scroll_view:ui:sb:1:0.0:1:0.0:8.0:4.0]]
+    [C:acc_set_fill:ui:sv:0.035:0.05:0.082:0.82]
+    [C:acc_set_stroke:ui:sv:1.0:0.17:0.23:0.35:0.55]
+    [C:acc_set_radius:ui:sv:[C:theme_num:th:5]]
+    [=:inside:[C:acc_panel:ui:sv:2:1:0.0:3:0.0:4.0:4.0]]
+    [C:spa_style_clear:ap:inside]
+    [C:acc_set_clip_children:ui:inside:0]
+    [C:spa_tree_emit:ap:inside:doc:-1:0:tab]
+    [C:acc_label:ui:sb:[Ch:\80\76\65\73\78\32\70\73\76\69\83\32\47\32\82\69\65\68\45\79\78\76\89\32\80\82\69\86\73\69\87]:9.0:1:0.0:14.0]
+    [X:]]]
+
+[F:spa_build_doc@20:ap:i64:root:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:th:[C:ptr_load64:ap:64]]
+    [=:doc:[C:ptr_load32:ap:0]]
+    [=:tab:[C:ptr_load32:ap:4]]
+    [C:spa_sidebar_doc:ap:root]
+    [=:main:[C:acc_panel:ui:root:2:1:0.0:1:0.0:26.0:10.0]]
+    [C:spa_style_clear:ap:main]
+    ; Top bar: breadcrumbs + read-only badge
+    [=:top:[C:acc_panel:ui:main:1:1:0.0:0:36.0:0.0:6.0]]
+    [C:spa_style_clear:ap:top]
+    [=:bc:[C:acc_panel:ui:top:1:1:0.0:1:0.0:0.0:4.0]]
+    [C:spa_style_clear:ap:bc]
+    [C:spa_breadcrumbs:ap:bc:tab]
+    [=:ro:[C:acc_panel:ui:top:0:0:178.0:0:32.0:0.0:0.0]]
+    [C:acc_set_fill:ui:ro:[*:0.22:[C:theme_color:th:0:0]]:[*:0.22:[C:theme_color:th:0:1]]:[*:0.26:[C:theme_color:th:0:2]]:0.86]
+    [C:acc_set_stroke:ui:ro:1.0:[C:spa_clamp01:[+:0.10:[C:theme_color:th:0:0]]]:[C:spa_clamp01:[+:0.12:[C:theme_color:th:0:1]]]:[C:spa_clamp01:[+:0.08:[C:theme_color:th:0:2]]]:0.7]
+    [C:acc_set_shadow:ui:ro:0.0:0.0]
+    [C:acc_set_radius:ui:ro:[C:theme_num:th:6]]
+    [C:acc_label:ui:ro:[Ch:\82\69\65\68\45\79\78\76\89\32\80\82\69\86\73\69\87]:10.0:1:0.0:32.0]
+    ; Level tab strip (siblings at this level)
+    [=:strip:[C:acc_panel:ui:main:1:1:0.0:0:44.0:0.0:8.0]]
+    [C:spa_style_clear:ap:strip]
+    [C:acc_label:ui:strip:[Ch:\80\65\71\69\83]:10.0:0:64.0:36.0]
+    [=:par:[C:sp_tab_parent:tab]]
+    [=:sibs:[C:sp_child_count:doc:par]]
+    [L:k:i32:0:sibs:
+      [Seq:
+        [=:s:[C:sp_child_at:doc:par:k]]
+        [=:stitle:[C:sp_tab_title:s]]
+        [=:style:2]
+        [I:[==:s:tab]:[=:style:3]:[N:]]
+        [=:bw:[C:spa_btn_w:stitle]]
+        [=:b:[C:spa_button:ap:ui:strip:stitle:style:[*:1.0:bw]:34.0:12.0]]
+        [C:spa_bind:ap:b:2:s]]]
+    ; Page heading block
+    [=:head:[C:acc_panel:ui:main:2:1:0.0:0:88.0:0.0:2.0]]
+    [C:spa_style_clear:ap:head]
+    [=:depth:[C:sp_tab_depth:tab]]
+    [=:over:[C:cat:[C:sp_doc_title:doc]:[C:cat:[Ch:\32\32\47\32\32\76\69\86\69\76\32]:[C:sp_i2s:[+:depth:1]]]]]
+    [C:acc_label:ui:head:over:11.0:1:0.0:16.0]
+    [=:ptitle:[C:sp_tab_title:tab]]
+    [C:acc_label:ui:head:ptitle:28.0:1:0.0:38.0]
+    [=:kind:[C:sp_tab_kind:tab]]
+    [=:kt:[Ch:\77\65\82\75\68\79\87\78\32\80\65\71\69]]
+    [I:[==:kind:2]:[=:kt:[Ch:\65\83\84\69\82\73\83\77\32\67\79\68\69\32\80\65\71\69]]:[N:]]
+    [=:file:[C:sp_tab_file:tab]]
+    [=:meta:[C:cat:kt:[C:cat:[Ch:\32\32\47\32\32]:[C:cat:file:[Ch:\32\32\47\32\32\80\76\65\73\78\32\70\73\76\69\32\79\78\32\68\73\83\75]]]]]
+    [C:acc_label:ui:head:meta:11.0:1:0.0:16.0]
+    ; Scrollable preview body
+    [=:sv:[C:acc_scroll_view:ui:main:1:0.0:1:0.0:16.0:4.0]]
+    [C:ptr_store32:ap:100:sv]
+    [C:acc_set_fill:ui:sv:0.032:0.045:0.076:0.92]
+    [C:acc_set_stroke:ui:sv:[I:[==:kind:2]:1.2:1.1]:[I:[==:kind:2]:0.42:0.21]:[I:[==:kind:2]:0.38:0.29]:[I:[==:kind:2]:0.72:0.43]:0.64]
+    [C:acc_set_shadow:ui:sv:0.0:0.0]
+    [C:acc_set_radius:ui:sv:[+:2.0:[C:theme_num:th:5]]]
+    [=:inside:[C:acc_panel:ui:sv:2:1:0.0:3:0.0:18.0:4.0]]
+    [C:spa_style_clear:ap:inside]
+    [C:acc_set_clip_children:ui:inside:0]
+    [=:body:[C:sp_tab_body:tab]]
+    [I:[==:kind:2]:
+      [C:spa_code_render:ap:inside:body:94]
+      [C:spa_md_render:ap:inside:body:84:58]]
+    [X:]]]
+
+; ---------------------------------------------------------------------------
+; Build + interaction + live frame
+; ---------------------------------------------------------------------------
+
+[F:spa_build@22:ap:i64:void:
+  [Seq:
+    [=:old:[C:ptr_load64:ap:24]]
+    [I:[!=:old:0]:[C:acc_destroy:old]:[N:]]
+    [C:nrt_zero:[C:ptr_load64:ap:88]:2048]
+    [=:ui:[C:acc_create:[C:ptr_load32:ap:104]:[C:ptr_load32:ap:108]]]
+    [C:ptr_store64:ap:24:ui]
+    [=:root:[C:acc_root:ui:1:0.0:0.0]]
+    [C:acc_set_fill:ui:root:0.03:0.04:0.07:0.0]
+    [=:th:[C:ptr_load64:ap:64]]
+    ; Soft 2DGS ambient fields behind the glass surfaces
+    [=:w:[C:ptr_load32:ap:104]]
+    [=:h:[C:ptr_load32:ap:108]]
+    [=:ar:[C:theme_color:th:0:0]]
+    [=:ag:[C:theme_color:th:0:1]]
+    [=:ab:[C:theme_color:th:0:2]]
+    [=:br:[C:theme_color:th:1:0]]
+    [=:bg:[C:theme_color:th:1:1]]
+    [=:bb:[C:theme_color:th:1:2]]
+    [C:acc_add_glow:ui:root:[*:0.22:w]:[*:0.12:h]:[+:[*:0.30:w]:180.0]:[+:[*:0.34:h]:140.0]:ar:ag:ab:0.23]
+    [C:acc_add_glow:ui:root:[*:0.88:w]:[*:0.82:h]:[+:[*:0.32:w]:200.0]:[+:[*:0.32:h]:160.0]:br:bg:bb:0.17]
+    [C:acc_add_glow:ui:root:[*:0.54:w]:[*:0.46:h]:[+:[*:0.36:w]:220.0]:[+:[*:0.24:h]:120.0]:ar:ag:ab:0.07]
+    [C:ptr_store32:ap:96:-1]
+    [C:ptr_store32:ap:100:-1]
+    [=:mode:[C:ptr_load32:ap:8]]
+    [I:[==:mode:0]:[C:spa_build_hub:ap:root]:[C:spa_build_doc:ap:root]]
+    [C:acc_layout_solve:ui]
+    [=:fs:[C:ptr_load32:ap:12]]
+    [I:[&:[==:mode:0]:[!=:fs:0]]:
+      [Seq:
+        [=:sn:[C:ptr_load32:ap:96]]
+        [I:[>=:sn:0]:
+          [Seq:
+            [C:ptr_store32:ui:88:sn]
+            [C:acc_input_sync_flags:ui]]]
+        [N:]]
+      [N:]]
+    [C:ptr_store32:ap:12:0]
+    [X:]]]
+
+[F:spa_handle_click@23:ap:i64:nid:i32:void:
+  [Seq:
+    [I:[&:[>=:nid:0]:[<:nid:256]]:
+      [Seq:
+        [=:m:[C:ptr_load64:ap:88]]
+        [=:o:[*:nid:8]]
+        [=:act:[C:ptr_load32:m:o]]
+        [=:arg:[C:ptr_load32:m:[+:o:4]]]
+        [I:[!=:act:0]:
+          [Seq:
+            [I:[==:act:1]:
+              [Seq:
+                [C:ptr_store32:ap:0:arg]
+                [=:ft:[C:sp_doc_first:arg]]
+                [C:ptr_store32:ap:4:ft]
+                [C:ptr_store32:ap:8:1]]
+              [N:]]
+            [I:[==:act:2]:
+              [Seq:
+                [C:ptr_store32:ap:4:arg]
+                [=:td:[C:sp_tab_doc:arg]]
+                [C:ptr_store32:ap:0:td]
+                [C:ptr_store32:ap:8:1]]
+              [N:]]
+            [I:[==:act:3]:
+              [Seq:[C:ptr_store32:ap:8:0]]
+              [N:]]
+            [I:[==:act:4]:
+              [Seq:
+                [=:[.:query:[M:spa_strings:0]]:[Ch:]]
+                [C:ptr_store32:ap:12:1]
+                [C:ptr_store32:ap:8:0]]
+              [N:]]
+            [C:spa_build:ap]]]
+        [N:]]
+      [N:]]]]
+
+; Linux evdev keycode -> ASCII (unshifted US layout) for the focused input.
+[F:spa_evdev_to_ascii@16:k:i32:i32:
+  [Seq:
+    [I:[==:k:57]:[X:32]:[N:]]
+    [I:[==:k:12]:[X:45]:[N:]]
+    [I:[==:k:52]:[X:46]:[N:]]
+    [I:[==:k:53]:[X:47]:[N:]]
+    [I:[&:[>=:k:2]:[<=:k:10]]:[X:[+:47:k]]:[N:]]
+    [I:[==:k:11]:[X:48]:[N:]]
+    [I:[==:k:16]:[X:113]:[N:]][I:[==:k:17]:[X:119]:[N:]][I:[==:k:18]:[X:101]:[N:]]
+    [I:[==:k:19]:[X:114]:[N:]][I:[==:k:20]:[X:116]:[N:]][I:[==:k:21]:[X:121]:[N:]]
+    [I:[==:k:22]:[X:117]:[N:]][I:[==:k:23]:[X:105]:[N:]][I:[==:k:24]:[X:111]:[N:]]
+    [I:[==:k:25]:[X:112]:[N:]]
+    [I:[==:k:30]:[X:97]:[N:]][I:[==:k:31]:[X:115]:[N:]][I:[==:k:32]:[X:100]:[N:]]
+    [I:[==:k:33]:[X:102]:[N:]][I:[==:k:34]:[X:103]:[N:]][I:[==:k:35]:[X:104]:[N:]]
+    [I:[==:k:36]:[X:106]:[N:]][I:[==:k:37]:[X:107]:[N:]][I:[==:k:38]:[X:108]:[N:]]
+    [I:[==:k:44]:[X:122]:[N:]][I:[==:k:45]:[X:120]:[N:]][I:[==:k:46]:[X:99]:[N:]]
+    [I:[==:k:47]:[X:118]:[N:]][I:[==:k:48]:[X:98]:[N:]][I:[==:k:49]:[X:110]:[N:]]
+    [I:[==:k:50]:[X:109]:[N:]]
+    [X:0]]]
+
+; Apply a hub query edit, rebuild, and keep focus in the search field.
+[F:spa_query_edit@23:ap:i64:query:s:void:
+  [Seq:
+    [=:[.:query:[M:spa_strings:0]]:query]
+    [C:ptr_store32:ap:12:1]
+    [C:spa_build:ap]
+    [X:]]]
+
+[F:spa_open_first_hit@23:ap:i64:void:
+  [Seq:
+    [=:nh:[C:ptr_load32:ap:112]]
+    [I:[>:nh:0]:
+      [Seq:
+        [=:tab:[C:sp_hit_tab:0]]
+        [C:ptr_store32:ap:4:tab]
+        [C:ptr_store32:ap:0:[C:sp_tab_doc:tab]]
+        [C:ptr_store32:ap:8:1]
+        [C:spa_build:ap]]
+      [N:]]
+    [X:]]]
+
+[F:spa_process_key@24:ap:i64:key:i32:i32:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:mode:[C:ptr_load32:ap:8]]
+    [=:rc:0]
+    [I:[==:key:15]:
+      [Seq:[C:acc_focus_next:ui][=:rc:1]]
+      [I:[==:key:14]:
+        [I:[&:[==:mode:0]:[==:[C:acc_on_backspace:ui]:1]]:
+          [Seq:
+            [=:q:[.:query:[M:spa_strings:0]]]
+            [=:n:[C:len:q]]
+            [I:[>:n:0]:[C:spa_query_edit:ap:[C:sub:q:0:[-:n:1]]]:[N:]]
+            [=:rc:1]]
+          [N:]]
+        [I:[==:key:28]:
+          [I:[&:[==:mode:0]:[>:[C:len:[.:query:[M:spa_strings:0]]]:0]]:
+            [Seq:[C:spa_open_first_hit:ap][=:rc:1]]
+            [N:]]
+          [I:[==:mode:0]:
+            [Seq:
+              [=:ch:[C:spa_evdev_to_ascii:key]]
+              [I:[&:[>:ch:0]:[==:[C:acc_on_char:ui:ch]:1]]:
+                [Seq:
+                  [=:q:[.:query:[M:spa_strings:0]]]
+                  [C:spa_query_edit:ap:[C:cat:q:[C:chr:ch]]]
+                  [=:rc:1]]
+                [N:]]]
+            [N:]]]]]
+    [X:rc]]]
+
+[F:spa_draw@16:ap:i64:i32:
+  [Seq:
+    [=:vk:[C:ptr_load64:ap:32]]
+    [=:wl:[C:ptr_load64:ap:40]]
+    [=:gpu:[C:ptr_load64:ap:48]]
+    [=:img:[C:ptr_load64:ap:56]]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [C:acc_gpu_upload:gpu:ui]
+    [=:cb:[C:nrt_cmd_begin:vk]]
+    [I:[==:cb:0]:[X:0]:[N:]]
+    [=:first:[C:ptr_load32:ap:120]]
+    [I:[==:first:0]:
+      [Seq:
+        [C:nrt_cmd_img_barrier:vk:[C:ptr_load64:img:0]:0:1:1:0:2048:64]
+        [C:ptr_store32:ap:120:1]]
+      [N:]]
+    [I:[==:[C:acc_gpu_record:vk:gpu:ui:img]:0]:[X:0]:[N:]]
+    [I:[==:[C:nrt_cmd_submit_and_wait:vk]:0]:[X:0]:[N:]]
+    [X:[C:nrt_wl_present_img:vk:wl:img]]]]
+
+[F:spa_cleanup@16:ap:i64:i32:
+  [Seq:
+    [=:vk:[C:ptr_load64:ap:32]]
+    [=:wl:[C:ptr_load64:ap:40]]
+    [=:gpu:[C:ptr_load64:ap:48]]
+    [=:img:[C:ptr_load64:ap:56]]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:th:[C:ptr_load64:ap:64]]
+    [=:errs:0]
+    [I:[!=:img:0]:[C:nrt_image_destroy:vk:img]:[N:]]
+    [I:[!=:gpu:0]:[Seq:[C:acc_gpu_destroy:vk:gpu][=:errs:[C:nrt_ctx_val_errors:vk]]]:[N:]]
+    [I:[!=:wl:0]:[C:nrt_wl_destroy:vk:wl]:[N:]]
+    [I:[!=:ui:0]:[C:acc_destroy:ui]:[N:]]
+    [I:[!=:th:0]:[C:theme_destroy:th]:[N:]]
+    [I:[!=:vk:0]:[C:nrt_ctx_destroy:vk]:[N:]]
+    [I:[!=:errs:0]:[X:6]:[X:0]]]]
+
+[F:spa_run_live@25:spv:s:nref:s:theme:s:frames:i32:workspace:s:i32:
+  [Seq:
+    [=:ap:[C:ptr_alloc:256]]
+    [I:[==:ap:0]:[X:20]:[N:]]
+    [C:nrt_zero:ap:256]
+    [=:cm:[C:ptr_alloc:2048]]
+    [C:ptr_store64:ap:88:cm]
+    [=:docn:[C:sp_load_workspace:workspace]]
+    [I:[<:docn:0]:
+      [Seq:
+        [C:nrt_fail:SPARTA:workspace_load_failed]
+        [X:21]]
+      [N:]]
+    [=:th:[C:theme_load:theme]]
+    [C:ptr_store64:ap:64:th]
+    [=:[.:query:[M:spa_strings:0]]:[Ch:]]
+    [=:vk:[C:nrt_ctx_create:1:1]]
+    [I:[==:vk:0]:[Seq:[C:nrt_fail:SPARTA:vulkan_init_failed][X:22]]:[N:]]
+    [C:ptr_store64:ap:32:vk]
+    [=:w0:1280]
+    [=:h0:800]
+    [=:wl:[C:nrt_wl_create:vk:w0:h0:[Ch:\83\112\97\114\116\97]]]
+    [I:[==:wl:0]:[Seq:[C:spa_cleanup:ap][X:23]]:[N:]]
+    [C:ptr_store64:ap:40:wl]
+    [=:gpu:[C:acc_gpu_create:vk:spv:nref]]
+    [I:[==:gpu:0]:[Seq:[C:spa_cleanup:ap][X:24]]:[N:]]
+    [C:ptr_store64:ap:48:gpu]
+    [=:wraw:[C:nrt_wl_width:wl]]
+    [=:hraw:[C:nrt_wl_height:wl]]
+    [=:w:[I:[<=:wraw:0]:w0:wraw]]
+    [=:h:[I:[<=:hraw:0]:h0:hraw]]
+    [C:ptr_store32:ap:104:w]
+    [C:ptr_store32:ap:108:h]
+    [=:im0:[C:nrt_image_create:vk:w:h:37:9]]
+    [I:[==:im0:0]:[Seq:[C:spa_cleanup:ap][X:25]]:[N:]]
+    [C:ptr_store64:ap:56:im0]
+    [C:ptr_store32:ap:120:0]
+    [C:spa_build:ap]
+    [=:maxf:[I:[>:frames:0]:frames:2000000000]]
+    [L:f:i32:0:maxf:
+      [Seq:
+        [I:[==:[C:nrt_wl_poll:wl]:0]:[X:[C:spa_cleanup:ap]]:[N:]]
+
+        ; Resize -> new exact-size target image, then rebuild layout.
+        [=:dw:[C:nrt_wl_width:wl]]
+        [=:dh:[C:nrt_wl_height:wl]]
+        [I:[&:[>:dw:0]:[&:[>:dh:0]:[|:[!=:dw:[C:ptr_load32:ap:104]]:[!=:dh:[C:ptr_load32:ap:108]]]]]:
+          [Seq:
+            [=:ni:[C:nrt_image_create:vk:dw:dh:37:9]]
+            [I:[!=:ni:0]:
+              [Seq:
+                [C:nrt_image_destroy:vk:[C:ptr_load64:ap:56]]
+                [C:ptr_store64:ap:56:ni]
+                [C:ptr_store32:ap:104:dw]
+                [C:ptr_store32:ap:108:dh]
+                [C:ptr_store32:ap:120:0]
+                [C:spa_build:ap]]
+              [N:]]]
+          [N:]]
+
+        [=:ui:[C:ptr_load64:ap:24]]
+        [=:px:[C:nrt_wl_ptr_x:wl]]
+        [=:py:[C:nrt_wl_ptr_y:wl]]
+        [I:[!=:[C:nrt_wl_ptr_moved:wl]:0]:
+          [C:acc_on_pointer_move:ui:px:py]
+          [N:]]
+        [I:[==:[C:nrt_wl_btn_edge:wl]:1]:
+          [C:acc_on_pointer_down:ui:px:py]
+          [N:]]
+        [I:[==:[C:nrt_wl_btn_up_edge:wl]:1]:
+          [Seq:
+            [=:cl:[C:acc_on_pointer_up:ui:px:py]]
+            [I:[>=:cl:0]:
+              [Seq:
+                [=:mn:[C:ptr_load64:ap:88]]
+                [=:act:[C:ptr_load32:mn:[*:cl:8]]]
+                [I:[>:act:0]:[C:spa_handle_click:ap:cl]:[N:]]]
+              [N:]]]
+          [N:]]
+
+        [=:dy:[C:nrt_wl_scroll_dy:wl]]
+        [I:[&:[!=:dy:0.0]:[==:[C:ptr_load32:ap:8]:1]]:
+          [Seq:
+            [=:sv:[C:ptr_load32:ap:100]]
+            [I:[>=:sv:0]:[C:acc_on_scroll:ui:sv:[*:dy:0.75]]:[N:]]]
+          [N:]]
+
+        [=:kc:[C:nrt_wl_key_count:wl]]
+        [L:ki:i32:0:kc:
+          [Seq:
+            [=:kv:[C:nrt_wl_key_at:wl:ki]]
+            [I:[==:kv:1]:[X:[C:spa_cleanup:ap]]:[N:]]
+            [C:spa_process_key:ap:kv]]]
+        [C:nrt_wl_clear_edges:wl]
+        [I:[==:[C:spa_draw:ap]:0]:[X:[C:spa_cleanup:ap]]:[N:]]]]
+    [X:[C:spa_cleanup:ap]]]]
+
+; Offscreen render to a PPM for visual QA and deterministic smoke checks.
+[F:spa_shot@30:spv:s:nref:s:theme:s:workspace:s:mode:i32:doc:i32:tab:i32:query:s:out:s:i32:
+  [Seq:
+    [C:sp_reset]
+    [=:nd:[C:sp_load_workspace:workspace]]
+    [I:[<:nd:0]:[Seq:[C:nrt_fail:SPARTA_SHOT:workspace_failed][X:1]]:[N:]]
+    [=:ap:[C:ptr_alloc:256]]
+    [I:[==:ap:0]:[X:2]:[N:]]
+    [C:nrt_zero:ap:256]
+    [C:ptr_store64:ap:88:[C:ptr_alloc:2048]]
+    [=:th:[C:theme_load:theme]]
+    [I:[==:th:0]:[X:3]:[N:]]
+    [C:ptr_store64:ap:64:th]
+    [C:ptr_store32:ap:104:1280]
+    [C:ptr_store32:ap:108:800]
+    [C:ptr_store32:ap:8:mode]
+    [C:ptr_store32:ap:0:doc]
+    [C:ptr_store32:ap:4:tab]
+    [=:[.:query:[M:spa_strings:0]]:query]
+    [=:vk:[C:nrt_ctx_create:1:1]]
+    [I:[==:vk:0]:[X:4]:[N:]]
+    [=:gpu:[C:acc_gpu_create:vk:spv:nref]]
+    [I:[==:gpu:0]:[X:5]:[N:]]
+    [=:img:[C:nrt_image_create:vk:1280:800:37:9]]
+    [=:rb:[C:nrt_buf_create:vk:4194304:2:1:0]]
+    [I:[|:[==:img:0]:[==:rb:0]]:[X:6]:[N:]]
+    [C:spa_build:ap]
+    [C:acc_gpu_upload:gpu:[C:ptr_load64:ap:24]]
+    [=:cb:[C:nrt_cmd_begin:vk]]
+    [C:nrt_cmd_img_barrier:vk:[C:ptr_load64:img:0]:0:1:1:0:2048:64]
+    [=:rr:[C:acc_gpu_record:vk:gpu:[C:ptr_load64:ap:24]:img]]
+    [I:[==:rr:0]:[X:7]:[N:]]
+    [=:vkimg:[C:ptr_load64:img:0]]
+    [C:nrt_cmd_img_barrier:vk:vkimg:1:6:2048:64:4096:2048]
+    [C:nrt_cmd_copy_img_to_buf:vk:vkimg:[C:ptr_load64:rb:0]:1280:800]
+    [C:nrt_cmd_mem_barrier:vk:4096:4096:16384:8192]
+    [C:nrt_cmd_submit_and_wait:vk]
+    [=:px:[C:ptr_load64:rb:32]]
+    [=:wr:[C:nrt_write_ppm_rgba8:out:px:1280:800]]
+    [C:nrt_buf_destroy:vk:rb]
+    [C:nrt_image_destroy:vk:img]
+    [C:acc_gpu_destroy:vk:gpu]
+    [C:acc_destroy:[C:ptr_load64:ap:24]]
+    [C:theme_destroy:th]
+    [C:nrt_ctx_destroy:vk]
+    [I:[==:wr:0]:[X:8]:[X:0]]]]
+
+
+[F:spa_find_node@30:ap:i64:ui:i64:act:i32:arg:i32:kind:i32:i32:
+  [Seq:
+    [=:n:[C:ptr_load32:ui:8]]
+    [=:m:[C:ptr_load64:ap:88]]
+    [L:i:i32:0:n:
+      [Seq:
+        [=:o:[*:i:8]]
+        [I:[&:[==:[C:ptr_load32:m:o]:act]:[==:[C:ptr_load32:m:[+:o:4]]:arg]]:
+          [Seq:
+            [=:nd:[C:acc_node_ptr:ui:i]]
+            [I:[|:[==:kind:0]:[==:[C:ptr_load32:nd:8]:kind]]:
+              [X:i]
+              [N:]]]
+          [N:]]]]
+    [X:-1]]]
+
+; Click the center of a bound node and dispatch its click action.
+[F:spa_ui_click@30:ap:i64:ui:i64:nid:i32:i32:
+  [Seq:
+    [I:[<:nid:0]:[X:1]:[N:]]
+    [=:nd:[C:acc_node_ptr:ui:nid]]
+    [=:x:[C:acc_f32_to_f64:[C:acc_load_f32:nd:72]]]
+    [=:y:[C:acc_f32_to_f64:[C:acc_load_f32:nd:76]]]
+    [=:w:[C:acc_f32_to_f64:[C:acc_load_f32:nd:80]]]
+    [=:h:[C:acc_f32_to_f64:[C:acc_load_f32:nd:84]]]
+    [=:cx:[+:x:[*:w:0.5]]]
+    [=:cy:[+:y:[*:h:0.5]]]
+    [C:acc_on_pointer_down:ui:cx:cy]
+    [=:cl:[C:acc_on_pointer_up:ui:cx:cy]]
+    [=:bad:0]
+    [I:[!=:cl:nid]:[=:bad:1]:[N:]]
+    [C:spa_handle_click:ap:cl]
+    [X:bad]]]
+
+[F:spa_ui_test@35:theme:s:workspace:s:i32:
+  [Seq:
+    [C:sp_reset]
+    [=:nd:[C:sp_load_workspace:workspace]]
+    [I:[<:nd:3]:[Seq:[C:nrt_fail:SPARTA_UI_TEST:workspace_too_small][X:1]]:[N:]]
+    [=:th:[C:theme_load:theme]]
+    [I:[==:th:0]:[Seq:[C:nrt_fail:SPARTA_UI_TEST:theme_load_failed][X:1]]:[N:]]
+    [=:ap:[C:ptr_alloc:256]]
+    [C:nrt_zero:ap:256]
+    [=:cm:[C:ptr_alloc:2048]]
+    [C:ptr_store64:ap:88:cm]
+    [C:ptr_store64:ap:64:th]
+    [C:ptr_store32:ap:104:1280]
+    [C:ptr_store32:ap:108:800]
+    [=:[.:query:[M:spa_strings:0]]:[Ch:]]
+    [C:spa_build:ap]
+    [=:bad:0]
+
+    ; 1. Open the first document card via real hit-test + click mapping.
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:btn:[C:spa_find_node:ap:ui:1:0:1]]
+    [=:bad:[+:[C:spa_ui_click:ap:ui:btn]:bad]]
+    [I:[==:[C:ptr_load32:ap:8]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load32:ap:0]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load32:ap:4]:[C:sp_doc_first:0]]:[N:]:[=:bad:[+:bad:1]]]
+
+    ; 2. Back to the hub through the sidebar button.
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:back:[C:spa_find_node:ap:ui:3:0:1]]
+    [=:bad:[+:[C:spa_ui_click:ap:ui:back]:bad]]
+    [I:[==:[C:ptr_load32:ap:8]:0]:[N:]:[=:bad:[+:bad:1]]]
+
+    ; 3. Focus search and type "nested" then edit with backspace.
+    [C:ptr_store32:ap:12:1]
+    [C:spa_build:ap]
+    [C:spa_process_key:ap:49]
+    [C:spa_process_key:ap:18]
+    [C:spa_process_key:ap:31]
+    [C:spa_process_key:ap:20]
+    [C:spa_process_key:ap:18]
+    [C:spa_process_key:ap:32]
+    [C:spa_process_key:ap:14]
+    [C:spa_process_key:ap:32]
+    [=:q:[.:query:[M:spa_strings:0]]]
+    [I:[C:streq:q:[Ch:\110\101\115\116\101\100]]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load32:ap:112]:2]:[N:]:[=:bad:[+:bad:1]]]
+
+    ; 4. Click the first result's Open button -> nested tab of doc 0.
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:first_tab:[C:sp_hit_tab:0]]
+    [=:ob:[C:spa_find_node:ap:ui:2:first_tab:1]]
+    [=:bad:[+:[C:spa_ui_click:ap:ui:ob]:bad]]
+    [I:[==:[C:ptr_load32:ap:8]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load32:ap:4]:first_tab]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load32:ap:4]:1]:[N:]:[=:bad:[+:bad:1]]]
+
+    ; 5. Return to hub, clear the query, and confirm cards are back.
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:back:[C:spa_find_node:ap:ui:3:0:1]]
+    [=:bad:[+:[C:spa_ui_click:ap:ui:back]:bad]]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:clr:[C:spa_find_node:ap:ui:4:0:1]]
+    [=:bad:[+:[C:spa_ui_click:ap:ui:clr]:bad]]
+    [I:[==:[C:len:[.:query:[M:spa_strings:0]]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load32:ap:8]:0]:[N:]:[=:bad:[+:bad:1]]]
+
+    [C:acc_destroy:[C:ptr_load64:ap:24]]
+    [C:theme_destroy:th]
+    [C:ptr_free:cm:2048]
+    [C:ptr_free:ap:256]
+    [I:[==:bad:0]:
+      [Seq:
+        [C:put:[Ch:\111\107\32\115\112\97\114\116\97\95\117\105\95\116\101\115\116\32\99\97\114\100\115\61\49\32\115\101\97\114\99\104\61\50\32\100\101\101\112\95\111\112\101\110\61\49\32\99\108\101\97\114\61\49\10]]
+        [X:0]]
+      [Seq:
+        [C:put:[Ch:\70\65\73\76\32\115\112\97\114\116\97\95\117\105\95\116\101\115\116\32\98\97\100\61]]
+        [C:put:[C:sp_i2s:bad]]
+        [C:put:[Ch:\10]]
+        [X:1]]]]]
+
+[F:main@40:i32:
+  [Seq:
+    [I:[<:[C:argc]:2]:
+      [Seq:[C:nrt_fail:SPARTA_CLI:usage_probe_or_spv_nref_theme_frames_workspace][X:1]]
+      [N:]]
+    [=:a1:[C:argv:1]]
+    [I:[C:streq:a1:[Ch:\45\45\112\114\111\98\101]]:
+      [Seq:
+        [C:sp_reset]
+        [=:docn:[C:sp_load_workspace:[Ch:\119\111\114\107\115\112\97\99\101]]]
+        [I:[==:[C:nrt_wl_probe_ifaces]:0]:
+          [Seq:[C:nrt_fail:SPARTA_PROBE:wl_interfaces_missing][X:2]]
+          [N:]]
+        [I:[!=:docn:3]:
+          [Seq:[C:nrt_fail:SPARTA_PROBE:workspace_load_failed][X:3]]
+          [N:]]
+        [C:put:[Ch:111\107\32\115\112\97\114\116\97\95\112\114\111\98\101\32\119\108\95\105\102\97\99\101\115\61\111\107\32\100\111\99\115\61]]
+        [C:put:[C:sp_i2s:docn]]
+        [C:put:[Ch:32\116\97\98\115\61]]
+        [C:put:[C:sp_i2s:[C:sp_tab_count]]]
+        [C:put:[Ch:10]]
+        [X:0]]
+      [N:]]
+    [I:[C:streq:a1:[Ch:\45\45\117\105\45\116\101\115\116]]:
+      [Seq:
+        [I:[<:[C:argc]:4]:
+          [Seq:[C:nrt_fail:SPARTA_UI_TEST_CLI:usage_ui_test_theme_workspace][X:1]]
+          [N:]]
+        [X:[C:spa_ui_test:[C:argv:2]:[C:argv:3]]]]
+      [N:]]
+    [I:[C:streq:a1:[Ch:\45\45\115\104\111\116]]:
+      [Seq:
+        [I:[<:[C:argc]:11]:
+          [Seq:[C:nrt_fail:SPARTA_SHOT_CLI:usage_shot_out_spv_nref_theme_workspace_mode_doc_tab_query][X:1]]
+          [N:]]
+        [X:[C:spa_shot:[C:argv:3]:[C:argv:4]:[C:argv:5]:[C:argv:6]:[C:nrt_parse_int:[C:argv:7]]:[C:nrt_parse_int:[C:argv:8]]:[C:nrt_parse_int:[C:argv:9]]:[C:argv:10]:[C:argv:2]]]]
+      [N:]]
+    [I:[<:[C:argc]:4]:
+      [Seq:[C:nrt_fail:SPARTA_CLI:missing_shader_theme_args][X:1]]
+      [N:]]
+    [=:spv:[C:argv:1]]
+    [=:nref:[C:argv:2]]
+    [=:theme:[C:argv:3]]
+    [=:frames:0]
+    [I:[>=:[C:argc]:5]:[=:frames:[C:nrt_parse_int:[C:argv:4]]]:[N:]]
+    [=:ws:[Ch:119\111\114\107\115\112\97\99\101]]
+    [I:[>=:[C:argc]:6]:[=:ws:[C:argv:5]]:[N:]]
+    [X:[C:spa_run_live:spv:nref:theme:frames:ws]]]]
