@@ -104,3 +104,77 @@
     [I:[==:c:1]:[X:[Ch:\117\110\109\97\116\99\104\101\100\32\99\108\111\115\105\110\103\32\98\114\97\99\107\101\116]]:[N:]]
     [I:[==:c:2]:[X:[Ch:\117\110\99\108\111\115\101\100\32\111\112\101\110\105\110\103\32\98\114\97\99\107\101\116]]:[N:]]
     [X:]]]
+
+; ---- Compiler log parsing -------------------------------------------------
+; asterism-s2 prints diagnostic groups on stderr:
+;   [ERR:<code>] [PHASE:<phase>] [FILE:<path>] [FAIL:<detail>]
+; and ends with [ERR:CHECK_FAILED]. Extract up to maxn human-readable
+; "<CODE>: <detail>" lines (newline-separated), skipping the CHECK_FAILED
+; wrapper unless nothing else was reported.
+
+[F:ast_line_end@6:s:s:from:i32:i32:
+  [Seq:
+    [=:n:[C:len:s]]
+    [L:i:i32:from:n:
+      [I:[==:[C:byte:s:i]:10]:[X:i]:[N:]]]
+    [X:n]]]
+
+[F:ast_find_from@6:h:s:n:s:from:i32:i32:
+  [Seq:
+    [=:lh:[C:len:h]]
+    [=:ln:[C:len:n]]
+    [=:st:from]
+    [I:[<:st:0]:[=:st:0]:[N:]]
+    [I:[>:ln:lh]:[X:-1]:[N:]]
+    [=:lim:[-:lh:ln]]
+    [L:i:i32:st:[+:lim:1]:
+      [Seq:
+        [=:ok:1]
+        [L:j:i32:0:ln:
+          [I:[!=:[C:byte:h:[+:i:j]]:[C:byte:n:j]]:[=:ok:0]:[N:]]]
+        [I:[==:ok:1]:[X:i]:[N:]]]]
+    [X:-1]]]
+
+[F:ast_parse_diags@7:log:s:maxn:i32:s:
+  [Seq:
+    [=:out:[Ch:]]
+    [=:cnt:0]
+    [=:pos:0]
+    [=:saw_chk:0]
+    [=:last:[Ch:]]
+    [L:it:i32:0:128:
+      [Seq:
+        [=:ei:[C:ast_find_from:log:[Ch:\91\69\82\82\58]:pos]]
+        [I:[>=:ei:0]:
+          [Seq:
+            [=:ee:[C:ast_line_end:log:ei]]
+            [=:code:[C:sub:log:[+:ei:5]:[-:ee:1]]]
+            [=:next:[C:ast_find_from:log:[Ch:\91\69\82\82\58]:[+:ee:1]]]
+            [=:fail:[Ch:]]
+            [=:fl:0]
+            [=:fi:[C:ast_find_from:log:[Ch:\91\70\65\73\76\58]:ee]]
+            [I:[&:[>=:fi:0]:[|:[<:next:0]:[<:fi:next]]]:
+              [Seq:
+                [=:fe:[C:ast_line_end:log:fi]]
+                [=:fail:[C:sub:log:[+:fi:6]:[-:fe:1]]]
+                [=:fl:[-:fe:[+:fi:7]]]
+                [=:pos:fe]]
+              [=:pos:[+:ee:1]]]
+            [I:[==:[C:streq:code:[Ch:\67\72\69\67\75\95\70\65\73\76\69\68]]:1]:
+              [=:saw_chk:1]
+              [I:[<:cnt:maxn]:
+                [Seq:
+                  [=:line:[C:cat:code:[I:[>:fl:0]:[C:cat:[Ch:\58\32]:fail]:[Ch:]]]]
+                  [I:[>:[C:len:line]:100]:[=:line:[C:sub:line:0:100]]:[N:]]
+                  [I:[C:streq:line:last]:
+                    [N:]
+                    [Seq:
+                      [I:[>:cnt:0]:[=:out:[C:cat:out:[Ch:\10]]]:[N:]]
+                      [=:out:[C:cat:out:line]]
+                      [=:last:line]
+                      [=:cnt:[+:cnt:1]]]]
+                [N:]]]]
+          [N:]]]
+      [N:]]]
+    [I:[&:[==:cnt:0]:[==:saw_chk:1]]:[=:out:[Ch:\67\72\69\67\75\95\70\65\73\76\69\68]]:[N:]]
+    [X:out]]]

@@ -14,7 +14,7 @@
 [Import:core/editor.ast]
 [Import:core/asterism_check.ast]
 
-[D:SpaStrings:[query:s][modal:s][ws:s][clip:s][lmsg:s]]
+[D:SpaStrings:[query:s][modal:s][ws:s][clip:s][lmsg:s][ldiag:s]]
 [R:spa_strings:1:SpaStrings]
 
 ; App pointer layout (512 bytes):
@@ -28,6 +28,10 @@
 ;   +144 save_state i32(0 clean,1 saved,2 failed) +148 editor_tab i32
 ;   +152 ast_result ptr (i64)
 ;   +160 compiler_checked_tab i32 +164 compiler_status i32 (0 none,1 ok,2 errors,3 tool fail)
+;   +168 cc_due_ns i64 (0 idle; else monotonic ns when debounce fires)
+;   +176 cc_gen i32 +180 cc_job_tab i32 (-1 none) +184 cc_job_gen i32
+;   +192 sel_recs ptr (selection overlay label records)
+;   +200 sel_ov_base i32 +204 sel_ov_count i32 +208 sel_ov_used i32
 
 ; ---------------------------------------------------------------------------
 ; Small shared helpers
@@ -44,6 +48,12 @@
 
 [F:spa_clamp_i@17:v:i32:lo:i32:hi:i32:i32:
   [X:[C:spa_imin:hi:[C:spa_imax:lo:v]]]]
+
+[F:spa_fmax@16:a:f64:b:f64:f64:
+  [X:[I:[>:a:b]:a:b]]]
+
+[F:spa_fmin@16:a:f64:b:f64:f64:
+  [X:[I:[<:a:b]:a:b]]]
 
 [F:spa_find_byte@16:s:s:ch:i32:from:i32:i32:
   [Seq:
@@ -700,6 +710,12 @@
             [I:[==:lstat:2]:[=:ds:[Ch:\32\47\32\67\79\77\80\73\76\69\82\32\69\82\82\79\82\83]]:[N:]]
             [I:[==:lstat:3]:[=:ds:[Ch:\32\47\32\67\72\69\67\75\69\82\32\85\78\65\86\65\73\76\65\66\76\69]]:[N:]]]
           [N:]]
+        [I:[&:[!=:ltab:tab]:[==:[C:ptr_load32:ap:180]:tab]]:
+          [=:ds:[Ch:\32\47\32\67\79\77\80\73\76\73\78\71\46\46\46]]
+          [N:]]
+        [I:[&:[&:[!=:ltab:tab]:[==:[C:ptr_load32:ap:180]:-1]]:[>:[C:ptr_load64:ap:168]:0]]:
+          [=:ds:[Ch:\32\47\32\67\72\69\67\75\32\80\69\78\68\73\78\71]]
+          [N:]]
         [=:meta:[C:cat:meta:ds]]]
       [N:]]
     [C:acc_label:ui:head:meta:11.0:1:0.0:16.0]
@@ -742,9 +758,13 @@
         [I:[!=:editing:0]:
           [C:spa_edit_render:ap:inside]
           [Seq:
+            [=:ww:[C:ptr_load32:ap:104]]
+            [=:bchars:[C:spa_clamp_i:[/:[-:ww:350]:7]:30:84]]
+            [=:hchars:[C:spa_clamp_i:[/:[*:bchars:58]:84]:24:58]]
+            [=:cchars:[C:spa_clamp_i:[-:[/:[-:ww:340]:8]:7]:36:94]]
             [I:[==:kind:2]:
-              [C:spa_code_render:ap:inside:body:94]
-              [C:spa_md_render:ap:inside:body:84:58]]]]]]
+              [C:spa_code_render:ap:inside:body:cchars]
+              [C:spa_md_render:ap:inside:body:bchars:hchars]]]]]]
     [X:]]]
 
 ; ---------------------------------------------------------------------------
@@ -821,7 +841,7 @@
     [C:ptr_store32:ap:124:1]
     [X:1]]]
 
-[F:spa_editor_save@16:ap:i64:i32:
+[F:spa_editor_save@18:ap:i64:i32:
   [Seq:
     [=:bp:[C:ptr_load64:ap:128]]
     [I:[==:bp:0]:[X:0]:[N:]]
@@ -834,7 +854,9 @@
       [Seq:
         [C:ptr_store32:ap:160:-1]
         [C:ptr_store32:ap:164:0]
-        [=:[.:lmsg:[M:spa_strings:0]]:[Ch:]]]
+        [=:[.:lmsg:[M:spa_strings:0]]:[Ch:]]
+        [=:[.:ldiag:[M:spa_strings:0]]:[Ch:]]
+        [C:spa_compile_schedule:ap]]
       [N:]]
     [X:r]]]
 
@@ -877,6 +899,7 @@
     [C:ptr_store32:ap:124:1]
     [C:ptr_store32:ap:136:0]
     [=:[.:modal:[M:spa_strings:0]]:[Ch:]]
+    [C:spa_compile_cancel:ap]
     [X:[C:spa_editor_load:ap]]]]
 
 [F:spa_create_document@18:ap:i64:i32:
@@ -901,6 +924,7 @@
     [C:ptr_store32:ap:136:0]
     [=:[.:query:[M:spa_strings:0]]:[Ch:]]
     [=:[.:modal:[M:spa_strings:0]]:[Ch:]]
+    [C:spa_compile_cancel:ap]
     [X:[C:spa_editor_load:ap]]]]
 
 [F:spa_pad3@16:n:i32:s:
@@ -910,17 +934,53 @@
     [I:[==:l:1]:[=:t:[C:cat:[Ch:\48\48]:t]]:[I:[==:l:2]:[=:t:[C:cat:[Ch:\48]:t]]:[N:]]]
     [X:t]]]
 
-[F:spa_chunks@16:ll:i32:i32:
+[F:spa_edit_cols@18:ap:i64:i32:
+  [Seq:
+    [=:w:[C:ptr_load32:ap:104]]
+    [X:[C:spa_clamp_i:[-:[/:[-:w:364]:9]:7]:28:88]]]]
+
+[F:spa_chunks@16:ll:i32:cols:i32:i32:
   [Seq:
     [=:nc:1]
     [=:rem:ll]
     [L:k:i32:0:512:
-      [I:[>:rem:88]:
-        [Seq:[=:nc:[+:nc:1]][=:rem:[-:rem:88]]]
+      [I:[>:rem:cols]:
+        [Seq:[=:nc:[+:nc:1]][=:rem:[-:rem:cols]]]
         [N:]]]
     [X:nc]]]
 
-[F:spa_edit_render@17:ap:i64:parent:i32:void:
+; Selection overlay bookkeeping: one 16-byte record per highlighted chunk:
+;   +0 lid i32 +4 chunk byte start +8 chunk byte end +12 caret display offset
+; Buffer layout: +0 count i32, +16 records[512].
+[F:spa_sel_ensure@16:ap:i64:i64:
+  [Seq:
+    [=:p:[C:ptr_load64:ap:192]]
+    [I:[==:p:0]:
+      [Seq:
+        [=:p:[C:ptr_alloc:8208]]
+        [I:[!=:p:0]:
+          [Seq:
+            [C:ptr_store32:p:0:0]
+            [C:ptr_store64:ap:192:p]]
+          [N:]]]
+      [N:]]
+    [X:p]]]
+
+[F:spa_sel_add@16:recs:i64:lid:i32:cs:i32:ce:i32:car:i32:void:
+  [Seq:
+    [I:[==:recs:0]:[X:]:[N:]]
+    [=:n:[C:ptr_load32:recs:0]]
+    [I:[<:n:512]:
+      [Seq:
+        [=:o:[+:16:[*:n:16]]]
+        [C:ptr_store32:recs:o:lid]
+        [C:ptr_store32:recs:[+:o:4]:cs]
+        [C:ptr_store32:recs:[+:o:8]:ce]
+        [C:ptr_store32:recs:[+:o:12]:car]
+        [C:ptr_store32:recs:0:[+:n:1]]]]
+    [X:]]]
+
+[F:spa_edit_render@19:ap:i64:parent:i32:void:
   [Seq:
     [=:ui:[C:ptr_load64:ap:24]]
     [=:bp:[C:ptr_load64:ap:128]]
@@ -928,27 +988,36 @@
     [=:nlines:[C:ed_line_count:bp]]
     [=:cline:[C:ed_caret_line:bp]]
     [=:ccol:[C:ed_caret_col:bp]]
+    [=:cols:[C:spa_edit_cols:ap]]
+    [=:recs:[C:spa_sel_ensure:ap]]
+    [I:[!=:recs:0]:[C:ptr_store32:recs:0:0]:[N:]]
+    [=:hassel:[C:ed_has_sel:bp]]
+    [=:ss:[C:ed_sel_start:bp]]
+    [=:se:[C:ed_sel_end:bp]]
     [L:i:i32:0:nlines:
       [Seq:
         [=:line:[C:ed_line_text:bp:i]]
         [=:ll:[C:len:line]]
-        [=:nc:[C:spa_chunks:ll]]
+        [=:nc:[C:spa_chunks:ll:cols]]
         [=:lstart:[C:ed_line_start:bp:i]]
         [L:c:i32:0:nc:
           [Seq:
-            [=:s:[*:c:88]]
-            [=:e:[C:spa_imin:ll:[+:s:88]]]
+            [=:s:[*:c:cols]]
+            [=:e:[C:spa_imin:ll:[+:s:cols]]]
             [=:seg:[C:sub:line:s:e]]
+            [=:coff:-1]
             [I:[==:i:cline]:
               [Seq:
                 [=:sl:[C:len:seg]]
                 [I:[&:[>=:ccol:s]:[<:ccol:e]]:
                   [Seq:
                     [=:off:[-:ccol:s]]
+                    [=:coff:off]
                     [=:seg:[C:cat:[C:cat:[C:sub:seg:0:off]:[Ch:\124]]:[C:sub:seg:off:sl]]]]
                   [N:]]
                 [I:[&:[==:ccol:e]:[==:e:ll]]:
                   [=:seg:[C:cat:seg:[Ch:\124]]]
+                  [=:coff:[-:e:s]]
                   [N:]]]
               [N:]]
             [=:pref:[Ch:\32\32\32\32\32\32\32]]
@@ -959,25 +1028,32 @@
                 [=:pref:[C:cat:mk:[C:cat:[C:spa_pad3:[+:i:1]]:[Ch:\32\32]]]]]
               [N:]]
             [=:lid:[C:acc_label:ui:parent:[C:cat:pref:seg]:14.0:1:0.0:22.0]]
-            [I:[>=:lid:0]:[C:spa_bind:ap:lid:20:[+:lstart:s]]:[N:]]]]]]
+            [I:[>=:lid:0]:
+              [Seq:
+                [C:spa_bind:ap:lid:20:[+:lstart:s]]
+                [I:[&:[!=:hassel:0]:[&:[<:[+:lstart:s]:se]:[&:[>:[:+:lstart:e]:ss]:[>:e:s]]]]:
+                  [C:spa_sel_add:recs:lid:[+:lstart:s]:[+:lstart:e]:coff]
+                  [N:]]]
+              [N:]]]]]]
     [X:]]]
 
-[F:spa_edit_scroll@17:ap:i64:ui:i64:void:
+[F:spa_edit_scroll@19:ap:i64:ui:i64:void:
   [Seq:
     [=:bp:[C:ptr_load64:ap:128]]
     [I:[==:bp:0]:[X:]:[N:]]
     [=:sv:[C:ptr_load32:ap:100]]
     [I:[<:sv:0]:[X:]:[N:]]
+    [=:cols:[C:spa_edit_cols:ap]]
     [=:cl:[C:ed_caret_line:bp]]
     [=:cc:[C:ed_caret_col:bp]]
     [=:vis:0]
     [L:i:i32:0:cl:
-      [=:vis:[+:vis:[C:spa_chunks:[C:ed_line_len:bp:i]]]]]
+      [=:vis:[+:vis:[C:spa_chunks:[C:ed_line_len:bp:i]:cols]]]]
     [=:ncc:1]
     [=:rem:cc]
     [L:k:i32:0:512:
-      [I:[>=:rem:88]:
-        [Seq:[=:rem:[-:rem:88]][=:ncc:[+:ncc:1]]]
+      [I:[>=:rem:cols]:
+        [Seq:[=:rem:[-:rem:cols]][=:ncc:[+:ncc:1]]]
         [N:]]]
     [=:vis:[+:vis:[-:ncc:1]]]
     [=:target:[*:22:[C:spa_imax:0:[-:vis:3]]]]
@@ -985,6 +1061,148 @@
       [Seq:
         [C:acc_scroll_set:ui:sv:[*:1.0:target]]
         [C:acc_layout_solve:ui]]
+      [N:]]
+    [X:]]]
+
+; Selection overlay styling/placement helpers (root nodes, no layout pass).
+[F:spa_ov_style@16:ui:i64:oid:i32:hr:f64:hg:f64:hb:f64:void:
+  [Seq:
+    [C:acc_set_fill:ui:oid:hr:hg:hb:0.62]
+    [C:acc_set_stroke:ui:oid:0.0:0.0:0.0:0.0:0.0]
+    [C:acc_set_shadow:ui:oid:0.0:0.0]
+    [C:acc_set_radius:ui:oid:3.0]
+    [X:]]]
+
+[F:spa_ov_place@17:ap:i64:ui:i64:oid:i32:cs:i32:x0:f64:y0:f64:sw:f64:sh:f64:vw:f64:vh:f64:void:
+  [Seq:
+    [C:acc_set_pos:ui:oid:x0:y0]
+    [C:acc_set_size:ui:oid:0:sw:0:sh]
+    [C:acc_set_visible:ui:oid:1]
+    [=:on:[C:acc_node_ptr:ui:oid]]
+    [C:acc_store_f32:on:72:x0]
+    [C:acc_store_f32:on:76:y0]
+    [C:acc_store_f32:on:80:sw]
+    [C:acc_store_f32:on:84:sh]
+    [C:acc_store_f32:on:88:x0]
+    [C:acc_store_f32:on:92:y0]
+    [C:acc_store_f32:on:96:sw]
+    [C:acc_store_f32:on:100:sh]
+    [C:acc_store_f32:on:104:0.0]
+    [C:acc_store_f32:on:108:0.0]
+    [C:acc_store_f32:on:112:vw]
+    [C:acc_store_f32:on:116:vh]
+    [C:spa_bind:ap:oid:20:cs]
+    [X:]]]
+
+; Place/reuse one overlay node for record `idx`. Returns 1 when placed.
+[F:spa_ov_one@18:ap:i64:ui:i64:recs:i64:idx:i32:ss:i32:se:i32:hr:f64:hg:f64:hb:f64:vw:f64:vh:f64:i32:
+  [Seq:
+    [=:ok:0]
+    [=:o:[+:16:[*:idx:16]]]
+    [=:lid:[C:ptr_load32:recs:o]]
+    [=:cs:[C:ptr_load32:recs:[+:o:4]]]
+    [=:ce:[C:ptr_load32:recs:[+:o:8]]]
+    [=:car:[C:ptr_load32:recs:[+:o:12]]]
+    [=:gs:[C:spa_imax:cs:ss]]
+    [=:ge:[C:spa_imin:ce:se]]
+    [I:[<:gs:ge]:
+      [Seq:
+        [=:nd:[C:acc_node_ptr:ui:lid]]
+        [=:lx:[C:acc_f32_to_f64:[C:acc_load_f32:nd:72]]]
+        [=:ly:[C:acc_f32_to_f64:[C:acc_load_f32:nd:76]]]
+        [=:lh:[C:acc_f32_to_f64:[C:acc_load_f32:nd:84]]]
+        [=:clx:[C:acc_f32_to_f64:[C:acc_load_f32:nd:104]]]
+        [=:cly:[C:acc_f32_to_f64:[C:acc_load_f32:nd:108]]]
+        [=:clw:[C:acc_f32_to_f64:[C:acc_load_f32:nd:112]]]
+        [=:clh:[C:acc_f32_to_f64:[C:acc_load_f32:nd:116]]]
+        [=:a:[-:gs:cs]]
+        [=:b:[-:ge:cs]]
+        [I:[&:[>=:car:0]:[<=:a:car]]:
+          [=:a:[+:a:1]]
+          [N:]]
+        [I:[&:[>=:car:0]:[>:b:car]]:
+          [=:b:[+:b:1]]
+          [N:]]
+        [=:x0:[C:spa_fmax:[+:[:+:lx:10.0]:[*:9.1:[+:a:7]]]:clx]]
+        [=:x1:[C:spa_fmin:[+:[:+:lx:10.0]:[*:9.1:[+:b:7]]]:[+:clx:clw]]]
+        [=:y0:[C:spa_fmax:[+:ly:2.0]:cly]]
+        [=:y1:[C:spa_fmin:[-:[+:ly:lh]:2.0]:[+:cly:clh]]]
+        [=:sw:[-:x1:x0]]
+        [=:sh:[-:y1:y0]]
+        [I:[&:[>:sw:0.01]:[>:sh:0.01]]:
+          [Seq:
+            [=:used:[C:ptr_load32:ap:208]]
+            [I:[<:used:64]:
+              [Seq:
+                [=:ovn:[C:ptr_load32:ap:204]]
+                [=:base:[C:ptr_load32:ap:200]]
+                [=:oid:-1]
+                [I:[<:used:ovn]:
+                  [Seq:
+                    [=:oid:[+:base:used]]
+                    [C:ptr_store32:ap:208:[+:used:1]]]
+                  [Seq:
+                    [I:[<:[C:ptr_load32:ui:8]:250]:
+                      [Seq:
+                        [=:oid:[C:acc_add_node:ui:-1:0:0]]
+                        [I:[>=:oid:0]:
+                          [Seq:
+                            [I:[==:ovn:0]:
+                              [=:base:oid]
+                              [N:]]
+                            [=:ovn:[+:ovn:1]]
+                            [C:ptr_store32:ap:204:ovn]
+                            [C:spa_ov_style:ui:oid:hr:hg:hb]
+                            [C:ptr_store32:ap:208:[+:used:1]]]
+                          [N:]]]
+                      [N:]]]]
+                [I:[>=:oid:0]:
+                  [Seq:
+                    [C:spa_ov_place:ap:ui:oid:cs:x0:y0:sw:sh:vw:vh]
+                    [=:ok:1]]
+                  [N:]]]
+              [N:]]]
+          [N:]]]
+      [N:]]
+    [X:ok]]]
+
+; Draw translucent rectangles behind selected glyph runs after layout solve.
+; Nodes are created as root overlays with bounds clamped to each label's scroll
+; clip rect; hit-test maps back to the chunk. Scroll-driven layout re-solves
+; reuse the same overlay nodes and reposition them from updated label bounds.
+[F:spa_sel_overlay@19:ap:i64:ui:i64:void:
+  [Seq:
+    [=:bp:[C:ptr_load64:ap:128]]
+    [=:recs:[C:ptr_load64:ap:192]]
+    [=:cnt:0]
+    [I:[&:[!=:bp:0]:[&:[!=:[C:ed_has_sel:bp]:0]:[!=:recs:0]]]:
+      [Seq:
+        [C:ptr_store32:ap:208:0]
+        [=:cnt:[C:ptr_load32:recs:0]]
+        [I:[>:cnt:0]:
+          [Seq:
+            [=:ss:[C:ed_sel_start:bp]]
+            [=:se:[C:ed_sel_end:bp]]
+            [=:vw:[*:1.0:[C:ptr_load32:ui:0]]]
+            [=:vh:[*:1.0:[C:ptr_load32:ui:4]]]
+            [=:th:[C:ptr_load64:ap:64]]
+            [=:hr:[C:spa_clamp01:[+:0.16:[*:0.32:[C:theme_color:th:0:0]]]]]
+            [=:hg:[C:spa_clamp01:[+:0.30:[*:0.36:[C:theme_color:th:0:1]]]]]
+            [=:hb:[C:spa_clamp01:[+:0.50:[*:0.40:[C:theme_color:th:0:2]]]]]
+            [L:i:i32:0:cnt::
+              [C:spa_ov_one:ap:ui:recs:i:ss:se:hr:hg:hb:vw:vh]]]
+          [N:]]]
+      [N:]]
+    [=:used:[C:ptr_load32:ap:208]]
+    [=:ovn:[C:ptr_load32:ap:204]]
+    [=:base:[C:ptr_load32:ap:200]]
+    [I:[>:ovn:used]:
+      [L:j:i32:used:ovn::
+        [Seq:
+          [=:oid2:[+:base:j]]
+          [I:[&:[>=:oid2:0]:[<:oid2:[C:ptr_load32:ui:8]]]:
+            [C:acc_set_visible:ui:oid2:0]
+            [N:]]]]
       [N:]]
     [X:]]]
 
@@ -1069,24 +1287,82 @@
           [=:out:[C:cat:out:[C:chr:c]]]]]]
     [X:[C:cat:out:[Ch:39]]]]]
 
-; Run the real asterism-s2 compiler on the current code page and retain a
-; one-line summary of its first error or success. Uses /bin/sh only to
-; redirect compiler stderr to a per-process temp file; paths are single-quoted.
-[F:spa_compile_check@17:ap:i64:void:
+[F:spa_first_line@17:s:s:s:
+  [Seq:
+    [=:e:[C:spa_find_byte:s:10:0]]
+    [X:[I:[<:e:0]:s:[C:sub:s:0:e]]]]]
+
+[F:spa_pid_tag@16:i32:
+  [X:[&:[C:getpid]:2147483647]]]
+
+[F:spa_compile_delay@16:i64:
+  [X:650000000]]
+
+; Clear a pending debounce and invalidate any in-flight background check.
+[F:spa_compile_cancel@16:ap:i64:void:
+  [Seq:
+    [C:ptr_store64:ap:168:0]
+    [C:ptr_store32:ap:176:[+:[C:ptr_load32:ap:176]:1]]
+    [X:]]]
+
+; Called after every edit to a code page: wait 650 ms of typing quiet.
+[F:spa_compile_schedule@17:ap:i64:void:
+  [Seq:
+    [=:tab:[C:ptr_load32:ap:4]]
+    [I:[!=:[C:sp_tab_kind:tab]:2]:[X:]:[N:]]
+    [C:spa_compile_cancel:ap]
+    [C:ptr_store64:ap:168:[+:[C:clock_ns]:[C:spa_compile_delay]]]
+    [X:]]]
+
+; Remove up to three temporary files through /bin/rm -f.
+; (The asterism-s2 unlink builtin currently leaves stale rdx as unlinkat flags,
+; so cleanup goes through rm instead of relying on it.)
+[F:spa_rm@16:a:s:b:s:c:s:void:
+  [Seq:
+    [=:av:[C:cat:[Ch:\114\109]:[C:cat:[C:chr:1]:[C:cat:[Ch:\45\102]:[C:cat:[C:chr:1]:[C:cat:a:[C:cat:[C:chr:1]:[C:cat:b:[C:cat:[C:chr:1]:c]]]]]]]]]
+    [=:pid:[C:proc_spawn:[Ch:\47\98\105\110\47\114\109]:av:[Ch:]]]
+    [I:[>:pid:0]:[C:wait_status:pid]:[N:]]
+    [X:]]]
+
+; Parse compiler stderr, update checked-tab status/summary/multi-diagnostics.
+[F:spa_compile_apply@18:ap:i64:tab:i32:lt:s:void:
+  [Seq:
+    [=:ok:[>=:[C:sp_find_lit:lt:[Ch:\95\95\83\80\65\82\84\65\95\69\88\73\84\58\48]]:0]]
+    [I:[==:ok:1]:
+      [Seq:
+        [C:ptr_store32:ap:160:tab]
+        [C:ptr_store32:ap:164:1]
+        [=:[.:lmsg:[M:spa_strings:0]]:[Ch:]]
+        [=:[.:ldiag:[M:spa_strings:0]]:[Ch:]]]
+      [Seq:
+        [=:dg:[C:ast_parse_diags:lt:6]]
+        [I:[==:[C:len:dg]:0]:[=:dg:[Ch:\99\111\109\112\105\108\101\114\32\102\97\105\108\101\100\32\119\105\116\104\111\117\116\32\100\105\97\103\110\111\115\116\105\99\115]]:[N:]]
+        [C:ptr_store32:ap:160:tab]
+        [C:ptr_store32:ap:164:2]
+        [=:[.:ldiag:[M:spa_strings:0]]:dg]
+        [=:fl:[C:spa_first_line:dg]]
+        [=:[.:lmsg:[M:spa_strings:0]]:[C:spa_trunc:[C:cat:[Ch:\67\79\77\80\73\76\69\82\32]:fl]:110]]]]
+    [X:]]]
+
+; Run asterism-s2 synchronously now (Check button / Preview / code-tab open).
+; Pending debounce and in-flight background checks are superseded.
+[F:spa_compile_check@19:ap:i64:void:
   [Seq:
     [=:tab:[C:ptr_load32:ap:4]]
     [=:doc:[C:ptr_load32:ap:0]]
     [I:[!=:[C:sp_tab_kind:tab]:2]:
       [X:]]
+    [C:spa_compile_cancel:ap]
     [=:cc:[Ch:\100\101\112\115\47\97\115\116\101\114\105\115\109\47\98\105\110\47\97\115\116\101\114\105\115\109\45\115\50]]
     [I:[<:[C:stat_mode:cc:0]:0]:
       [Seq:
         [C:ptr_store32:ap:160:tab]
         [C:ptr_store32:ap:164:3]
         [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\99\111\109\112\105\108\101\114\32\98\105\110\97\114\121\32\110\111\116\32\102\111\117\110\100]]
+        [=:[.:ldiag:[M:spa_strings:0]]:[Ch:\99\111\109\112\105\108\101\114\32\98\105\110\97\114\121\32\110\111\116\32\102\111\117\110\100]]
         [X:]]]
     [=:src:[C:sp_join:[C:sp_doc_folder:doc]:[C:sp_tab_file:tab]]]
-    [=:tag:[C:sp_i2s:[&:[C:getpid]:2147483647]]]
+    [=:tag:[C:sp_i2s:[C:spa_pid_tag]]]
     [=:log:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95]:[C:cat:tag:[Ch:\46\108\111\103]]]]
     [=:outb:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95]:[C:cat:tag:[Ch:\46\111\117\116]]]]
     [=:cmd:[C:cat:[C:spa_shq:cc]:[C:cat:[Ch:\32]:[C:cat:[C:spa_shq:src]:[C:cat:[Ch:\32]:[C:cat:[C:spa_shq:outb]:[C:cat:[Ch:\32\62\47\100\101\118\47\110\117\108\108\32\50\62\32]:[C:cat:[C:spa_shq:log]:[C:cat:[Ch:\59\32\101\99\104\111\32\95\95\83\80\65\82\84\65\95\69\88\73\84\58\36\63\32\62\62\32]:[C:spa_shq:log]]]]]]]]]]
@@ -1098,40 +1374,106 @@
         [C:ptr_store32:ap:160:tab]
         [C:ptr_store32:ap:164:3]
         [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\117\110\97\98\108\101\32\116\111\32\115\116\97\114\116\32\99\111\109\112\105\108\101\114\32\112\114\111\99\101\115\115]]
-        [C:unlink:log]
-        [C:unlink:outb]
+        [=:[.:ldiag:[M:spa_strings:0]]:[Ch:\117\110\97\98\108\101\32\116\111\32\115\116\97\114\116\32\99\111\109\112\105\108\101\114\32\112\114\111\99\101\115\115]]
+        [C:spa_rm:log:outb:outb]
         [X:]]]
-    [=:st:[C:wait_status:pid]]
+    [C:wait_status:pid]
     [=:lt:[C:readfile:log]]
-    [C:unlink:log]
-    [C:unlink:outb]
-    [I:[>=:[C:sp_find_lit:lt:[Ch:\95\95\83\80\65\82\84\65\95\69\88\73\84\58\48]]:0]:
-      [Seq:
-        [C:ptr_store32:ap:160:tab]
-        [C:ptr_store32:ap:164:1]
-        [=:[.:lmsg:[M:spa_strings:0]]:[Ch:]]]
-      [Seq:
-        [C:ptr_store32:ap:160:tab]
-        [C:ptr_store32:ap:164:2]
-        [=:sum:[Ch:\99\111\109\112\105\108\101\114\32\100\105\97\103\110\111\115\116\105\99\115]]
-        [=:ei:[C:sp_find_lit:lt:[Ch:\91\69\82\82\58]]]
-        [I:[>=:ei:0]:
-          [Seq:
-            [=:ee:[C:spa_find_byte:lt:10:ei]]
-            [=:et:[I:[<:ee:0]:[C:sub:lt:ei:[C:len:lt]]:[C:sub:lt:ei:ee]]]
-            [=:sum:[C:cat:[Ch:\67\79\77\80\73\76\69\82\32]:et]]]
-          [N:]]
-        [=:fi:[C:sp_find_lit:lt:[Ch:\91\70\65\73\76\58]]]
-        [I:[>=:fi:0]:
-          [Seq:
-            [=:fe:[C:spa_find_byte:lt:10:fi]]
-            [=:ft:[I:[<:fe:0]:[C:sub:lt:fi:[C:len:lt]]:[C:sub:lt:fi:fe]]]
-            [=:sum:[C:cat:sum:[C:cat:[Ch:\32\47\32]:ft]]]]
-          [N:]]
-        [=:[.:lmsg:[M:spa_strings:0]]:[C:spa_trunc:sum:110]]]]
+    [C:spa_rm:log:outb:outb]
+    [C:spa_compile_apply:ap:tab:lt]
     [X:]]]
 
-[F:spa_compile_render@16:ap:i64:parent:i32:void:
+; Background check for idle edits: spawn a detached subshell, reap the short
+; outer shell immediately, and watch for its `.done` marker from the frame tick.
+[F:spa_compile_start_job@17:ap:i64:i32:
+  [Seq:
+    [=:tab:[C:ptr_load32:ap:4]]
+    [=:doc:[C:ptr_load32:ap:0]]
+    [=:cc:[Ch:\100\101\112\115\47\97\115\116\101\114\105\115\109\47\98\105\110\47\97\115\116\101\114\105\115\109\45\115\50]]
+    [I:[<:[C:stat_mode:cc:0]:0]:
+      [Seq:
+        [C:ptr_store32:ap:160:tab]
+        [C:ptr_store32:ap:164:3]
+        [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\99\111\109\112\105\108\101\114\32\98\105\110\97\114\121\32\110\111\116\32\102\111\117\110\100]]
+        [=:[.:ldiag:[M:spa_strings:0]]:[Ch:\99\111\109\112\105\108\101\114\32\98\105\110\97\114\121\32\110\111\116\32\102\111\117\110\100]]
+        [X:1]]]
+    [=:src:[C:sp_join:[C:sp_doc_folder:doc]:[C:sp_tab_file:tab]]]
+    [=:tag:[C:sp_i2s:[C:spa_pid_tag]]]
+    [=:log:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95]:[C:cat:tag:[Ch:\46\108\111\103]]]]
+    [=:outb:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95]:[C:cat:tag:[Ch:\46\111\117\116]]]]
+    [=:done:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95]:[C:cat:tag:[Ch:\46\100\111\110\101]]]]
+    [C:spa_rm:log:outb:done]
+    [=:cmd:[C:cat:[Ch:\40\32]:[C:cat:[C:spa_shq:cc]:[C:cat:[Ch:\32]:[C:cat:[C:spa_shq:src]:[C:cat:[Ch:\32]:[C:cat:[C:spa_shq:outb]:[C:cat:[Ch:\32\62\47\100\101\118\47\110\117\108\108\32\50\62\32]:[C:cat:[C:spa_shq:log]:[C:cat:[Ch:\59\32\101\99\104\111\32\95\95\83\80\65\82\84\65\95\69\88\73\84\58\36\63\32\62\62\32]:[C:cat:[C:spa_shq:log]:[C:cat:[Ch:\59\32\101\99\104\111\32\49\32\62\32]:[C:cat:[C:spa_shq:done]:[Ch:\32\41\32\38]]]]]]]]]]]]]]
+    [=:av:[C:cat:[Ch:\115\104]:[C:cat:[C:chr:1]:[C:cat:[Ch:\45\99]:[C:cat:[C:chr:1]:cmd]]]]]
+    [=:pid:[C:proc_spawn:[Ch:\47\98\105\110\47\115\104]:av:[Ch:]]]
+    [I:[>:pid:0]:
+      [Seq:
+        [C:wait_status:pid]
+        [C:ptr_store32:ap:180:tab]
+        [C:ptr_store32:ap:184:[C:ptr_load32:ap:176]]
+        [X:0]]
+      [Seq:
+        [C:ptr_store32:ap:160:tab]
+        [C:ptr_store32:ap:164:3]
+        [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\117\110\97\98\108\101\32\116\111\32\115\116\97\114\116\32\99\111\109\112\105\108\101\114\32\112\114\111\99\101\115\115]]
+        [=:[.:ldiag:[M:spa_strings:0]]:[Ch:\117\110\97\98\108\101\32\116\111\32\115\116\97\114\116\32\99\111\109\112\105\108\101\114\32\112\114\111\99\101\115\115]]
+        [C:spa_rm:log:outb:done]
+        [X:1]]]]]
+
+; Per-frame service for idle checks. Returns 1 when the UI should rebuild.
+[F:spa_compile_tick@19:ap:i64:i32:
+  [Seq:
+    [=:pres:0]
+    [=:jt:[C:ptr_load32:ap:180]]
+    [I:[>=:jt:0]:
+      [Seq:
+        [=:tag:[C:sp_i2s:[C:spa_pid_tag]]]
+        [=:log:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95]:[C:cat:tag:[Ch:\46\108\111\103]]]]
+        [=:outb:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95]:[C:cat:tag:[Ch:\46\111\117\116]]]]
+        [=:done:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95]:[C:cat:tag:[Ch:\46\100\111\110\101]]]]
+        [I:[>=:[C:stat_mode:done:0]:0]:
+          [Seq:
+            [=:lt:[C:readfile:log]]
+            [C:spa_rm:log:outb:done]
+            [=:jg:[C:ptr_load32:ap:184]]
+            [C:ptr_store32:ap:180:-1]
+            [I:[&:[==:jt:[C:ptr_load32:ap:4]]:[&:[==:jg:[C:ptr_load32:ap:176]]:[==:[C:ptr_load32:ap:8]:1]]]:
+              [Seq:
+                [C:spa_compile_apply:ap:jt:lt]
+                [=:pres:1]]
+              [N:]]]
+          [N:]]]
+      [N:]]
+    [=:due:[C:ptr_load64:ap:168]]
+    [I:[&:[>:due:0]:[&:[==:[C:ptr_load32:ap:180]:-1]:[>=:[C:clock_ns]:due]]]:
+      [Seq:
+        [=:tab:[C:ptr_load32:ap:4]]
+        [I:[==:[C:ptr_load32:ap:136]:0]:
+          [Seq:
+            [I:[&:[==:[C:ptr_load32:ap:8]:1]:[==:[C:sp_tab_kind:tab]:2]]:
+              [Seq:
+                [C:ptr_store64:ap:168:0]
+                [C:spa_compile_start_job:ap]
+                [=:pres:1]]
+              [C:ptr_store64:ap:168:0]]]
+          [N:]]]
+      [N:]]
+    [X:pres]]]
+
+[F:spa_compile_cleanup@17:ap:i64:void:
+  [Seq:
+    [=:tag:[C:sp_i2s:[C:spa_pid_tag]]]
+    [=:slog:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95]:[C:cat:tag:[Ch:\46\108\111\103]]]]
+    [=:sout:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95]:[C:cat:tag:[Ch:\46\111\117\116]]]]
+    [=:jlog:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95]:[C:cat:tag:[Ch:\46\108\111\103]]]]
+    [=:jout:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95]:[C:cat:tag:[Ch:\46\111\117\116]]]]
+    [=:jdone:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95]:[C:cat:tag:[Ch:\46\100\111\110\101]]]]
+    [C:spa_rm:slog:sout:sout]
+    [C:spa_rm:jlog:jout:jdone]
+    [X:]]]
+
+; Render up to six compiler diagnostic rows for the checked tab.
+[F:spa_compile_render@17:ap:i64:parent:i32:void:
   [Seq:
     [=:ui:[C:ptr_load64:ap:24]]
     [=:tab:[C:ptr_load32:ap:4]]
@@ -1139,10 +1481,19 @@
     [=:ls:[C:ptr_load32:ap:164]]
     [I:[&:[==:lt:tab]:[!=:ls:1]]:
       [Seq:
-        [=:m:[.:lmsg:[M:spa_strings:0]]]
-        [I:[>:[C:len:m]:0]:
-          [C:acc_label:ui:parent:[C:cat:[Ch:\33\33\32]:m]:12.0:1:0.0:19.0]
-          [N:]]]
+        [=:dg:[.:ldiag:[M:spa_strings:0]]]
+        [I:[==:[C:len:dg]:0]:[=:dg:[.:lmsg:[M:spa_strings:0]]]:[N:]]
+        [=:n:[C:len:dg]]
+        [=:st:0]
+        [L:i:i32:0:8:
+          [I:[&:[<:st:n]:[<:i:6]]:
+            [Seq:
+              [=:en:[C:spa_find_byte:dg:10:st]]
+              [I:[<:en:0]:[=:en:n]:[N:]]
+              [=:ln:[C:sub:dg:st:en]]
+              [C:acc_label:ui:parent:[C:cat:[Ch:\33\33\32]:ln]:12.0:1:0.0:19.0]
+              [=:st:[+:en:1]]]
+            [N:]]]]
       [N:]]
     [X:]]]
 
@@ -1189,7 +1540,7 @@
         [X:1]]
       [X:0]]]]
 
-[F:spa_delete_current@16:ap:i64:i32:
+[F:spa_delete_current@17:ap:i64:i32:
   [Seq:
     [=:tab:[C:ptr_load32:ap:4]]
     [=:doc:[C:ptr_load32:ap:0]]
@@ -1199,6 +1550,7 @@
     [I:[<=:[C:sp_doc_tabs:doc]:1]:[X:0]:[N:]]
     [=:r:[C:sp_tab_delete:tab]]
     [I:[==:r:0]:[X:0]:[N:]]
+    [C:spa_compile_cancel:ap]
     [=:sv:[C:sp_save_doc:doc]]
     [C:ptr_store32:ap:136:0]
     [=:[.:modal:[M:spa_strings:0]]:[Ch:]]
@@ -1284,6 +1636,7 @@
   [Seq:
     [=:old:[C:ptr_load64:ap:24]]
     [I:[!=:old:0]:[C:acc_destroy:old]:[N:]]
+    [C:ptr_store32:ap:204:0]
     [C:nrt_zero:[C:ptr_load64:ap:88]:2048]
     [=:ui:[C:acc_create:[C:ptr_load32:ap:104]:[C:ptr_load32:ap:108]]]
     [C:ptr_store64:ap:24:ui]
@@ -1312,7 +1665,9 @@
     [=:editing:[C:ptr_load32:ap:124]]
     ; Keep the edit caret in view (may re-solve once after scrolling).
     [I:[&:[==:mode:1]:[&:[!=:editing:0]:[==:modal:0]]]:
-      [C:spa_edit_scroll:ap:ui]
+      [Seq:
+        [C:spa_edit_scroll:ap:ui]
+        [C:spa_sel_overlay:ap:ui]]
       [N:]]
     ; Focus modal input first, otherwise the search field when requested.
     [I:[!=:modal:0]:
@@ -1401,6 +1756,7 @@
                     [C:ptr_store32:ap:8:1]
                     [C:ptr_store32:ap:124:0]
                     [C:ptr_store32:ap:136:0]
+                    [C:spa_compile_cancel:ap]
                     [I:[==:[C:sp_tab_kind:ft]:2]:[C:spa_compile_check:ap]:[N:]]]
                   [N:]]
                 [I:[==:act:2]:
@@ -1411,13 +1767,15 @@
                     [C:ptr_store32:ap:8:1]
                     [C:ptr_store32:ap:124:0]
                     [C:ptr_store32:ap:136:0]
+                    [C:spa_compile_cancel:ap]
                     [I:[==:[C:sp_tab_kind:arg]:2]:[C:spa_compile_check:ap]:[N:]]]
                   [N:]]
                 [I:[==:act:3]:
                   [Seq:
                     [C:ptr_store32:ap:8:0]
                     [C:ptr_store32:ap:124:0]
-                    [C:ptr_store32:ap:136:0]]
+                    [C:ptr_store32:ap:136:0]
+                    [C:spa_compile_cancel:ap]]
                   [N:]]
                 [I:[==:act:4]:
                   [Seq:
@@ -1782,7 +2140,7 @@
     [I:[==:[C:nrt_cmd_submit_and_wait:vk]:0]:[X:0]:[N:]]
     [X:[C:nrt_wl_present_img:vk:wl:img]]]]
 
-[F:spa_cleanup@16:ap:i64:i32:
+[F:spa_cleanup@18:ap:i64:i32:
   [Seq:
     [=:vk:[C:ptr_load64:ap:32]]
     [=:wl:[C:ptr_load64:ap:40]]
@@ -1792,9 +2150,12 @@
     [=:th:[C:ptr_load64:ap:64]]
     [=:edp:[C:ptr_load64:ap:128]]
     [=:arp:[C:ptr_load64:ap:152]]
+    [=:selp:[C:ptr_load64:ap:192]]
     [=:errs:0]
+    [C:spa_compile_cleanup:ap]
     [I:[!=:edp:0]:[C:ed_destroy:edp]:[N:]]
     [I:[!=:arp:0]:[C:ast_destroy:arp]:[N:]]
+    [I:[!=:selp:0]:[C:ptr_free:selp:8208]:[N:]]
     [I:[!=:img:0]:[C:nrt_image_destroy:vk:img]:[N:]]
     [I:[!=:gpu:0]:[Seq:[C:acc_gpu_destroy:vk:gpu][=:errs:[C:nrt_ctx_val_errors:vk]]]:[N:]]
     [I:[!=:wl:0]:[C:nrt_wl_destroy:vk:wl]:[N:]]
@@ -1810,6 +2171,13 @@
     [C:nrt_zero:ap:512]
     [C:ptr_store32:ap:160:-1]
     [C:ptr_store32:ap:164:0]
+    [C:ptr_store32:ap:180:-1]
+    [C:ptr_store32:ap:176:0]
+    [C:ptr_store32:ap:184:0]
+    [C:ptr_store64:ap:168:0]
+    [C:ptr_store64:ap:192:0]
+    [C:ptr_store32:ap:200:0]
+    [C:ptr_store32:ap:204:0]
     [=:cm:[C:ptr_alloc:2048]]
     [C:ptr_store64:ap:88:cm]
     [=:docn:[C:sp_load_workspace:workspace]]
@@ -1825,6 +2193,7 @@
     [=:[.:modal:[M:spa_strings:0]]:[Ch:]]
     [=:[.:clip:[M:spa_strings:0]]:[Ch:]]
     [=:[.:lmsg:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:ldiag:[M:spa_strings:0]]:[Ch:]]
     [=:vk:[C:nrt_ctx_create:1:1]]
     [I:[==:vk:0]:[Seq:[C:nrt_fail:SPARTA:vulkan_init_failed][X:22]]:[N:]]
     [C:ptr_store64:ap:32:vk]
@@ -1893,7 +2262,11 @@
         [I:[&:[!=:dy:0.0]:[==:[C:ptr_load32:ap:8]:1]]:
           [Seq:
             [=:sv:[C:ptr_load32:ap:100]]
-            [I:[>=:sv:0]:[C:acc_on_scroll:ui:sv:[*:dy:0.75]]:[N:]]]
+            [I:[>=:sv:0]:
+              [Seq:
+                [C:acc_on_scroll:ui:sv:[*:dy:0.75]]
+                [C:spa_sel_overlay:ap:ui]]
+              [N:]]]
           [N:]]
 
         [=:kc:[C:nrt_wl_key_count:wl]]
@@ -1903,6 +2276,7 @@
             [I:[==:kv:1]:[X:[C:spa_cleanup:ap]]:[N:]]
             [C:spa_process_key:ap:kv:[C:nrt_wl_key_mods:wl:ki]]]]
         [C:nrt_wl_clear_edges:wl]
+        [I:[==:[C:spa_compile_tick:ap]:1]:[C:spa_build:ap]:[N:]]
         [I:[==:[C:spa_draw:ap]:0]:[X:[C:spa_cleanup:ap]]:[N:]]]]
     [X:[C:spa_cleanup:ap]]]]
 
@@ -1917,6 +2291,13 @@
     [C:nrt_zero:ap:512]
     [C:ptr_store32:ap:160:-1]
     [C:ptr_store32:ap:164:0]
+    [C:ptr_store32:ap:180:-1]
+    [C:ptr_store32:ap:176:0]
+    [C:ptr_store32:ap:184:0]
+    [C:ptr_store64:ap:168:0]
+    [C:ptr_store64:ap:192:0]
+    [C:ptr_store32:ap:200:0]
+    [C:ptr_store32:ap:204:0]
     [C:ptr_store64:ap:88:[C:ptr_alloc:2048]]
     [=:th:[C:theme_load:theme]]
     [I:[==:th:0]:[X:3]:[N:]]
@@ -1928,6 +2309,7 @@
     [=:[.:modal:[M:spa_strings:0]]:[Ch:]]
     [=:[.:clip:[M:spa_strings:0]]:[Ch:]]
     [=:[.:lmsg:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:ldiag:[M:spa_strings:0]]:[Ch:]]
     [=:mdl:0]
     [I:[==:mode:3]:[=:mdl:1]:[I:[==:mode:4]:[=:mdl:2]:[N:]]]
     [I:[>:mdl:0]:[=:[.:modal:[M:spa_strings:0]]:query]:[N:]]
@@ -1944,7 +2326,17 @@
     [=:img:[C:nrt_image_create:vk:1280:800:37:9]]
     [=:rb:[C:nrt_buf_create:vk:4194304:2:1:0]]
     [I:[|:[==:img:0]:[==:rb:0]]:[X:6]:[N:]]
-    [I:[==:mode:2]:[C:spa_editor_load:ap]:[N:]]
+    [I:[|:[==:mode:2]:[==:mode:5]]:
+      [C:spa_editor_load:ap]
+      [N:]]
+    [I:[==:mode:5]:
+      [C:ed_select_all:[C:ptr_load64:ap:128]]
+      [N:]]
+    [I:[==:mode:2]:
+      [I:[==:[C:sp_tab_kind:[C:ptr_load32:ap:4]]:2]:
+        [C:spa_compile_check:ap]
+        [N:]]
+      [N:]]
     [C:spa_build:ap]
     [C:acc_gpu_upload:gpu:[C:ptr_load64:ap:24]]
     [=:cb:[C:nrt_cmd_begin:vk]]
@@ -2012,6 +2404,8 @@
     [C:nrt_zero:ap:512]
     [C:ptr_store32:ap:160:-1]
     [C:ptr_store32:ap:164:0]
+    [C:ptr_store32:ap:180:-1]
+    [C:ptr_store64:ap:168:0]
     [=:cm:[C:ptr_alloc:2048]]
     [C:ptr_store64:ap:88:cm]
     [C:ptr_store64:ap:64:th]
@@ -2022,6 +2416,7 @@
     [=:[.:modal:[M:spa_strings:0]]:[Ch:]]
     [=:[.:clip:[M:spa_strings:0]]:[Ch:]]
     [=:[.:lmsg:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:ldiag:[M:spa_strings:0]]:[Ch:]]
     [C:spa_build:ap]
     [=:bad:0]
 
@@ -2108,6 +2503,16 @@
     [C:spa_process_key:ap:47:1]
     [=:b6:[C:sp_tab_body:etab]]
     [I:[C:streq:b6:orig]:[N:]:[=:bad:[+:bad:1]]]
+    ; Selection highlight overlays are added after layout; clicking one maps
+    ; back to its chunk caret and collapses the selection.
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:nb:[C:ptr_load32:ui:8]]
+    [C:spa_process_key:ap:30:1]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:na:[C:ptr_load32:ui:8]]
+    [I:[>:na:nb]:[N:]:[=:bad:[+:bad:1]]]
+    [=:bad:[+:[C:spa_ui_click:ap:ui:nb]:bad]]
+    [I:[==:[C:ed_has_sel:[C:ptr_load64:ap:128]]:0]:[N:]:[=:bad:[+:bad:1]]]
     [=:ui:[C:ptr_load64:ap:24]]
     [=:pv:[C:spa_find_node:ap:ui:5:0:1]]
     [=:bad:[+:[C:spa_ui_click:ap:ui:pv]:bad]]
@@ -2269,8 +2674,62 @@
     [=:ui:[C:ptr_load64:ap:24]]
     [=:pvb2:[C:spa_find_node:ap:ui:5:0:1]]
     [=:bad:[+:[C:spa_ui_click:ap:ui:pvb2]:bad]]
+    ; 11. Debounced idle compile: schedule on edit, async job, stale discard,
+    ;     then a clean check and finally an invalid edit with diagnostics.
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:toed:[C:spa_find_node:ap:ui:5:0:1]]
+    [=:bad:[+:[C:spa_ui_click:ap:ui:toed]:bad]]
+    [I:[==:[C:ptr_load32:ap:124]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load32:ap:4]:3]:[N:]:[=:bad:[+:bad:1]]]
+    [=:t0:[C:clock_ns]]
+    [C:spa_process_key:ap:30:0]
+    [I:[==:[C:ptr_load32:ap:160]:-1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load32:ap:164]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>:[C:ptr_load64:ap:168]:t0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load32:ap:180]:-1]:[N:]:[=:bad:[+:bad:1]]]
+    [=:cg1:[C:ptr_load32:ap:176]]
+    [C:ptr_store64:ap:168:1]
+    [C:spa_compile_tick:ap]
+    [I:[==:[C:ptr_load32:ap:180]:3]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load64:ap:168]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load32:ap:184]:cg1]:[N:]:[=:bad:[+:bad:1]]]
+    ; Edit again while the background job is in flight: old result is stale.
+    [C:spa_process_key:ap:14:0]
+    [I:[==:[C:ptr_load32:ap:160]:-1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>:[C:ptr_load64:ap:168]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:cg2:[C:ptr_load32:ap:176]]
+    [I:[>:cg2:cg1]:[N:]:[=:bad:[+:bad:1]]]
+    [=:sl:[C:cat:[Ch:\115\108\101\101\112]:[C:cat:[C:chr:1]:[Ch:\48\46\56]]]]
+    [=:spid:[C:proc_spawn:[Ch:\47\98\105\110\47\115\108\101\101\112]:sl:[Ch:]]]
+    [I:[>:spid:0]:[C:wait_status:spid]:[N:]]
+    ; First tick reaps/discards the stale job and starts the due replacement.
+    [C:spa_compile_tick:ap]
+    [I:[==:[C:ptr_load32:ap:160]:-1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load32:ap:164]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load32:ap:180]:3]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load32:ap:184]:cg2]:[N:]:[=:bad:[+:bad:1]]]
+    [=:spid2:[C:proc_spawn:[Ch:\47\98\105\110\47\115\108\101\101\112]:sl:[Ch:]]]
+    [I:[>:spid2:0]:[C:wait_status:spid2]:[N:]]
+    [=:tickr:[C:spa_compile_tick:ap]]
+    [I:[==:tickr:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load32:ap:180]:-1]:[N:]:[=:bad:[+:bad:1]]]
     [I:[==:[C:ptr_load32:ap:160]:3]:[N:]:[=:bad:[+:bad:1]]]
     [I:[==:[C:ptr_load32:ap:164]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:len:[.:ldiag:[M:spa_strings:0]]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [C:spa_build:ap]
+    ; Invalid edit: async check completes with parser diagnostics.
+    [C:spa_process_key:ap:30:0]
+    [C:ptr_store64:ap:168:1]
+    [C:spa_compile_tick:ap]
+    [I:[==:[C:ptr_load32:ap:180]:3]:[N:]:[=:bad:[+:bad:1]]]
+    [=:spid3:[C:proc_spawn:[Ch:\47\98\105\110\47\115\108\101\101\112]:sl:[Ch:]]]
+    [I:[>:spid3:0]:[C:wait_status:spid3]:[N:]]
+    [=:tickr2:[C:spa_compile_tick:ap]]
+    [I:[==:tickr2:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load32:ap:160]:3]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load32:ap:164]:2]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>=:[C:sp_find_lit:[.:ldiag:[M:spa_strings:0]]:[Ch:\80\65\82\83\69\82\95\84\79\75\69\78\95\79\85\84\83\73\68\69\95\78\79\68\69]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>=:[C:sp_find_lit:[.:lmsg:[M:spa_strings:0]]:[Ch:\80\65\82\83\69\82\95\84\79\75\69\78\95\79\85\84\83\73\68\69\95\78\79\68\69]]:0]:[N:]:[=:bad:[+:bad:1]]]
 
     [C:acc_destroy:[C:ptr_load64:ap:24]]
     [C:theme_destroy:th]
@@ -2278,7 +2737,7 @@
     [C:ptr_free:ap:512]
     [I:[==:bad:0]:
       [Seq:
-        [C:put:[Ch:\111\107\32\115\112\97\114\116\97\95\117\105\95\116\101\115\116\32\99\97\114\100\115\61\49\32\115\101\97\114\99\104\61\50\32\101\100\105\116\111\114\61\49\32\110\101\119\116\97\98\61\49\32\110\101\119\100\111\99\61\49\32\112\97\103\101\61\49\32\99\111\109\112\105\108\101\114\61\49\10]]
+        [C:put:[Ch:\111\107\32\115\112\97\114\116\97\95\117\105\95\116\101\115\116\32\99\97\114\100\115\61\49\32\115\101\97\114\99\104\61\50\32\101\100\105\116\111\114\61\49\32\110\101\119\116\97\98\61\49\32\110\101\119\100\111\99\61\49\32\112\97\103\101\61\49\32\99\111\109\112\105\108\101\114\61\49\32\97\115\121\110\99\61\49\10]]
         [X:0]]
       [Seq:
         [C:put:[Ch:\70\65\73\76\32\115\112\97\114\116\97\95\117\105\95\116\101\115\116\32\98\97\100\61]]

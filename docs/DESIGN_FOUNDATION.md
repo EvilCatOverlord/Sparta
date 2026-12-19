@@ -315,3 +315,34 @@ Debt visible or known:
 Remaining in this area: visible selection treatment, system clipboard,
 debounced idle compile with all diagnostics, color/weight for error states,
 and MSDF typography so code and prose stop sharing the HUD pixel font.
+
+---
+
+## 12. Slice-3b editor/compiler polish
+
+- **Visible selection:** selected glyph runs get a translucent accent-tinted
+  highlight rectangle behind the text (not behind line numbers/prefixes).
+  The highlight uses the same blue glass family as focused controls
+  (`theme accent` mixed toward a readable blue, about 62% alpha, 3 px corner
+  radius), so it reads as a text selection rather than a second button state.
+  The caret remains the brighter insertion marker at the active end.
+- **Compiler feedback states:**
+  - `CHECK PENDING` — idle debounce armed after an edit.
+  - `COMPILING...` — background job running after layout rebuild.
+  - `COMPILER OK` / `COMPILER ERRORS` / `CHECKER UNAVAILABLE` — final state
+    with `!! CODE: detail` rows (up to six, deduplicated, 100 chars each)
+    rendered above the code body in the same white HUD font.
+  - Compiler diagnostics are additive to the instant structural rows so a
+    user sees both syntactic structure and full phase/check errors.
+- **Responsive document measure:** editor chunk columns and preview body /
+  heading / code wrap widths shrink with the window. At 1280 px widths match
+  the previous caps (88 / 84 / 58 / 94); at 900×700 document editing and
+  preview were visually checked with wrapped paragraphs, intact toolbar and
+  readable selection overlays. Hub cards still use a fixed three-column row
+  and clip long titles at narrow widths.
+- **No motion added:** selection and compiler status appear as deterministic
+  state changes; no blink/animation until a reduced-motion token exists.
+- **Known visual debt:** compiler error tinting still awaits colored glyphs;
+  highlight geometry assumes the HUD advance (0.65 × scale) and will be
+  replaced by shaped MSDF ranges; very long selections highlight up to 64
+  visible chunks.

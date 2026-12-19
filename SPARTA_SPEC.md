@@ -1,6 +1,6 @@
 # Sparta Specification
 
-**Status:** living specification — slice 3 first pass implemented 2026-12-19
+**Status:** living specification — slice 3b implemented 2026-12-19
 **Repo:** `Sparta` (private; no license chosen yet)
 **Siblings used as dependencies:** `AsterismLang`, `Accretion`, `Nebula (Graphics API)`
 
@@ -205,6 +205,16 @@ Every mutating edit pushes the pre-edit snapshot, clears redo, and performs
 one full-buffer snapshot restore on undo/redo. New edits after undo clear
 redo.
 
+**Selection overlay.** `spa_edit_render` records each chunk label that
+intersects the selection into a pointer-owned table (`+192`, 512 records:
+label id, chunk byte range, caret display offset). After the layout solve,
+`spa_sel_overlay` places translucent root highlight rectangles over the
+selected glyph runs (clamped to each label's scroll clip rect) using the HUD
+advance `0.65 × 14 = 9.1 px` and accounting for the inserted caret glyph.
+Highlights render beneath the glyph pass, are bound to action 20 at the chunk
+start so clicking still moves the caret, and are reused/repositioned after
+scroll-triggered layout solves.
+
 Boundary-safety rule: guarded memory reads are nested conditionals; Asterism
 `&` is a normal call and evaluates both operands, so `p > 0 & load(p-1)` is
 forbidden. Regression tests cover caret-0 inserts, mid-buffer insert/delete
@@ -212,8 +222,9 @@ tail shifts, newline preservation, word/page motion, selection replacement,
 undo/redo, and file round-trip.
 
 `ed_text` materializes the whole buffer as an Asterism string; UI rendering
-uses per-line extraction with width-aware chunks so long lines wrap hard at
-88 source columns.
+uses per-line extraction with width-aware chunks. The chunk width comes from
+`spa_edit_cols(ap)` = `clamp((window_width - 364) / 9 - 7, 28, 88)` so lines
+wrap fewer columns in narrower windows and cap at 88 columns at 1280 px.
 
 ---
 
@@ -244,15 +255,23 @@ with Clear.
 - **Sidebar:** Back to Hub, document title, tab count, scrollable full tree
   (all depths with space indentation; current highlighted), autosave note.
 - **Top bar:** breadcrumb buttons root→current, then `Edit`/`Preview`
-  toggle, `Undo`, `Redo` (edit mode only), `New Tab`.
+  toggle, `Undo`, `Redo` (edit mode only), `Check` (code pages), `New Tab`,
+  `Page`.
 - **Tab strip:** siblings at the current level, active highlighted.
 - **Page heading:** document/level overline, page title, meta line:
   - preview: `PREVIEW / <file> / PLAIN FILE`
   - edit: `EDITING / AUTO-SAVED TO <file>` (or `SAVE FAILED`)
-  - Asterism pages append ` / SYNTAX OK` or ` / N ISSUES`.
+  - Asterism pages append structural ` / SYNTAX OK` or ` / N ISSUES`, then a
+    compiler state when applicable: ` / COMPILER OK`, ` / COMPILER ERRORS`,
+    ` / CHECKER UNAVAILABLE`, ` / COMPILING...` (background job active), or
+    ` / CHECK PENDING` (idle debounce armed).
 - **Body:** scrollable preview (Markdown renderer or code renderer) or
   line-numbered source editor (`> 001  ` active line, `  002  ` others,
-  caret `|` inserted at its column, click chunk to set caret).
+  caret `|` inserted at its column, translucent selection highlight behind
+  selected text, click chunk to set caret). Preview wrap widths derive from
+  the window width: body columns `clamp((w - 350) / 7, 30, 84)`, heading
+  columns proportional up to 58, code columns `clamp((w - 340) / 8 - 7, 36,
+  94)`. At 1280 px these equal the original 84 / 58 / 94 widths.
 - **New Tab sheet:** replaces body region while open. Title field, buttons
   `Markdown Page`, `Asterism Code`, `Cancel`; Enter creates Markdown.
   New tab is created as a **child of the current tab**, file slugged from
@@ -344,24 +363,29 @@ src/app.ast                  UI, event loop, key mapping, CLI, UI test
 src/core/store.ast           documents, tabs, manifest parse/save, search arming
 src/core/search.ast          ranked search + snippets
 src/core/editor.ast          multiline buffer, caret, undo/redo, file I/O
-src/core/asterism_check.ast  pointer-owned tolerant structural checker
+src/core/asterism_check.ast  structural checker + asterism-s2 log parser
 ```
 
 App pointer fields (512 B): doc/tab/mode/focus, UI/GPU/Wayland/theme handles,
 click map, search/scroll nodes, viewport, hits, first-frame, editing flag,
 editor ptr (128..135), editor_tab (148), modal kind, modal input node,
-save state, Asterism result ptr (152).
+save state, Asterism result ptr (152), compiler checked tab/status (160/164),
+compile due ns (168..175), compile generation/job tab/job generation
+(176/180/184), selection records ptr (192), selection overlay base/count/used
+(200/204/208).
 
 ### 6.3 Typography and glyph budget
 
 Accretion's shader uses a 5×7 SDF/bitmap HUD glyph table with a **512-glyph
 placement buffer** and white glyphs. Accretion now bakes lowercase and ASCII
 punctuation. Sparta budgets copy to fit: hub/search show limited text,
-descriptions truncate at 56 chars, snippets at 64, diagnostics at 5.
-Typography remains bitmap-style and white-only; real MSDF typography
-(multi-size, weights, colored runs, caret blink, selection highlight) is
-the major polish work item. Light theme stays unexposed until glyph color is
-node-driven. See `docs/DESIGN_FOUNDATION.md`.
+descriptions truncate at 56 chars, snippets at 64, compiler diagnostics show
+up to 6 lines at 100 chars. Selection is now visible through translucent
+overlay rectangles behind white glyphs. Typography remains bitmap-style and
+white-only; real MSDF typography (multi-size, weights, colored runs, caret
+blink, colored diagnostics/squiggles) is the major polish work item. Light
+theme stays unexposed until glyph color is node-driven. See
+`docs/DESIGN_FOUNDATION.md`.
 
 ### 6.4 Theme tokens
 
@@ -381,30 +405,47 @@ of animating.
   and unclosed `[` with line/column. Runs on every Asterism page rebuild
   (including while editing). Meta shows `SYNTAX OK` / `N ISSUES`; up to 5
   rows show `! LINE r:c - message`; click jumps to the line in edit mode.
-- **Authoritative compiler check:** `spa_compile_check` runs the real
+- **Immediate authoritative check:** `spa_compile_check` runs
   `deps/asterism/bin/asterism-s2 <file> <tmp.out>` through `/bin/sh -c`
-  (`proc_spawn` + `wait_status`), with single-quoted paths and per-PID temp
-  log/output files unlinked afterward. Log is parsed for `__SPARTA_EXIT:0`;
-  on failure the first `[ERR:...]` and `[FAIL:...]` lines become a compact
-  `!! COMPILER ...` summary. Triggered on opening a code tab, toggling
-  Preview on a code tab, or pressing `Check`; edits invalidate compiler
-  status while structural checks remain instant. Meta shows `COMPILER OK` /
-  `COMPILER ERRORS` / `CHECKER UNAVAILABLE`; a missing compiler binary is
-  handled cleanly.
+  synchronously when opening a code tab, toggling Edit → Preview, or pressing
+  `Check`. It cancels any pending debounce and supersedes in-flight jobs via
+  the generation counter.
+- **Debounced background checks:** edit saves on code pages invalidate the
+  compiler result and call `spa_compile_schedule` (due = monotonic
+  `clock_ns() + 650 ms`). `spa_compile_tick` runs in the live frame loop:
+  when due and no job is active it starts a detached background check
+  (`/bin/sh -c '( cc src out >/dev/null 2> log; echo __SPARTA_EXIT:$? >>
+  log; echo 1 > done ) &'`), reaps the short outer shell, and records
+  `job_tab`/`job_gen`. Subsequent frames poll `stat_mode(done)` without
+  blocking; when `done` exists the log is read, result applied only if the
+  tab is current and `job_gen == generation`, and temp files are removed
+  (through `/bin/rm -f`, because Asterism's `unlink` builtin leaves stale
+  `rdx` as `unlinkat` flags). Edits during a job bump the generation and arm
+  a new due time; stale results are discarded and the replacement starts
+  once due. Tab switches/open/back/create/delete cancel pending work.
+- **Multi-diagnostic parser:** `ast_parse_diags(log, maxn)` lives in
+  `src/core/asterism_check.ast`, scans every `[ERR:<code>]` group for its
+  following `[FAIL:<detail>]`, collapses adjacent duplicates, skips
+  `CHECK_FAILED` unless nothing else was reported, caps each line at 100
+  chars, and returns newline-separated `CODE: detail` rows (up to 6 shown).
+  `spa_compile_apply` sets status (`1` ok, `2` errors, `3` tool fail), the
+  first-line summary, and the diagnostic list. Rows render as
+  `!! CODE: detail`; missing compiler binary is handled cleanly.
 - **Page actions:** Rename (display title only), Move Up/Move Down among
   siblings, Delete with confirmation and child reparenting; deleting a
   document's only remaining tab is refused.
 - **Editing ergonomics:** auto-indent newline, internal clipboard
-  copy/cut/paste over selection, undo/redo, autosave.
+  copy/cut/paste over selection, visible selection overlay, responsive
+  editor/preview wrap widths, undo/redo, autosave.
 
 **Planned (editor depth):**
-- Automatic debounced compiler checks on edit idle (today on Preview / Check
-  / open code tab); full multi-diagnostic list (only first error summarized);
-  colored facets/squiggles (requires colored glyph/text layer).
+- Colored diagnostics/squiggles/facets (requires colored glyph/text layer),
+  MSDF typography, inline error line jump from compiler diagnostics (log
+  currently lacks line numbers).
 - Tolerant incremental parse tree with form/call awareness, bracket matching,
   folds.
-- Visible selection highlight, system clipboard, IME, mouse drag selection,
-  word delete, search-in-page, atomic temp+rename writes, file watcher.
+- System clipboard, IME, mouse drag selection, word delete, search-in-page,
+  atomic temp+rename writes, file watcher, responsive hub reflow.
 
 ---
 
@@ -435,12 +476,13 @@ By explicit user direction AI waits until the app is largely complete.
 |---:|---|---|
 | 1 | Spec + repo skeleton + headless store/search + native hub/document preview UI | **done** (2026-12-19) |
 | 2 | Multiline editor core, Markdown source+preview, autosave, undo/redo, shortcuts, New Tab / New Document, structural Asterism diagnostics, tab-insertion fix | **done** (2026-12-19) |
-| 3 | Authoritative `asterism-s2` checks, auto-indent, internal clipboard, rename/move/delete page actions with depth-safe reparenting | **first pass done** (2026-12-19) |
-| 3b | Editor depth/polish: visible selection highlight, system clipboard + IME, debounced idle compiler check + multi-diagnostics, facets/color, atomic writes, file watching, MSDF typography, responsive layout | next |
+| 3 | Authoritative `asterism-s2` checks, auto-indent, internal clipboard, rename/move/delete page actions with depth-safe reparenting | **done** (2026-12-19) |
+| 3b | Debounced non-blocking idle compiler checks + multi-diagnostic parsing/display, stale-job discard, visible selection highlight overlay, responsive document wrap widths | **done** (2026-12-19) |
+| 3c | Remaining editor polish: system clipboard/IME, colored diagnostics/facets, atomic writes, file watching, MSDF typography, responsive hub reflow | next |
 | 4 | Repository/code workspaces + CosmOS portability pass | planned |
 | 5 | AI panel (deferred want): GUI provider/model settings, effort levels, transport, streaming | after app largely complete |
 
-### Slice 3 first-pass acceptance (current)
+### Slice 3b acceptance (current)
 
 - `tools/build.sh` compiles app + 4 test binaries.
 - `tools/check.sh` passes:
@@ -450,34 +492,48 @@ By explicit user direction AI waits until the app is largely complete.
     middle insert tail shift, auto-indent newline, undo/redo, file round-trip.
   - `test_store_tabs` — tab insertion shift across docs, rename, sibling
     reorder, delete with reparent + depth recompute, reload intact.
-  - `test_asterism` — valid, unmatched closing, nested unclosed, comments.
+  - `test_asterism` — valid, unmatched closing, nested unclosed, comments;
+    compiler log parsing for single error, multiple distinct errors, maxn,
+    duplicate collapse, wrapper-only failure, and empty logs.
   - app `--ui-test` — cards/search/edit/undo/redo, internal clipboard
-    copy+paste over selection, New Tab & New Document, Page menu rename,
-    child creation, delete parent with reparenting, real compiler check on a
-    code page (valid -> insert stray `]` -> compiler errors -> remove ->
-    compiler OK).
-- `tools/check.sh --gpu` renders 8 offscreen Vulkan frames.
+    copy+paste over selection, selection overlay creation + click mapping,
+    New Tab & New Document, Page menu rename, child creation, delete parent
+    with reparenting, real synchronous compiler check on a code page
+    (valid → stray `]` → errors → remove → OK), and debounced background
+    checks: edit schedules future due time, tick starts job, another edit
+    makes the in-flight job stale, reaping discards it and starts the
+    replacement, valid compile returns OK, then invalid edit completes
+    asynchronously with `PARSER_TOKEN_OUTSIDE_NODE` diagnostics. No
+    `/tmp/sparta_cc_*` files remain after the run.
+- `tools/check.sh --gpu` renders 9 offscreen Vulkan frames (including the
+  selection overlay shot).
 - Live Wayland smoke run exits 0.
 
 ---
 
 ## 10. Known limitations / next risks
 
-1. **Asterism compiler checks are on-demand** (open code page, Preview,
-   Check), not debounced on edit idle; only the first `[ERR]/[FAIL]` pair is
-   summarized; no colored squiggles/facets yet. Structural checks are instant.
+1. **Asterism compiler diagnostics:** background checks run 650 ms after
+   typing pauses; compiler output currently supplies code/detail text but no
+   line numbers, so there is no inline jump for compiler rows; repeated log
+   entries are deduplicated; no colored squiggles/facets yet. Structural
+   checks remain instant.
 2. **Bitmap HUD font + 512 glyph cap** remains the biggest visual gap to
    Tauri-grade polish; MSDF layer needed.
 3. **Editor depth:** internal clipboard only (not system clipboard), no
-   visible selection highlight (buffer supports selection, copy/cut/paste
-   works, but UI renders only caret), no IME, no mouse drag selection, Tab
-   inserts spaces instead of moving focus in edit mode, click places caret
-   at wrapped chunk start not exact column, fixed wrap widths (88 code / 84
-   body / 58 headings), buffer capped at 16 KiB, undo snapshots full-buffer.
-   Auto-indent matches leading spaces only (no bracket-aware indent).
+   input method (IME), no mouse drag selection, Tab inserts spaces instead
+   of moving focus in edit mode, click places caret at wrapped chunk start
+   not exact column, selection overlay capped at 64 visible chunks and
+   relies on monospace 9.1 px advance (will need rework for MSDF), buffer
+   capped at 16 KiB, undo snapshots full-buffer. Auto-indent matches leading
+   spaces only (no bracket-aware indent). Document wrap widths are responsive
+   down to compact widths, but hub cards remain fixed three-column and
+   toolbar/crumbs can overflow on very narrow windows.
 4. **Persistence:** not atomic, no file watcher/external-change handling, no
    delete of a document's last tab (refused), no unsaved indicator (autosave
-   every edit). Rename changes display title only, not file path.
+   every edit). Rename changes display title only, not file path. Compiler
+   temp cleanup spawns `/bin/rm -f` because Asterism's `unlink` builtin
+   passes stale `rdx` as `unlinkat` flags (upstream fix pending).
 5. **Dynamic counts/list growth:** hub card row tested visually with 3-4
    docs; many docs/very long titles will overflow fixed layout. Search still
    linear scan with fixed capacities.

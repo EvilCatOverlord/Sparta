@@ -6,12 +6,13 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 3 first pass is implemented and runnable (2026-12-19).
-> The hub, ranked search, nested document workspace, editable multiline pages
-> with undo/redo + autosave, Markdown/Asterism preview, New Tab / New Document
-> / Page Actions flows, internal clipboard + auto-indent, fast structural
-> diagnostics, and **real `asterism-s2` compiler checks** all work in the
-> native Accretion/Vulkan window.
+> **Status:** slice 3b is implemented and runnable (2026-12-19). The hub,
+> ranked search, nested document workspace, editable multiline pages with
+> undo/redo + autosave, Markdown/Asterism preview, New Tab / New Document /
+> Page Actions flows, internal clipboard + auto-indent, fast structural
+> diagnostics, **debounced background `asterism-s2` checks with multi-error
+> diagnostics**, a visible selection highlight, and responsive document
+> wrapping all work in the native Accretion/Vulkan window.
 
 ## Screens
 
@@ -25,13 +26,13 @@ Offscreen 1280×800 frames from the current build:
 |---|---|
 | ![Document workspace](docs/screenshots/document.png) | ![Markdown editor](docs/screenshots/editor.png) |
 
-| Asterism code page preview | Asterism edit mode + syntax check |
+| Asterism code page preview | Asterism edit mode + compiler status |
 |---|---|
 | ![Asterism preview](docs/screenshots/asterism.png) | ![Asterism edit](docs/screenshots/asterism-edit.png) |
 
-New subpage sheet:
-
-![New Tab modal](docs/screenshots/new-tab.png)
+| Selection highlight (`Ctrl+A`) | New subpage sheet |
+|---|---|
+| ![Selection highlight](docs/screenshots/selection.png) | ![New Tab modal](docs/screenshots/new-tab.png) |
 
 ## Quick start
 
@@ -41,7 +42,7 @@ Accretion, Nebula). No vendored source, no C glue, no network at runtime.
 ```bash
 tools/build.sh          # compile build/sparta + 4 headless test binaries
 tools/check.sh          # all core suites + app probe + scripted UI test
-tools/check.sh --gpu    # also render 8 offscreen Vulkan frames
+tools/check.sh --gpu    # also render 9 offscreen Vulkan frames
 tools/run.sh            # launch the live Wayland window (Esc closes)
 tools/run.sh 3          # render three frames and exit (smoke run)
 ```
@@ -75,8 +76,12 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
 - **Autosave on every edit** to the plain tab file and in-memory search
   index; status is shown in the page meta line and sidebar.
 - **Line-numbered editor view** with active-line marker (`>`), visible caret
-  (`|`), wrapped long lines, click-to-place-caret at chunk starts, and
-  caret-following scroll.
+  (`|`), **translucent highlight behind selected text**, wrapped long lines,
+  click-to-place-caret at chunk starts, and caret-following scroll.
+- **Responsive document widths.** Editor chunk width and Markdown/Asterism
+  preview wrap widths are computed from the current window width, so document
+  views stay inside the glass body down to compact window sizes. (Hub cards
+  still use a fixed three-column layout.)
 - **Keyboard:**
   - Characters, `Enter`, `Backspace`, `Delete`, `Tab` (inserts 2 spaces)
   - Arrows, `Home`/`End`, `PageUp`/`PageDown`; `Ctrl+Left/Right` word jumps;
@@ -102,15 +107,22 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   diagnostics for unmatched closing and unclosed opening brackets. Page meta
   shows `SYNTAX OK` / `N ISSUES` while editing; diagnostics render as
   `! LINE r:c - message` and clicking jumps to that line in edit mode.
-- **Authoritative compiler check:** the `Check` button, toggling from Edit to
-  Preview on a code page, or opening a code tab runs the real
-  `deps/asterism/bin/asterism-s2` on the saved file. Page meta reports
-  `COMPILER OK` or `COMPILER ERRORS`; the first `[ERR:...]` / `[FAIL:...]`
-  pair is summarized in a `!! ...` row. Edits invalidate the old compiler
-  result until the next check; temp files are cleaned up.
-- Still planned: automatic debounced checks on idle without entering Preview,
-  full multi-diagnostic list, colored facets/squiggles, and MSDF text for
-  code.
+- **Debounced background compiler checks:** `Check`, toggling Edit → Preview
+  on a code page, or opening a code tab runs `deps/asterism/bin/asterism-s2`
+  immediately. Editing a code page invalidates the result, marks the meta as
+  `CHECK PENDING`, and schedules a check 650 ms after typing pauses. The check
+  runs detached (`sh -c '(...) &'` + `.done` marker polled from the frame
+  tick), so typing is never blocked; `COMPILING...` is shown while it runs.
+  Any edit or tab switch bumps a generation counter and stale results are
+  discarded. Temp files are removed through `/bin/rm -f`.
+- **Multi-diagnostic parsing:** `ast_parse_diags` parses all
+  `[ERR:<code>] ... [FAIL:<detail>]` stderr groups, collapses repeated
+  diagnostics, ignores the final `CHECK_FAILED` wrapper unless it is the only
+  error, and returns up to six `CODE: detail` lines (100 chars each). The page
+  shows up to six `!! CODE: detail` rows; page meta reports `COMPILER OK`,
+  `COMPILER ERRORS`, or `CHECKER UNAVAILABLE`.
+- Still planned: colored squiggles/facets, MSDF typography for code,
+  system clipboard + IME, and file watching/atomic writes.
 
 ### Core store & UI foundation
 - Schema-aware bounded manifest parser, path traversal/extension rejection,
@@ -119,6 +131,10 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
 - Theme-driven dark glass UI with ambient 2DGS glows, accent actions,
   hover/press/focus states, and an upstream Accretion font extension
   (lowercase + ASCII punctuation, Accretion commit `d1bf8c0`).
+- **Selection overlay:** editor labels feed a compact record table; after
+  layout, translucent highlight rectangles are placed over selected glyph
+  runs (clamped to the scroll clip, before glyph rendering) and reused across
+  scroll layout solves. Clicking a highlight maps back to the chunk caret.
 - Nebula Wayland key events now carry modifier snapshots (Nebula commit
   `d239c05`) so Ctrl/Shift shortcuts work natively.
 - Tab management core now covers rename, sibling reorder, and delete with
@@ -131,7 +147,7 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   known limitations.
 - [`docs/DESIGN_FOUNDATION.md`](docs/DESIGN_FOUNDATION.md) — color, type,
   spacing, radius, elevation, motion, component state matrix, SDF icon plan,
-  accessibility, slice-2 polish audit.
+  accessibility, slice-2/3 polish audit.
 
 ## Layout
 
@@ -140,11 +156,11 @@ src/app.ast                  native UI, event loop, key mapping, CLI, UI test
 src/core/store.ast           filesystem-native store + manifest parser + save
 src/core/search.ast          ranked search + snippets
 src/core/editor.ast          multiline buffer, caret/selection, undo/redo, I/O
-src/core/asterism_check.ast  tolerant bracket/comment structural checker
+src/core/asterism_check.ast  structural checker + asterism-s2 log parser
 tests/test_core.ast          store, search, malformed manifests, round-trip
 tests/test_editor.ast        buffer, motion, insert/delete, undo/redo, auto-indent, files
 tests/test_store_tabs.ast    tab insertion shift, rename, reorder, delete/reparent
-tests/test_asterism.ast      structural checker diagnostics
+tests/test_asterism.ast      structural diagnostics + compiler log parsing
 tests/fixtures/              malformed manifests for diagnostics tests
 workspace/                   demo workspace (3 documents, 11 tabs)
 docs/                        design foundation + screenshots
@@ -159,11 +175,14 @@ deps/                        tracked symlinks to sibling repos
 2. **Slice 2 (done):** editable multiline engine, autosave, undo/redo,
    Markdown source+preview, New Tab / New Document flows, structural
    Asterism diagnostics.
-3. **Slice 3 (first pass done):** real `asterism-s2` compiler checks,
-   internal clipboard/auto-indent, rename/reorder/delete page actions with
-   depth-safe reparenting. Next polish: visible selection highlight, system
-   clipboard/IME, automatic debounced compiler checks on idle, facets/colors,
-   atomic writes + file watching, MSDF typography and responsive layout.
+3. **Slice 3 (done):** real `asterism-s2` compiler checks, internal
+   clipboard/auto-indent, rename/reorder/delete page actions with depth-safe
+   reparenting.
+3b. **Slice 3b (done):** debounced non-blocking idle compiler checks with
+   generation-based stale-result discard, multi-diagnostic parsing/display,
+   visible selection highlight overlay, responsive document wrap widths.
+   Remaining editor polish: system clipboard/IME, colored facets/squiggles,
+   atomic writes + file watching, MSDF typography, responsive hub reflow.
 4. **Slice 4:** repository/code workspaces, CosmOS portability pass.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
