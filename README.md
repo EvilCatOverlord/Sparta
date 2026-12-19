@@ -6,15 +6,16 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 3d is implemented and runnable (2026-12-19). The hub,
+> **Status:** slice 3e is implemented and runnable (2026-12-19). The hub,
 > ranked search, nested document workspace, editable multiline pages with
 > undo/redo + autosave, Markdown/Asterism preview, New Tab / New Document /
 > Page Actions flows, internal clipboard + auto-indent, fast structural
 > diagnostics, debounced background `asterism-s2` checks with multi-error
 > diagnostics, a visible selection highlight, responsive document/hub
-> layouts, semantic colored typography with **token-level syntax spans**,
-> a live dark/light theme switch, **hub card scrolling**, and **external file
-> change reload** all work in the native Accretion/Vulkan window.
+> layouts, semantic colored typography with token-level syntax spans, a live
+> dark/light theme switch, hub card scrolling, **atomic file replacement**,
+> **active-file and workspace change watching**, and **external file change
+> reload** all work in the native Accretion/Vulkan window.
 
 ## Screens
 
@@ -74,6 +75,10 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   reflow from 3 → 2 → 1 columns as the window narrows (breakpoints 1100 px
   and 760 px), use a tighter 250 px row height, and live in a clipped scroll
   view so libraries taller than the viewport scroll with the wheel.
+- **Workspace watching.** While on the hub, a 500 ms poll hashes workspace
+  entries and each document manifest's mtime/size. New, removed, or changed
+  document folders reload the workspace automatically and refresh cards and
+  counts.
 - **Theme switch.** Sidebar buttons on both hub and document views toggle
   between `dark.m10theme` and `light.m10theme` live; the theme path is kept
   in app state and all surfaces, glows, controls, highlights, and text roles
@@ -111,7 +116,13 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   active page's backing file with the in-memory body. External edits are
   adopted into the store without being written back, reloaded into the open
   editor while preserving the caret offset, and invalidate/re-schedule the
-  compiler result. Manifest/new-document changes still require reopening.
+  compiler result. Workspace listing/manifest changes are detected at the
+  hub by a separate 500 ms watcher; changes to the active document's manifest
+  while editing are picked up when returning to the hub.
+- **Atomic replacement writes.** `sp_write_file` writes a sibling
+  `<path>.tmp`, closes it, and renames it over the target via `/bin/mv -f`
+  (same-directory atomic rename). Core tests assert no `.tmp` remains after
+  saving. No fsync; a native rename syscall builtin is still future work.
 - **Responsive document widths.** Editor chunk width and Markdown/Asterism
   preview wrap widths are computed from the current window width, so document
   and hub views stay readable down to compact window sizes. On a 900×700
@@ -161,8 +172,8 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   rows are red and structural rows amber. In the source editor, comments,
   brackets, `[Ch:]`/`{{S:}}` payloads, and declaration heads use token spans;
   structural diagnostic lines turn red until fixed.
-- Still planned: squiggle spans, MSDF typography for code, system clipboard +
-  IME, and atomic writes.
+- Still planned: squiggle spans, MSDF typography for code, and system
+  clipboard + IME.
 
 ### Core store & UI foundation
 - Schema-aware bounded manifest parser, path traversal/extension rejection,
@@ -236,8 +247,11 @@ deps/                        tracked symlinks to sibling repos
    token-level Asterism/Markdown source highlighting, structural error-line
    coloring, scrollable hub library, external file-change detection/reload
    with caret preservation, store in-memory body adoption.
-   Remaining editor polish: system clipboard/IME, atomic writes, squiggle
-   spans, manifest/workspace watching, true MSDF typography.
+3e. **Slice 3e (done):** atomic sibling-temp + rename writes (verified no
+   `.tmp` left), workspace listing/manifest watcher that reloads the library
+   at the hub.
+   Remaining editor polish: system clipboard/IME, squiggle spans, native
+   rename/fsync primitives, true MSDF typography.
 4. **Slice 4:** repository/code workspaces, CosmOS portability pass.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort

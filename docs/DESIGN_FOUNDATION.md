@@ -423,3 +423,27 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
 - **Debt:** token spans are not used in the code preview or Markdown preview
   (line-level roles there), no squiggles, no workspace/manifest watcher, and
   atomic writes still need an upstream rename primitive.
+
+---
+
+## 15. Slice-3e durability and workspace refresh
+
+- **Atomic replacement:** every persistent write goes to a sibling
+  `<path>.tmp` and is renamed over the target with `/bin/mv -f` (same-filesystem
+  rename). Readers never see a half-written document/manifest; a crash before
+  rename leaves only the temp file. Tests check that no `.tmp` remains after
+  saving. No fsync or native rename primitive yet, so metadata is not durably
+  flushed and the implementation currently depends on Linux `/bin/mv`.
+- **Workspace refresh:** at the hub (no modal), a 500 ms signature check
+  combines root entry names with each folder's manifest mtime/size. A change
+  reloads the workspace store from disk and rebuilds cards/counts/search.
+  This catches externally added, removed, or edited documents without
+  restarting; changes made while editing a document appear after returning
+  to the hub.
+- **Feedback:** workspace refresh is silent (no toast); the hub simply
+  repaints with the updated cards. Active file reload is also silent; the
+  editor content/caret update and code checks show `CHECK PENDING`. A future
+  toast/status affordance would make both changes more legible.
+- **Debt:** native rename/fsync, real conflict detection when both the editor
+  and an external process write within the poll window, workspace watching
+  while inside a document, and system clipboard/IME remain.

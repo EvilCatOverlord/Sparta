@@ -137,13 +137,28 @@
   [X:[C:cat:[C:cat:a:[Ch:47]]:b]]]
 
 ; Write a complete string to a file (truncating). Returns 1 on success.
+; Atomic write: write sibling `<path>.tmp`, then rename over the target with
+; /bin/mv -f (same-directory rename). The temp is removed by mv on success.
+; Note: no fsync; a native rename syscall builtin is still an upstream goal.
 [F:sp_write_file@1:path:s:text:s:i32:
   [Seq:
-    [=:fd:[C:bopen:path]]
+    [=:tmp:[C:cat:path:[Ch:46\116\109\112]]]
+    [=:fd:[C:bopen:tmp]]
     [I:[==:fd:0]:[X:0]:[N:]]
     [=:w:[C:bwrite_buf:fd:[C:str_ptr:text]:[C:len:text]]]
     [=:c:[C:bclose:fd]]
-    [I:[|:[==:w:0]:[==:c:0]]:[X:0]:[X:1]]]]
+    [I:[|:[==:w:0]:[==:c:0]]:
+      [Seq:
+        [C:unlink:tmp]
+        [X:0]]
+      [N:]]
+    [=:av:[C:cat:[Ch:109\118]:[C:cat:[C:chr:1]:[C:cat:[Ch:45\102]:[C:cat:[C:chr:1]:[C:cat:tmp:[C:cat:[C:chr:1]:path]]]]]]]
+    [=:pid:[C:proc_spawn:[Ch:47\98\105\110\47\109\118]:av:[Ch:]]]
+    [I:[>:pid:0]:
+      [Seq:
+        [=:st:[C:wait_status:pid]]
+        [I:[==:st:0]:[X:1]:[X:0]]]
+      [X:0]]]]
 
 ; ---------------------------------------------------------------------------
 ; Bounded JSON reader (objects, arrays, strings, ints, null/bool literals)

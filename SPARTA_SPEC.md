@@ -1,6 +1,6 @@
 # Sparta Specification
 
-**Status:** living specification — slice 3d implemented 2026-12-19
+**Status:** living specification — slice 3e implemented 2026-12-19
 **Repo:** `Sparta` (private; no license chosen yet)
 **Siblings used as dependencies:** `AsterismLang`, `Accretion`, `Nebula (Graphics API)`
 
@@ -175,15 +175,20 @@ the backing file differs from the loaded body.
 
 ### 3.3 Persistence behavior
 
-- Every edit calls `sp_tab_set_body`: writes the tab file immediately
-  (`bopen` truncate + `bwrite_buf` + `bclose`) and updates the in-memory body
-  used by search/preview.
+- Every edit calls `sp_tab_set_body`: writes the tab file immediately and
+  updates the in-memory body used by search/preview.
+- **Atomic replacement:** `sp_write_file` writes a sibling `<path>.tmp`
+  (`bopen` truncate + `bwrite_buf` + `bclose`) and renames it over the target
+  with `/bin/mv -f` (same-directory rename; an existing target is replaced
+  atomically). Tests assert no `.tmp` remains after manifest saves. There is
+  no fsync yet; a native rename syscall builtin is future upstream work.
 - New tabs write their starter body and save the document manifest.
 - New documents create `<workspace>/<slug>/.sparta/manifest.json`, a `home`
   tab/`home.md`, and save the manifest; slug collisions get `-2`, `-3`, …
-- **Known limitations:** writes are not atomic (no temp+rename), there is no
-  file watcher or conflict detection, and undo history is in memory only.
-  Editor buffer limit is 16 KiB per tab.
+- **Known limitations:** rename-based writes are not fsynced and depend on
+  `/bin/mv`; active-file and hub workspace watchers are polling-based (see
+  §6.5), undo history is in memory only, and the editor buffer limit is
+  16 KiB per tab.
 
 ---
 
@@ -243,7 +248,9 @@ wrap fewer columns in narrower windows and cap at 88 columns at 1280 px.
   column below; the final row pads missing slots with invisible spacers so
   cards keep consistent width. Rows live inside a clipped `acc_scroll_view`
   (`hub_scroll_node` at `ap+212`); the live loop forwards wheel deltas to it
-  in hub mode so libraries taller than the viewport scroll.
+  in hub mode so libraries taller than the viewport scroll. A 500 ms hub
+  workspace watcher (§6.5) reloads the library when document folders or
+  manifests change on disk.
 - Sidebar shows workspace summary, dynamic `N DOCS` / `N TABS`, `New
   Document`, a **Switch to Light / Switch to Dark** theme button, and the
   local-only note.
@@ -405,9 +412,10 @@ editor ptr (128..135), editor_tab (148), modal kind, modal input node,
 save state, Asterism result ptr (152), compiler checked tab/status (160/164),
 compile due ns (168..175), compile generation/job tab/job generation
 (176/180/184), selection records ptr (192), selection overlay base/count/used
-(200/204/208), hub scroll node (212), external-watch last check ns (216..223).
-Typed `SpaStrings` holds query, modal, workspace, `tpath` (current theme
-path), clipboard, compiler summary and diagnostic list.
+(200/204/208), hub scroll node (212), external-watch last check ns (216..223),
+workspace-watch last check ns (224..231). Typed `SpaStrings` holds query,
+modal, workspace, `tpath` (current theme path), `wssig` (workspace watch
+signature), clipboard, compiler summary and diagnostic list.
 
 ### 6.3 Typography, glyph budget and color
 
@@ -480,8 +488,19 @@ file, compares it with the in-memory body, and if they differ:
 
 The UI test writes an external change to the active code file, runs
 `spa_watch_tick`, and verifies body/editor adoption, compiler invalidation,
-and pending check scheduling. Manifest/new-document changes are not watched
-yet; the file is reopened/polled only for the active page.
+and pending check scheduling.
+
+**Workspace watching.** While in hub mode with no modal open, `spa_ws_tick`
+runs at most every 500 ms (`ap+224`). `spa_ws_sig` builds a signature string
+from the workspace root `dirent` entries and each non-dot folder's
+`.sparta/manifest.json` mtime/size (truncated to 31 bits via `sp_i2s`). The
+first check stores the baseline in `SpaStrings.wssig`; later differing
+signatures call `sp_load_workspace`, replace the store contents, update the
+baseline, and return 1 so the live loop rebuilds the hub. The UI test creates
+`ext-doc/.sparta/manifest.json` + `home.md` externally, ticks the watcher,
+and verifies doc count increments by one (`wswatch=1`). Manifest changes are
+detected on the next hub tick, not while editing a document; deleted docs
+and renames likewise appear after returning to the hub.
 
 ---
 
@@ -576,35 +595,32 @@ By explicit user direction AI waits until the app is largely complete.
 | 3b | Debounced non-blocking idle compiler checks + multi-diagnostic parsing/display, stale-job discard, visible selection highlight overlay, responsive document wrap widths | **done** (2026-12-19) |
 | 3c | Per-node colored glyphs upstream, 1024-glyph budget, semantic text roles, colored diagnostics/facets, live dark/light theme switch, responsive hub card reflow | **done** (2026-12-19) |
 | 3d | Colored text spans upstream (32/label), token-level source syntax highlighting, structural error-line color, scrollable hub, external file-change watcher/reload, store body adoption | **done** (2026-12-19) |
-| 3e | Remaining editor polish: system clipboard/IME, error squiggles, atomic writes, manifest/workspace watching, true MSDF typography | next |
+| 3e | Atomic sibling-temp + rename writes, workspace listing/manifest watcher with hub reload | **done** (2026-12-19) |
+| 3f | Remaining editor polish: system clipboard/IME, error squiggles, native rename/fsync, true MSDF typography | next |
 | 4 | Repository/code workspaces + CosmOS portability pass | planned |
 | 5 | AI panel (deferred want): GUI provider/model settings, effort levels, transport, streaming | after app largely complete |
 
-### Slice 3d acceptance (current)
+### Slice 3e acceptance (current)
 
-- Upstream Accretion (`87995b4`) adds colored text spans
-  (`acc_text_clear_spans`, `acc_text_add_span`, max 32 per node, span table
-  freed on scene destroy); `test_accretion` verifies base color is preserved
-  and span bytes 1..2 override glyph colors (`ok accretion_text_spans=0.1`).
+- Upstream Accretion (`87995b4`) provides colored text spans (32/node);
+  `test_accretion` verifies span override (`ok accretion_text_spans=0.1`) and
+  the live GPU suite passes with zero validation errors.
 - `tools/build.sh` compiles app + 4 headless test binaries.
 - `tools/check.sh` passes:
   - `test_core` — load, tree ordering/depth, search ranking, malformed
-    manifests/rollback, create/save/reload round-trip.
+    manifests/rollback, create/save/reload round-trip (through atomic writes).
   - `test_editor` — geometry, motion, word/page, selection, range text,
     middle insert tail shift, auto-indent newline, undo/redo, file round-trip.
-  - `test_store_tabs` — tab insertion shift across docs, rename, sibling
-    reorder, delete with reparent + depth recompute, reload intact, and
-    `sp_tab_adopt_body` in-memory adoption without rewriting disk.
+  - `test_store_tabs` — tab insertion shift, rename, sibling reorder, delete
+    with reparent + depth recompute, reload intact, `sp_tab_adopt_body`
+    in-memory adoption, and no leftover `manifest.json.tmp` after saving.
   - `test_asterism` — structural diagnostics and compiler log parsing.
   - app `--ui-test` — cards/search/edit/undo/redo, internal clipboard,
-    selection overlay, New Tab/Document, Page actions, synchronous compiler
-    check, debounced background checks with stale-job discard and async
-    diagnostics, dark → light → dark theme toggle, token-span presence in
-    the code editor, external file change reloaded into body/editor with
-    compiler status invalidated and check rescheduled, and narrow 700 px
-    hub reflow to one column with vertical overflow and wheel scroll
-    (`theme=1 scroll=1 watch=1`). No `/tmp/sparta_cc_*` files remain.
-- `tools/check.sh --gpu` renders 13 offscreen Vulkan frames (dark and light).
+    selection overlay, New Tab/Document, Page actions, synchronous and
+    debounced compiler checks, theme toggle, token-span presence, external
+    file change reload, narrow hub scroll, and external document folder
+    detection with workspace reload (`theme=1 scroll=1 watch=1 wswatch=1`).
+- `tools/check.sh --gpu` renders 13 offscreen Vulkan frames (dark + light).
 - Live Wayland smoke run exits 0.
 
 ---
@@ -632,19 +648,21 @@ By explicit user direction AI waits until the app is largely complete.
    Document wrap widths and hub card columns are responsive and the hub
    scrolls, but top toolbar/breadcrumb rows can still overflow on very narrow
    windows (<~640 px).
-4. **Persistence:** writes are still non-atomic (no temp+rename builtin).
-   The active page is polled every 300 ms for external changes; manifest or
-   new-document changes are not watched, external edits larger than 16 KiB
-   are ignored, and a keystroke arriving between external write and poll can
-   still overwrite the external edit. No deletion of a document's last tab
-   (refused), no unsaved indicator (autosave every edit). Rename changes
-   display title only, not file path. Compiler temp cleanup spawns
-   `/bin/rm -f` because Asterism's `unlink` builtin passes stale `rdx` as
-   `unlinkat` flags (upstream fix pending).
-5. **Dynamic counts/list growth:** hub reflow tested with 3 docs at 1280 and
-   900 px; many docs require more vertical space than the fixed content
-   region provides (no hub scroll yet) and very long titles still clip.
-   Search remains a linear scan with fixed capacities.
+4. **Persistence:** writes use sibling-temp + `/bin/mv -f` rename without
+   fsync and depend on Linux `/bin/mv`; a native `rename`/`fsync` builtin is
+   still needed for portability. The active page is polled every 300 ms;
+   external edits larger than 16 KiB are ignored and a keystroke arriving
+   between external write and poll can overwrite the external edit. The hub
+   polls workspace/manifest changes every 500 ms and reloads only at the hub
+   (not while editing). No deletion of a document's last tab (refused), no
+   unsaved indicator (autosave every edit). Rename changes display title
+   only, not file path. Compiler temp cleanup spawns `/bin/rm -f` because
+   Asterism's `unlink` builtin passes stale `rdx` as `unlinkat` flags
+   (upstream fix pending).
+5. **Dynamic counts/list growth:** hub reflow tested with 3-4 docs and the
+   card region now scrolls, but very long card titles still clip and the
+   workspace watcher signature scans root entries linearly with fixed
+   capacities. Search remains a linear scan with fixed capacities.
 6. **Single window; dark and light themes; no dialogs beyond inline modal
    sheets.** Theme invalid paths fall back to no-op on toggle; custom themes
    without a `dark.m10theme`/`light.m10theme` suffix cannot toggle.
