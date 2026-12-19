@@ -6,11 +6,12 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 2 is implemented and runnable (2026-12-19). The hub,
-> ranked search, nested document workspace, **editable multiline pages with
-> undo/redo + autosave**, Markdown/Asterism preview, New Tab and New Document
-> flows, and live **structural Asterism diagnostics** all work in the native
-> Accretion/Vulkan window.
+> **Status:** slice 3 first pass is implemented and runnable (2026-12-19).
+> The hub, ranked search, nested document workspace, editable multiline pages
+> with undo/redo + autosave, Markdown/Asterism preview, New Tab / New Document
+> / Page Actions flows, internal clipboard + auto-indent, fast structural
+> diagnostics, and **real `asterism-s2` compiler checks** all work in the
+> native Accretion/Vulkan window.
 
 ## Screens
 
@@ -81,24 +82,35 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   - Arrows, `Home`/`End`, `PageUp`/`PageDown`; `Ctrl+Left/Right` word jumps;
     `Ctrl+Home/End` document jumps; `Shift` + motion/Ctrl+A selection
   - `Ctrl+Z` undo, `Ctrl+Y` / `Ctrl+Shift+Z` redo, `Ctrl+S` save,
-    `Ctrl+A` select all
-  - Toolbar `Undo`, `Redo`, `Preview`/`Edit`, `New Tab` buttons
+    `Ctrl+A` select all, `Ctrl+C` / `Ctrl+X` / `Ctrl+V` internal clipboard
+  - `Enter` auto-indents to the current line's leading spaces
+  - Toolbar `Undo`, `Redo`, `Preview`/`Edit`, `Check` (code pages),
+    `New Tab`, `Page` buttons
 - **New Tab.** Sheet creates a child tab of the current tab as either a
   Markdown page or an Asterism code page; slugged id/file, max sibling order
   + 1, manifest saved, editor opened on the starter body.
+- **Page Actions sheet.** Rename the current page (display title in manifest,
+  file path unchanged), Move Up / Move Down among siblings, Delete Page with
+  confirmation. Deleting reparents child tabs to the deleted page's parent
+  and recomputes depths; deleting a document's only tab is refused.
 - **Safe tab insertion.** Adding a tab to any earlier document shifts later
   tab ranges and parent indices coherently before saving manifests.
 
-### Asterism mode (first diagnostic step)
-- Tolerant structural checker (`src/core/asterism_check.ast`) runs on every
+### Asterism mode
+- **Fast structural checker** (`src/core/asterism_check.ast`) runs on every
   Asterism page rebuild: bracket stack, `;` line comments, line/column
-  diagnostics for unmatched closing and unclosed opening brackets.
-- Page meta shows `SYNTAX OK` or `N ISSUES`; diagnostics render at the top of
-  the page as `! LINE r:c - message`; clicking a diagnostic loads edit mode
-  and places the caret at that line.
-- This is intentionally fast and compiler-independent. Authoritative
-  `asterism-s2` phase/type diagnostics and richer facet colorization remain
-  the next Asterism work item.
+  diagnostics for unmatched closing and unclosed opening brackets. Page meta
+  shows `SYNTAX OK` / `N ISSUES` while editing; diagnostics render as
+  `! LINE r:c - message` and clicking jumps to that line in edit mode.
+- **Authoritative compiler check:** the `Check` button, toggling from Edit to
+  Preview on a code page, or opening a code tab runs the real
+  `deps/asterism/bin/asterism-s2` on the saved file. Page meta reports
+  `COMPILER OK` or `COMPILER ERRORS`; the first `[ERR:...]` / `[FAIL:...]`
+  pair is summarized in a `!! ...` row. Edits invalidate the old compiler
+  result until the next check; temp files are cleaned up.
+- Still planned: automatic debounced checks on idle without entering Preview,
+  full multi-diagnostic list, colored facets/squiggles, and MSDF text for
+  code.
 
 ### Core store & UI foundation
 - Schema-aware bounded manifest parser, path traversal/extension rejection,
@@ -109,6 +121,8 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   (lowercase + ASCII punctuation, Accretion commit `d1bf8c0`).
 - Nebula Wayland key events now carry modifier snapshots (Nebula commit
   `d239c05`) so Ctrl/Shift shortcuts work natively.
+- Tab management core now covers rename, sibling reorder, and delete with
+  child reparenting/depth recomputation.
 
 ## Documentation
 
@@ -128,8 +142,8 @@ src/core/search.ast          ranked search + snippets
 src/core/editor.ast          multiline buffer, caret/selection, undo/redo, I/O
 src/core/asterism_check.ast  tolerant bracket/comment structural checker
 tests/test_core.ast          store, search, malformed manifests, round-trip
-tests/test_editor.ast        buffer, motion, insert/delete, undo/redo, files
-tests/test_store_tabs.ast    multi-document tab insertion/shift regression
+tests/test_editor.ast        buffer, motion, insert/delete, undo/redo, auto-indent, files
+tests/test_store_tabs.ast    tab insertion shift, rename, reorder, delete/reparent
 tests/test_asterism.ast      structural checker diagnostics
 tests/fixtures/              malformed manifests for diagnostics tests
 workspace/                   demo workspace (3 documents, 11 tabs)
@@ -145,10 +159,11 @@ deps/                        tracked symlinks to sibling repos
 2. **Slice 2 (done):** editable multiline engine, autosave, undo/redo,
    Markdown source+preview, New Tab / New Document flows, structural
    Asterism diagnostics.
-3. **Slice 3 (next):** Asterism mode depth — authoritative `asterism-s2`
-   diagnostics on save/idle, tolerant incremental parse tree/facets,
-   selection/cut/copy/paste, atomic writes + file watching, rename/move tabs,
-   dynamic wrap widths and remainder-of-app polish.
+3. **Slice 3 (first pass done):** real `asterism-s2` compiler checks,
+   internal clipboard/auto-indent, rename/reorder/delete page actions with
+   depth-safe reparenting. Next polish: visible selection highlight, system
+   clipboard/IME, automatic debounced compiler checks on idle, facets/colors,
+   atomic writes + file watching, MSDF typography and responsive layout.
 4. **Slice 4:** repository/code workspaces, CosmOS portability pass.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort

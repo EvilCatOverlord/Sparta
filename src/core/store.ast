@@ -687,6 +687,103 @@
     [=:[.:depth:[M:sp_tabs:place]]:[C:sp_chain_depth:doc:place]]
     [X:place]]]
 
+; Rename a tab's display title in memory (caller saves the manifest).
+[F:sp_tab_rename@1:tab:i32:title:s:i32:
+  [Seq:
+    [I:[|:[<:tab:0]:[>=:tab:[.:ntabs:[M:sp_state:0]]]]:[X:0]:[N:]]
+    [=:[.:title:[M:sp_tabs:tab]]:title]
+    [X:1]]]
+
+; Rank of sibling `tab` among children of its parent under (order, index).
+[F:sp_tab_rank@4:tab:i32:i32:
+  [Seq:
+    [=:doc:[.:doc:[M:sp_tabs:tab]]]
+    [=:par:[.:parent:[M:sp_tabs:tab]]]
+    [=:d0:[.:first:[M:sp_docs:doc]]]
+    [=:dn:[.:count:[M:sp_docs:doc]]]
+    [=:ord:[.:ord:[M:sp_tabs:tab]]]
+    [=:r:0]
+    [L:j:i32:0:dn:
+      [Seq:
+        [=:q:[+:d0:j]]
+        [I:[&:[==:[.:parent:[M:sp_tabs:q]]:par]:[|:[<:[.:ord:[M:sp_tabs:q]]:ord]:[&:[==:[.:ord:[M:sp_tabs:q]]:ord]:[<:q:tab]]]]:
+          [=:r:[+:r:1]]
+          [N:]]]]
+    [X:r]]]
+
+; Move a tab one sibling slot up (dir=-1) or down (dir=+1). 1 if moved.
+[F:sp_tab_move@5:tab:i32:dir:i32:i32:
+  [Seq:
+    [I:[|:[<:tab:0]:[>=:tab:[.:ntabs:[M:sp_state:0]]]]:[X:0]:[N:]]
+    [=:doc:[.:doc:[M:sp_tabs:tab]]]
+    [=:par:[.:parent:[M:sp_tabs:tab]]]
+    [=:cnt:[C:sp_child_count:doc:par]]
+    [=:r:[C:sp_tab_rank:tab]]
+    [=:r2:[+:r:dir]]
+    [I:[|:[<:r2:0]:[>=:r2:cnt]]:[X:0]:[N:]]
+    [=:other:[C:sp_child_at:doc:par:r2]]
+    [=:oa:[.:ord:[M:sp_tabs:tab]]]
+    [=:ob:[.:ord:[M:sp_tabs:other]]]
+    [I:[!=:oa:ob]:
+      [Seq:
+        [=:[.:ord:[M:sp_tabs:tab]]:ob]
+        [=:[.:ord:[M:sp_tabs:other]]:oa]]
+      [I:[<:dir:0]:
+        [=:[.:ord:[M:sp_tabs:tab]]:[-:ob:1]]
+        [=:[.:ord:[M:sp_tabs:tab]]:[+:ob:1]]]]
+    [X:1]]]
+
+; Delete tab; its children are reparented to its parent. Shifts later tabs and
+; document ranges/parent indices. Caller saves the manifest.
+[F:sp_tab_delete@2:tab:i32:i32:
+  [Seq:
+    [I:[|:[<:tab:0]:[>=:tab:[.:ntabs:[M:sp_state:0]]]]:[X:0]:[N:]]
+    [=:doc:[.:doc:[M:sp_tabs:tab]]]
+    [=:par:[.:parent:[M:sp_tabs:tab]]]
+    [=:nt:[.:ntabs:[M:sp_state:0]]]
+    ; Reparent direct children first.
+    [L:i:i32:0:nt:
+      [Seq:
+        [I:[&:[!=:i:tab]:[==:[.:parent:[M:sp_tabs:i]]:tab]]:
+          [=:[.:parent:[M:sp_tabs:i]]:par]
+          [N:]]]]
+    ; Shift tabs after `tab` left one slot.
+    [L:k:i32:0:[-:nt:[+:tab:1]]:
+      [Seq:
+        [=:src:[+:[:+:tab:1]:k]]
+        [=:dst:[-:src:1]]
+        [=:[.:doc:[M:sp_tabs:dst]]:[.:doc:[M:sp_tabs:src]]]
+        [=:[.:id:[M:sp_tabs:dst]]:[.:id:[M:sp_tabs:src]]]
+        [=:[.:title:[M:sp_tabs:dst]]:[.:title:[M:sp_tabs:src]]]
+        [=:[.:file:[M:sp_tabs:dst]]:[.:file:[M:sp_tabs:src]]]
+        [=:[.:pid:[M:sp_tabs:dst]]:[.:pid:[M:sp_tabs:src]]]
+        [=:[.:parent:[M:sp_tabs:dst]]:[.:parent:[M:sp_tabs:src]]]
+        [=:[.:ord:[M:sp_tabs:dst]]:[.:ord:[M:sp_tabs:src]]]
+        [=:[.:kind:[M:sp_tabs:dst]]:[.:kind:[M:sp_tabs:src]]]
+        [=:[.:depth:[M:sp_tabs:dst]]:[.:depth:[M:sp_tabs:src]]]
+        [=:[.:body:[M:sp_tabs:dst]]:[.:body:[M:sp_tabs:src]]]
+        [=:pp:[.:parent:[M:sp_tabs:dst]]]
+        [I:[>:pp:tab]:
+          [=:[.:parent:[M:sp_tabs:dst]]:[-:pp:1]]
+          [N:]]]]
+    ; Shift later document ranges left.
+    [=:nd:[.:ndocs:[M:sp_state:0]]]
+    [L:d:i32:0:nd:
+      [Seq:
+        [=:f:[.:first:[M:sp_docs:d]]]
+        [I:[&:[!=:d:doc]:[>:f:tab]]:
+          [=:[.:first:[M:sp_docs:d]]:[-:f:1]]
+          [N:]]]]
+    [=:[.:count:[M:sp_docs:doc]]:[-:[.:count:[M:sp_docs:doc]]:1]]
+    [=:[.:ntabs:[M:sp_state:0]]:[-:nt:1]]
+    ; Depths may change for reparented children and their descendants.
+    [L:i:i32:0:[-:nt:1]:
+      [Seq:
+        [=:d:[.:doc:[M:sp_tabs:i]]]
+        [=:dp:[I:[>=:d:0]:[C:sp_chain_depth:d:i]:0]]
+        [=:[.:depth:[M:sp_tabs:i]]:[I:[<:dp:0]:0:dp]]]]
+    [X:1]]]
+
 ; Update a tab body and write its backing file. Returns 1 on success.
 [F:sp_tab_set_body@2:tab:i32:body:s:i32:
   [Seq:

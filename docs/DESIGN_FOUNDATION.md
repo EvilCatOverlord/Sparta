@@ -286,3 +286,32 @@ Debt visible or known:
   than a true centered dialog.
 - MSDF typography, light theme, responsive breakpoints and larger copy
   budgets remain the primary polish items for the next slice.
+
+---
+
+## 11. Slice-3 UI additions
+
+- **Top bar growth:** code pages add a secondary `Check` button before
+  `New Tab`; every page adds a secondary `Page` button opening the Page
+  Actions sheet. Breadcrumb fill region contracts but still fits three-level
+  paths at 1280 px.
+- **Page Actions sheet:** glass card in the body region with primary
+  `Rename Page`, secondary `Move Up` / `Move Down`, a **danger-token** delete
+  button (`danger` color 6 blended dark with red-tinted border), and subtle
+  `Cancel`. Delete uses a separate confirmation sheet showing the page title
+  and explaining child reparenting.
+- **Rename sheet:** same card/input treatment as New Tab; input is prefilled
+  with the current title and fully selected only at the data level (typing
+  appends; Backspace edits). Enter confirms rename as well as clicking Save.
+- **Compiler diagnostics:** failure summary renders as a single `!! ...` row
+  above the code body using the same white text (danger tint awaits colored
+  glyphs); page meta switches to `COMPILER OK` / `COMPILER ERRORS` /
+  `CHECKER UNAVAILABLE` when a check applies to the current tab. Editing
+  invalidates compiler status and falls back to instant `SYNTAX OK` /
+  `N ISSUES` structural meta until the next check.
+- **Copy/paste/auto-indent:** no new visuals; behavior only via standard
+  Ctrl+C/X/V and Enter; selection is still caret-only visually.
+
+Remaining in this area: visible selection treatment, system clipboard,
+debounced idle compile with all diagnostics, color/weight for error states,
+and MSDF typography so code and prose stop sharing the HUD pixel font.

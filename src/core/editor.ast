@@ -484,6 +484,38 @@
     [C:ptr_store32:bp:8:[+:at:n]]
     [X:1]]]
 
+[F:ed_range_text@5:bp:i64:start:i32:end:i32:s:
+  [Seq:
+    [=:a:start]
+    [=:b:end]
+    [=:n:[C:ptr_load32:bp:0]]
+    [I:[<:a:0]:[=:a:0]:[N:]]
+    [I:[>:b:n]:[=:b:n]:[N:]]
+    [I:[>=:a:b]:[X:[Ch:]]:[N:]]
+    [=:tx:[C:ptr_load64:bp:24]]
+    [=:out:[Ch:]]
+    [L:i:i32:a:b:
+      [=:out:[C:cat:out:[C:chr:[C:ptr_load8:tx:i]]]]]
+    [X:out]]]
+
+; Insert a newline plus the leading spaces of the caret's current line.
+[F:ed_enter_auto@9:bp:i64:i32:
+  [Seq:
+    [=:c:[C:ed_caret:bp]]
+    [=:ls:[C:ed_line_start_of:bp:c]]
+    [=:tx:[C:ptr_load64:bp:24]]
+    [=:n:0]
+    [L:it:i32:0:16384:
+      [I:[<:[+:ls:n]:c]:
+        [I:[==:[C:ptr_load8:tx:[+:ls:n]]:32]:
+          [=:n:[+:n:1]]
+          [N:]]
+        [N:]]]
+    [=:sp:[Ch:]]
+    [L:k:i32:0:n:
+      [=:sp:[C:cat:sp:[Ch:32]]]]
+    [X:[C:ed_insert_str:bp:[C:cat:[Ch:10]:sp]]]]]
+
 [F:ed_insert_char@9:bp:i64:ch:i32:i32:
   [X:[C:ed_insert_str:bp:[C:chr:ch]]]]
 

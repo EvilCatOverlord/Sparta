@@ -1,6 +1,6 @@
 # Sparta Specification
 
-**Status:** living specification — slice 2 implemented 2026-12-19
+**Status:** living specification — slice 3 first pass implemented 2026-12-19
 **Repo:** `Sparta` (private; no license chosen yet)
 **Siblings used as dependencies:** `AsterismLang`, `Accretion`, `Nebula (Graphics API)`
 
@@ -158,6 +158,16 @@ target document's range at `insert_at = doc.first + doc.count`. A
 regression suite (`tests/test_store_tabs.ast`) verifies shifted ranges and
 manifest saves across three loaded documents.
 
+**Rename / reorder / delete.** `sp_tab_rename` updates only the display title;
+`sp_tab_move(dir)` swaps (order, manifest index) rank with the adjacent
+sibling, nudging order by ±1 on equal-order ties; `sp_tab_delete` reparents
+direct children to the deleted tab's parent, shifts later tabs left,
+decrements shifted parent indices and later documents' `first`, lowers the
+owning document's count and total tab count, then **recomputes cached depths
+for all remaining tabs** (`sp_chain_depth`) because descendants of
+reparented children change level. Tests cover rename, sibling reorder,
+delete-with-reparent across three docs, and save/reload.
+
 ### 3.3 Persistence behavior
 
 - Every edit calls `sp_tab_set_body`: writes the tab file immediately
@@ -184,10 +194,13 @@ A pointer-owned buffer (`ed_create`) with no global state:
 ```
 
 Operations: set/text/len, line/column geometry (`ed_line_start`, `ed_end`,
-`ed_line_text`, `ed_line_count`, caret line/col), file load/save, insert
-string/char/newline/spaces, backspace/delete, select-all/selection delete,
-caret move left/right (char or word), up/down preserving column, home/end,
-document start/end, page up/down, checkpoint before mutations, undo/redo.
+`ed_line_text`, `ed_line_count`, caret line/col), range text extraction, file
+load/save, insert string/char/newline/spaces, auto-indent newline
+(`ed_enter_auto` inserts newline + current leading spaces), backspace/delete,
+select-all/selection delete, caret move left/right (char or word), up/down
+preserving column, home/end, document start/end, page up/down, checkpoint
+before mutations, undo/redo. App-level internal clipboard stores selected
+range text and inserts it back; selection replacement works.
 Every mutating edit pushes the pre-edit snapshot, clears redo, and performs
 one full-buffer snapshot restore on undo/redo. New edits after undo clear
 redo.
@@ -258,7 +271,7 @@ with Clear.
 | Key | Hub | Document preview | Document edit | Modal |
 |---|---|---|---|---|
 | printable | edits search query | — | inserts char (Shift = symbols/uppercase) | edits title |
-| Enter | opens first search hit | — | inserts newline | confirms (Markdown tab / doc) |
+| Enter | opens first search hit | — | inserts auto-indented newline | confirms (Markdown tab / doc / rename) |
 | Backspace | edits query | — | deletes previous byte/selection | edits title |
 | Delete | — | — | deletes byte/selection | — |
 | Tab | cycles focus | cycles focus | inserts 2 spaces | cycles focus |
@@ -267,6 +280,7 @@ with Clear.
 | Ctrl+Left / Right | — | — | word caret motion | — |
 | Ctrl+Home / End | — | — | document start/end | — |
 | Ctrl+A | — | — | select all (buffer-level; no highlight) | — |
+| Ctrl+C / X / V | — | — | internal clipboard copy / cut / paste | — |
 | Ctrl+Z | — | — | undo + autosave | — |
 | Ctrl+Y / Ctrl+Shift+Z | — | — | redo + autosave | — |
 | Ctrl+S | — | — | save | — |
@@ -294,8 +308,16 @@ Each rebuild zeroes a 2048-byte map from retained node id to `(action,arg)`:
 | 13 | cancel modal |
 | 20 | editor caret to byte offset (`arg`) |
 | 21 | jump to diagnostic line (`arg` = 1-based line) |
+| 22 | run authoritative compiler check (code pages) |
+| 23 | confirm rename |
+| 24 | confirm delete page |
+| 25 | open Page Actions sheet |
+| 26 | open Rename sheet |
+| 27 / 28 | move current page up / down among siblings |
+| 29 | open Delete confirmation sheet |
 
-While a modal is open only its confirm/cancel actions are accepted.
+Modal ids: 1 New Tab, 2 New Document, 3 Page Actions, 4 Rename, 5 Delete confirm.
+While a modal is open only its own confirm/cancel/action codes are accepted.
 
 ---
 
@@ -352,23 +374,37 @@ of animating.
 
 ## 7. Asterism mode
 
-**Implemented now (structural, local):**
-- `ast_create` result buffer, `ast_check_into`, `ast_count`, `ast_line`,
-  `ast_col`, `ast_code`, `ast_msg`.
-- Ignores `;` comments to end of line; bracket stack catches unmatched
-  `]` and unclosed `[` with line/column.
-- Runs on each Asterism page build/keystroke (including comments during
-  editing), surfaced in page meta and diagnostics rows; click jumps to line.
+**Implemented now:**
+- **Structural checker (local, instant):** pointer-owned result buffer via
+  `ast_create` / `ast_check_into` (no global regions; avoids compiler region
+  conflict); ignores `;` line comments; bracket stack catches unmatched `]`
+  and unclosed `[` with line/column. Runs on every Asterism page rebuild
+  (including while editing). Meta shows `SYNTAX OK` / `N ISSUES`; up to 5
+  rows show `! LINE r:c - message`; click jumps to the line in edit mode.
+- **Authoritative compiler check:** `spa_compile_check` runs the real
+  `deps/asterism/bin/asterism-s2 <file> <tmp.out>` through `/bin/sh -c`
+  (`proc_spawn` + `wait_status`), with single-quoted paths and per-PID temp
+  log/output files unlinked afterward. Log is parsed for `__SPARTA_EXIT:0`;
+  on failure the first `[ERR:...]` and `[FAIL:...]` lines become a compact
+  `!! COMPILER ...` summary. Triggered on opening a code tab, toggling
+  Preview on a code tab, or pressing `Check`; edits invalidate compiler
+  status while structural checks remain instant. Meta shows `COMPILER OK` /
+  `COMPILER ERRORS` / `CHECKER UNAVAILABLE`; a missing compiler binary is
+  handled cleanly.
+- **Page actions:** Rename (display title only), Move Up/Move Down among
+  siblings, Delete with confirmation and child reparenting; deleting a
+  document's only remaining tab is refused.
+- **Editing ergonomics:** auto-indent newline, internal clipboard
+  copy/cut/paste over selection, undo/redo, autosave.
 
-**Planned (authoritative + editor depth):**
-- Bridge to `asterism-s2` checks on save/idle for phase/type/full parser
-  diagnostics (`[ERR:<code>] [PHASE:<phase>] [FILE:<path>] [FAIL:<detail>]`),
-  replacing/augmenting the structural check without blocking typing.
-- Tolerant incremental parse tree with form/call awareness, bracket
-  matching, folds, facet colorization (requires colored glyph/text layer).
-- Full editing ergonomics: visible selection highlight, clipboard
-  cut/copy/paste, IME, mouse drag selection, word delete, auto-indent,
-  search-in-page, autosave debounce / atomic temp+rename writes, file watcher.
+**Planned (editor depth):**
+- Automatic debounced compiler checks on edit idle (today on Preview / Check
+  / open code tab); full multi-diagnostic list (only first error summarized);
+  colored facets/squiggles (requires colored glyph/text layer).
+- Tolerant incremental parse tree with form/call awareness, bracket matching,
+  folds.
+- Visible selection highlight, system clipboard, IME, mouse drag selection,
+  word delete, search-in-page, atomic temp+rename writes, file watcher.
 
 ---
 
@@ -399,47 +435,49 @@ By explicit user direction AI waits until the app is largely complete.
 |---:|---|---|
 | 1 | Spec + repo skeleton + headless store/search + native hub/document preview UI | **done** (2026-12-19) |
 | 2 | Multiline editor core, Markdown source+preview, autosave, undo/redo, shortcuts, New Tab / New Document, structural Asterism diagnostics, tab-insertion fix | **done** (2026-12-19) |
-| 3 | Editor/Asterism depth: authoritative `asterism-s2` diagnostics, facets/color, selection highlight, clipboard, IME, atomic writes, file watching, rename/move/delete tabs, dynamic wrapping/responsive polish | next |
+| 3 | Authoritative `asterism-s2` checks, auto-indent, internal clipboard, rename/move/delete page actions with depth-safe reparenting | **first pass done** (2026-12-19) |
+| 3b | Editor depth/polish: visible selection highlight, system clipboard + IME, debounced idle compiler check + multi-diagnostics, facets/color, atomic writes, file watching, MSDF typography, responsive layout | next |
 | 4 | Repository/code workspaces + CosmOS portability pass | planned |
 | 5 | AI panel (deferred want): GUI provider/model settings, effort levels, transport, streaming | after app largely complete |
 
-### Slice 2 acceptance (current)
+### Slice 3 first-pass acceptance (current)
 
 - `tools/build.sh` compiles app + 4 test binaries.
 - `tools/check.sh` passes:
-  - `test_core` — load, tree ordering/depth, search ranking/case folding,
-    malformed manifest codes/rollback, create/save/reload round-trip.
-  - `test_editor` — geometry, motion, word/page, selection, middle insert
-    tail shift, undo/redo chain, file round-trip.
-  - `test_store_tabs` — adding a tab to doc 0 with 3 docs loaded shifts
-    doc1/doc2 ranges + parent indices, saves all manifests, reloads intact.
-  - `test_asterism` — valid, unmatched closing, nested unclosed ordering,
-    comment ignoring.
-  - app `--probe`, `--ui-test` — cards, search typing/backspace, open doc,
-    edit toggle, Shift+X insert, undo/redo shortcuts, End/!/Backspace,
-    preview toggle, New Tab modal typing + Enter creation, New Document
-    modal typing + Enter creation, disk files present.
-- `tools/check.sh --gpu` renders 8 offscreen Vulkan frames (hub, search,
-  document, Asterism preview, editor, Asterism edit, New Tab modal, New
-  Document modal) with readback sizes checked.
-- Live Wayland smoke run `tools/run.sh 3` exits 0.
+  - `test_core` — load, tree ordering/depth, search ranking, malformed
+    manifests/rollback, create/save/reload round-trip.
+  - `test_editor` — geometry, motion, word/page, selection, range text,
+    middle insert tail shift, auto-indent newline, undo/redo, file round-trip.
+  - `test_store_tabs` — tab insertion shift across docs, rename, sibling
+    reorder, delete with reparent + depth recompute, reload intact.
+  - `test_asterism` — valid, unmatched closing, nested unclosed, comments.
+  - app `--ui-test` — cards/search/edit/undo/redo, internal clipboard
+    copy+paste over selection, New Tab & New Document, Page menu rename,
+    child creation, delete parent with reparenting, real compiler check on a
+    code page (valid -> insert stray `]` -> compiler errors -> remove ->
+    compiler OK).
+- `tools/check.sh --gpu` renders 8 offscreen Vulkan frames.
+- Live Wayland smoke run exits 0.
 
 ---
 
 ## 10. Known limitations / next risks
 
-1. **Asterism check is structural only** (brackets/comments), not the
-   authoritative compiler; no colors/facets yet.
+1. **Asterism compiler checks are on-demand** (open code page, Preview,
+   Check), not debounced on edit idle; only the first `[ERR]/[FAIL]` pair is
+   summarized; no colored squiggles/facets yet. Structural checks are instant.
 2. **Bitmap HUD font + 512 glyph cap** remains the biggest visual gap to
    Tauri-grade polish; MSDF layer needed.
-3. **Editor depth:** no visible selection highlight (buffer supports
-   selection, typing/delete replaces it, but UI renders only caret), no
-   clipboard, no IME, no mouse drag selection, Tab inserts spaces instead
-   of moving focus in edit mode, click places caret at wrapped chunk start
-   not exact column, no auto-indent, fixed wrap widths (88 code / 84 body /
-   58 headings), buffer capped at 16 KiB, undo snapshots full-buffer.
-4. **Persistence:** not atomic, no file watcher/external-change handling,
-   no rename/move/delete tab UI, no unsaved indicator (autosave every edit).
+3. **Editor depth:** internal clipboard only (not system clipboard), no
+   visible selection highlight (buffer supports selection, copy/cut/paste
+   works, but UI renders only caret), no IME, no mouse drag selection, Tab
+   inserts spaces instead of moving focus in edit mode, click places caret
+   at wrapped chunk start not exact column, fixed wrap widths (88 code / 84
+   body / 58 headings), buffer capped at 16 KiB, undo snapshots full-buffer.
+   Auto-indent matches leading spaces only (no bracket-aware indent).
+4. **Persistence:** not atomic, no file watcher/external-change handling, no
+   delete of a document's last tab (refused), no unsaved indicator (autosave
+   every edit). Rename changes display title only, not file path.
 5. **Dynamic counts/list growth:** hub card row tested visually with 3-4
    docs; many docs/very long titles will overflow fixed layout. Search still
    linear scan with fixed capacities.

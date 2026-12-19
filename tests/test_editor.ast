@@ -118,6 +118,19 @@
     [C:ed_backspace:bp]
     [=:fails:[+:[C:t_s:[C:ed_text:bp]:[Ch:\97\88\98\99\92\110\100\101\102]:[Ch:\109\105\100\100\108\101\32\98\97\99\107\115\112\97\99\101]]:fails]]
 
+    ; Selection range text, auto-indent, and insertion at the start.
+    [C:ed_set_text:bp:[Ch:\97\98\99\92\110\100\101\102]]
+    [C:ed_select_all:bp]
+    [=:fails:[+:[C:t_s:[C:ed_range_text:bp:[C:ed_sel_start:bp]:[C:ed_sel_end:bp]]:[Ch:\97\98\99\92\110\100\101\102]:[Ch:\114\97\110\103\101\32\116\101\120\116]]:fails]]
+    [C:ed_set_text:bp:[Ch:\32\32\105\110\100\101\110\116\101\100]]
+    [C:ed_doc_end:bp:0]
+    [C:ed_enter_auto:bp]
+    [C:ed_insert_str:bp:[Ch:\110\101\120\116]]
+    [=:fails:[+:[C:t_s:[C:ed_text:bp]:[Ch:\32\32\105\110\100\101\110\116\101\100\10\32\32\110\101\120\116]:[Ch:\97\117\116\111\32\105\110\100\101\110\116]]:fails]]
+    [C:ed_set_text:bp:[Ch:\97\98\99]]
+    [C:ed_insert_char:bp:88]
+    [=:fails:[+:[C:t_s:[C:ed_text:bp]:[Ch:\88\97\98\99]:[Ch:\105\110\115\101\114\116\32\97\116\32\122\101\114\111]]:fails]]
+
     ; Page motion, doc start.
     [C:ed_set_text:bp:[Ch:\97\10\98\10\99\10\100]]
     [C:ed_page_down:bp]
