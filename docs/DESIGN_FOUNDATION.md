@@ -868,6 +868,51 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   asserts a positive scroll offset, selection beyond byte 60, and positive
   scroll offset retained after drag-end + rebuild (`autoscroll=1`), then
   deletes the file. All 23 GPU frames remain pixel-identical to slice 4j.
-- **Debt:** double-click selects words only (no triple-click line selection
-  or word-drag); auto-scroll is discrete per 40 ms frame with no inertia;
-  system clipboard/IME, MSDF typography and the CosmOS Ring-3 backend remain.
+- **Debt:** auto-scroll is discrete per 40 ms frame with no inertia; system
+  clipboard/IME, MSDF typography and the CosmOS Ring-3 backend remain.
+  (Triple-click line selection and word-granularity drag landed in slice 4l;
+  see section 27.)
+
+
+---
+
+## 27. Slice-4l selection model: Shift+click, word drag, triple-click line
+
+- **Shift+click range extension:** live pointer-down now calls
+  `spa_editor_pointer_down_mod(ap, hit, px, py, now_ms, shift)` where Shift
+  comes from `nrt_wl_kbd_mods(wl)` bit 1. When Shift is held on an editor
+  chunk hit, it maps the pointer to the exact offset and calls
+  `ed_set_caret_keep` so the existing selection anchor stays fixed while the
+  caret jumps to the click, then enters char-drag state 1. The click sample
+  is cleared so a shifted click never counts toward double/triple click.
+- **Click-count state:** the click sample now stores a count at `ap+304`
+  beside the last time and f32 coordinates. Same-point presses within 420 ms
+  and 6 px increment the count (2 = word, 3 = line). Double-click success
+  keeps the sample at count 2 so a third press still in the window becomes a
+  triple click; triple-click and shifted clicks reset the sample to -1/0.
+- **Word-granularity drag:** double-click selects the ASCII word
+  (alnum + `_`/`-`) via `spa_editor_word_at`, which stores the word bounds as
+  drag anchors at `ap+308/+312` and selects it. Drag state 2 then uses
+  `spa_editor_drag_move` to map the pointer, find the word under it (or the
+  byte immediately after a word's last byte), and select
+  `min(anchor_start, word_start) .. max(anchor_end, word_end)` in either
+  direction; movement over whitespace leaves the selection unchanged and
+  moving back over the original word shrinks to that word. Drag auto-scroll
+  now accepts state 1 or 2, so word drags also scroll at clip edges.
+- **Triple-click line selection:** the third same-point press calls
+  `spa_editor_select_line`, which resolves the 0-based line at the pointer,
+  computes `ed_line_start`/`ed_line_end_of`, includes the trailing newline
+  when present, and selects the whole line (state 3). State 3 ignores drag
+  movement and `spa_editor_drag_end` clears state 2/3 without remapping so
+  the selection survives button-up while the click is suppressed.
+- **Verification:** `--ui-test` checks Shift+click from caret 20 to 26 gives
+  `" keeps"`; double-click selects `"Sparta"` at state 2; word-drag to the
+  end of `"keeps"` extends to `"Sparta keeps"` (14..26) and persists after
+  button-up; third click within 420 ms selects line 3 bytes 14..66 (52 chars,
+  starts with `S`, ends in newline) at state 3, then states clear to 0
+  (`shift=1 dblclick=1 wordrag=1 triple=1`). Repo autoscroll and all prior
+  tests remain passing. All 23 GPU frames remain pixel-identical.
+- **Debt:** word rules are ASCII alnum/`_`/`-` only; triple-click selects a
+  line but does not enter line-granularity drag; multi-click tolerates only
+  6 px pointer drift and 420 ms gaps; system clipboard/IME, MSDF typography
+  and the CosmOS Ring-3 backend remain.

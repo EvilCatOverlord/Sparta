@@ -1,6 +1,6 @@
 # Sparta → CosmOS portability pass
 
-Status: **slice 4k boundary audit (2026-12-19)**. Sparta still ships as a Linux
+Status: **slice 4l boundary audit (2026-12-19)**. Sparta still ships as a Linux
 Wayland + Vulkan executable; this pass names and guards the OS boundaries so a
 CosmOS Ring-3 target can replace them without forking the document/editor/UI
 logic. `tools/portability_check.py` enforces the boundaries during
@@ -114,9 +114,11 @@ Current report (`python3 tools/portability_check.py --report`):
   either; they should be designed against the CosmOS input service rather
   than adding more Wayland-only code. Pointer drag selection, exact-column
   mouse caret, double-click word selection, and drag auto-scroll are
-  app-level logic over the existing pointer move/down/up events plus the
-  button event timestamp (`nrt_wl_btn_time`; no new Wayland protocol), so
-  CosmOS only needs to feed the same pointer coordinates/edges/timestamps.
+  Shift+click, word-granularity drag, and triple-click line selection are
+  likewise app-level logic over the existing pointer move/down/up events,
+  the button event timestamp (`nrt_wl_btn_time`), and keyboard modifier state
+  (`nrt_wl_kbd_mods`; no new Wayland protocol), so CosmOS only needs to feed
+  the same pointer coordinates/edges/timestamps and modifier snapshot.
 - The static audit is intentionally conservative; `--report` prints the live
   boundary inventory used when wiring a CosmOS backend.
 
