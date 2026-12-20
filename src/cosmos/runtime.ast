@@ -3,9 +3,11 @@
 ; AsterismLang `--emit-ring0-object` lowers string/pointer/filesystem builtins
 ; to `rt_*` runtime symbols supplied by the target OS. This module supplies
 ; the symbols Sparta's pure core modules need using only CosmOS Ring-3
-; syscalls (SYS_VM_RESERVE for the heap), plus a bounded in-RAM filesystem
-; used as the first headless CosmOS storage adapter before native RDFS v2
-; persistence. Zero POSIX, zero libc, zero Wayland.
+; syscalls (SYS_VM_RESERVE for the heap, SYS_IPC_CALL/SYS_SHM_OP to the
+; rdfs_srv capability) plus a bounded filesystem whose state is checkpointed
+; to RDFS v2 Object 3 through the 64 KiB SHM transfer window and committed with
+; TXG_COMMIT (fsync_path is the durability point). Zero POSIX, zero libc, zero
+; Wayland.
 ;
 ; Linked in the same ring0 object as the core modules so local fixups bind
 ; directly and one `asterism_ring0_init_strings` exists per ELF.
@@ -13,6 +15,8 @@
 [Ext:sys_log:i64:i64]
 [Ext:sys_log_str:i64:i64:i64]
 [Ext:sys_vm_reserve:i64:i64:i64:i64]
+[Ext:sys_ipc_call:i64:i64:i64:i64]
+[Ext:sys_shm_op:i64:i64:i64:i64]
 
 ; 64 MiB demand-paged ring-3 arena (0x8300000000).
 [D:RtAllocSt:[base:i64][cur:i64][cap:i64][ready:i32]]
@@ -71,6 +75,23 @@
 ; Ring-0 object mode disables managed region residency guards; accept
 ; activation requests without touching memory.
 [F:rt_region_activate@30:rid:i64:mode:i64:i64:[X:1]]
+
+[F:rfs_zero@30:dst:i64:n:i64:i64:
+  [Seq:
+    [L:i:i64:0:n:[C:ptr_store8:dst:i:0]]
+    [X:1]]]
+
+[F:rfs_memcpy_raw@30:dst:i64:src:i64:n:i64:i64:
+  [Seq:
+    [L:i:i64:0:n:[C:ptr_store8:dst:i:[C:ptr_load8:src:i]]]
+    [X:1]]]
+
+[F:rfs_rd32@30:p:i64:off:i64:i64:[X:[C:ptr_load32:p:off]]]
+
+[F:rfs_wr32@30:p:i64:off:i64:v:i64:i64:
+  [Seq:
+    [C:ptr_store32:p:off:v]
+    [X:1]]]
 
 [F:rfs_bytes_eq@30:a:i64:b:i64:i64:
   [Seq:
@@ -143,7 +164,7 @@
 
 ; ---- Bounded in-RAM filesystem (128 entries, 32 open handles, 64 KiB/file) ----
 
-[D:RfsHdr:[n:i32][ready:i32]]
+[D:RfsHdr:[n:i32][ready:i32][xva:i64][xshm:i64][rdfs:i32][dirty:i32]]
 [R:rfs_hdr:1:RfsHdr]
 [D:RfsI32:[v:i32]]
 [D:RfsI64:[v:i64]]
@@ -179,7 +200,171 @@
       [I:[==:[C:ptr_load8:child:j]:47]:[X:0]:[N:]]]
     [X:1]]]
 
-[F:rfs_init@32:void:
+; Snapshot entry validation: kind 1/2, path length 1..240 (NUL included),
+; data 0..65536, and payload within object size.
+[F:rfs_ent_ok@30:k:i64:pl:i64:dl:i64:pp:i64:sz:i64:i64:
+  [Seq:
+    [I:[|:[<:k:1]:[>:k:2]]:[X:0]:[N:]]
+    [I:[|:[<:pl:1]:[>:pl:241]]:[X:0]:[N:]]
+    [I:[|:[<:dl:0]:[>:dl:65536]]:[X:0]:[N:]]
+    [I:[>:[:+:pp:[+:pl:dl]]:sz]:[X:0]:[N:]]
+    [X:1]]]
+
+; Load the persisted Sparta FS snapshot from RDFS v2 Object 3 (if handle 0 is
+; rdfs_srv and Object 3 carries a valid SPFS v1 header). Attaches the 64 KiB
+; SHM window once; failures leave the in-RAM FS empty/usable.
+[F:rfs_load@34:void:
+  [Seq:
+    [I:[==:[.:rdfs:[M:rfs_hdr:0]]:1]:[X:]:[N:]]
+    [I:[!=:[C:sys_ipc_call:0:0:0]:1380206130]:[X:]:[N:]]
+    [=:xh:[C:sys_ipc_call:0:10:0]]
+    [I:[<:xh:0]:[X:]:[N:]]
+    [=:xv:550829555712]
+    [I:[!=:[C:sys_shm_op:1:xh:xv]:xv]:[X:]:[N:]]
+    [=:[.:xva:[M:rfs_hdr:0]]:xv]
+    [=:[.:xshm:[M:rfs_hdr:0]]:xh]
+    [=:[.:rdfs:[M:rfs_hdr:0]]:1]
+    [=:sz:[C:sys_ipc_call:0:[|:[<<:3:8]:13]:0]]
+    [I:[|:[<=:sz:16]:[>:sz:1048576]]:[X:]:[N:]]
+    [=:buf:[C:ptr_alloc:[+:sz:65536]]]
+    [I:[==:buf:0]:[X:]:[N:]]
+    [=:off:0]
+    [=:blk:0]
+    [=:blocks:[/:[+:sz:4095]:4096]]
+    [=:go:1]
+    [L:k:i64:0:64:
+      [I:[&:[==:go:1]:[<:blk:blocks]]:
+        [Seq:
+          [=:remb:[-:blocks:blk]]
+          [=:nb:[I:[>:remb:16]:16:remb]]
+          [=:rc:[C:sys_ipc_call:0:[|:[<<:3:8]:12]:[|:[<<:blk:16]:nb]]]
+          [I:[!=:rc:0]:
+            [=:go:0]
+            [Seq:
+              [=:cntb:[*:nb:4096]]
+              [C:rfs_memcpy_raw:[+:buf:off]:xv:cntb]
+              [=:off:[+:off:cntb]]
+              [=:blk:[+:blk:nb]]]]]]]
+    [I:[==:go:0]:[X:]:[N:]]
+    [I:[!=:[C:rfs_rd32:buf:0]:1397117011]:[X:]:[N:]]
+    [I:[!=:[C:rfs_rd32:buf:4]:1]:[X:]:[N:]]
+    [=:cnt:[C:rfs_rd32:buf:8]]
+    [I:[>:cnt:128]:[X:]:[N:]]
+    [=:pos:16]
+    [=:idx:0]
+    [=:ok:1]
+    [L:e:i64:0:128:
+      [I:[&:[==:ok:1]:[<:idx:cnt]]:
+        [Seq:
+          [=:kk:[C:rfs_rd32:buf:pos]]
+          [=:pl:[C:rfs_rd32:buf:[+:pos:4]]]
+          [=:dl:[C:rfs_rd32:buf:[+:pos:8]]]
+          [=:pp:[+:pos:12]]
+          [I:[==:[C:rfs_ent_ok:kk:pl:dl:pp:sz]:1]:
+            [Seq:
+              [=:ei:[C:rfs_add:[+:buf:pp]:kk]]
+              [I:[<:ei:0]:
+                [=:ok:0]
+                [Seq:
+                  [I:[!=:kk:2]:
+                    [N:]
+                    [Seq:
+                      [I:[<=:dl:0]:
+                        [N:]
+                        [Seq:
+                          [=:dbuf:[C:ptr_alloc:65536]]
+                          [I:[==:dbuf:0]:
+                            [=:ok:0]
+                            [Seq:
+                              [C:rfs_memcpy_raw:dbuf:[+:buf:[+:pp:pl]]:dl]
+                              [=:[.:v:[M:rfs_data:ei]]:dbuf]
+                              [=:[.:v:[M:rfs_cap:ei]]:65536]
+                              [=:[.:v:[M:rfs_dlen:ei]]:dl]]]]]]]
+                  [I:[==:ok:1]:
+                    [Seq:
+                      [=:pos:[+:pp:[+:pl:dl]]]
+                      [=:idx:[+:idx:1]]]
+                    [N:]]]]
+              ]
+            [=:ok:0]]]]]
+    [I:[|:[==:ok:0]:[!=:idx:cnt]]:
+      [Seq:
+        [=:[.:n:[M:rfs_hdr:0]]:1]
+        [X:]]]
+    [=:[.:dirty:[M:rfs_hdr:0]]:0]
+    [X:]]]
+
+; Serialize all live entries (root skipped) and write RDFS v2 Object 3 through
+; the 64 KiB SHM window in up-to-16-block chunks, then TXG_COMMIT.
+[F:rfs_save@35:i64:
+  [Seq:
+    [I:[==:[.:rdfs:[M:rfs_hdr:0]]:0]:[X:0]:[N:]]
+    [=:n:[.:n:[M:rfs_hdr:0]]]
+    [=:total:16]
+    [=:cnt:0]
+    [L:i:i64:1:n:
+      [I:[!=:[.:v:[M:rfs_kind:i]]:0]:
+        [Seq:
+          [=:total:[+:[+:total:12]:[+:[.:v:[M:rfs_plen:i]]:[+:1:[.:v:[M:rfs_dlen:i]]]]]]
+          [=:cnt:[+:cnt:1]]]
+        [N:]]]
+    [I:[>:total:1048576]:[X:0]:[N:]]
+    [=:buf:[C:ptr_alloc:total]]
+    [I:[==:buf:0]:[X:0]:[N:]]
+    [C:rfs_wr32:buf:0:1397117011]
+    [C:rfs_wr32:buf:4:1]
+    [C:rfs_wr32:buf:8:cnt]
+    [C:rfs_wr32:buf:12:0]
+    [=:pos:16]
+    [L:i:i64:1:n:
+      [I:[!=:[.:v:[M:rfs_kind:i]]:0]:
+        [Seq:
+          [=:kk:[.:v:[M:rfs_kind:i]]]
+          [=:plen:[.:v:[M:rfs_plen:i]]]
+          [=:pl:[+:plen:1]]
+          [=:dl:[.:v:[M:rfs_dlen:i]]]
+          [C:rfs_wr32:buf:pos:kk]
+          [C:rfs_wr32:buf:[+:pos:4]:pl]
+          [C:rfs_wr32:buf:[+:pos:8]:dl]
+          [=:pp:[+:pos:12]]
+          [C:rfs_memcpy_raw:[+:buf:pp]:[.:v:[M:rfs_path:i]]:pl]
+          [I:[>:dl:0]:
+            [C:rfs_memcpy_raw:[+:buf:[+:pp:pl]]:[.:v:[M:rfs_data:i]]:dl]
+            [N:]]
+          [=:pos:[+:pp:[+:pl:dl]]]]
+        [N:]]]
+    [=:xv:[.:xva:[M:rfs_hdr:0]]]
+    [=:blocks:[/:[+:total:4095]:4096]]
+    [=:blk:0]
+    [=:off:0]
+    [=:go:1]
+    [L:k:i64:0:64:
+      [I:[&:[==:go:1]:[<:blk:blocks]]:
+        [Seq:
+          [=:remb:[-:blocks:blk]]
+          [=:nb:[I:[>:remb:16]:16:remb]]
+          [=:cntb:[*:nb:4096]]
+          [C:rfs_zero:xv:cntb]
+          [=:rem:[-:total:off]]
+          [=:cp:[I:[>:rem:cntb]:cntb:rem]]
+          [C:rfs_memcpy_raw:xv:[+:buf:off]:cp]
+          [=:m0:[+:[<<:3:8]:11]]
+          [=:m1:[|:[<<:blk:16]:nb]]
+          [=:rc:[C:sys_ipc_call:0:m0:m1]]
+          [I:[==:rc:0]:
+            [Seq:
+              [=:blk:[+:blk:nb]]
+              [=:off:[+:off:cntb]]]
+            [Seq:
+              [=:go:0]]]]
+        [N:]]]
+    [I:[==:go:0]:[X:0]:[N:]]
+    [=:gen:[C:sys_ipc_call:0:8:0]]
+    [I:[<=:gen:0]:[X:0]:[N:]]
+    [=:[.:dirty:[M:rfs_hdr:0]]:0]
+    [X:1]]]
+
+[F:rfs_init@36:void:
   [Seq:
     [I:[!=:[.:ready:[M:rfs_hdr:0]]:0]:[X:]:[N:]]
     [=:[.:n:[M:rfs_hdr:0]]:1]
@@ -190,10 +375,12 @@
     [=:[.:v:[M:rfs_path:0]]:[C:rfs_copy_str:[C:str_ptr:[Ch:\47]]:1]]
     [=:[.:v:[M:rfs_data:0]]:0]
     [L:k:i64:0:32:[=:[.:v:[M:rfs_hidx:k]]:-1]]
+    [C:rfs_load]
+    [=:[.:dirty:[M:rfs_hdr:0]]:0]
     [=:[.:ready:[M:rfs_hdr:0]]:1]
     [X:]]]
 
-[F:rfs_ensure@33:void:
+[F:rfs_ensure@37:void:
   [I:[!=:[.:ready:[M:rfs_hdr:0]]:0]:[N:]:[C:rfs_init]]]
 
 [F:rfs_find@32:path:i64:i64:
@@ -218,7 +405,7 @@
           [N:]]]]
     [X:0]]]
 
-[F:rfs_add@34:path:i64:kind:i64:i64:
+[F:rfs_add@33:path:i64:kind:i64:i64:
   [Seq:
     [=:n:[.:n:[M:rfs_hdr:0]]]
     [=:slot:-1]
@@ -240,11 +427,12 @@
     [=:[.:v:[M:rfs_cap:slot]]:0]
     [=:[.:v:[M:rfs_path:slot]]:pp]
     [=:[.:v:[M:rfs_data:slot]]:0]
+    [=:[.:dirty:[M:rfs_hdr:0]]:1]
     [X:slot]]]
 
 ; ---- Exported builtin-compatible runtime helpers ----
 
-[F:rt_stat_mode@35:path:i64:follow:i64:i64:
+[F:rt_stat_mode@38:path:i64:follow:i64:i64:
   [Seq:
     [C:rfs_ensure]
     [=:idx:[C:rfs_find:path]]
@@ -253,7 +441,7 @@
     [I:[==:[.:v:[M:rfs_kind:idx]]:2]:[X:32768]:[N:]]
     [X:-1]]]
 
-[F:rt_mkdir@35:path:i64:mode:i64:i64:
+[F:rt_mkdir@38:path:i64:mode:i64:i64:
   [Seq:
     [C:rfs_ensure]
     [I:[>=:[C:rfs_find:path]:0]:[X:0]:[N:]]
@@ -261,7 +449,7 @@
     [I:[<:[C:rfs_add:path:1]:0]:[X:0]:[N:]]
     [X:1]]]
 
-[F:rt_dirent@35:path:i64:index:i64:i64:
+[F:rt_dirent@38:path:i64:index:i64:i64:
   [Seq:
     [C:rfs_ensure]
     [=:di:[C:rfs_find:path]]
@@ -293,7 +481,7 @@
         [N:]]]
     [X:[C:str_ptr:[Ch:]]]]]
 
-[F:rt_readfile@35:path:i64:i64:
+[F:rt_readfile@38:path:i64:i64:
   [Seq:
     [C:rfs_ensure]
     [=:idx:[C:rfs_find:path]]
@@ -308,7 +496,7 @@
     [C:ptr_store8:out:len:0]
     [X:out]]]
 
-[F:rt_bopen@35:path:i64:i64:
+[F:rt_bopen@38:path:i64:i64:
   [Seq:
     [C:rfs_ensure]
     [I:[==:[C:rt_strlen:path]:0]:[X:0]:[N:]]
@@ -335,9 +523,10 @@
         [N:]]]
     [I:[<:slot:0]:[X:0]:[N:]]
     [=:[.:v:[M:rfs_hidx:slot]]:idx]
+    [=:[.:dirty:[M:rfs_hdr:0]]:1]
     [X:[+:slot:1]]]]
 
-[F:rt_bwrite_buf@35:handle:i64:ptr:i64:len:i64:i64:
+[F:rt_bwrite_buf@38:handle:i64:ptr:i64:len:i64:i64:
   [Seq:
     [=:slot:[-:handle:1]]
     [I:[|:[<:slot:0]:[>=:slot:32]]:[X:0]:[N:]]
@@ -351,9 +540,10 @@
     [L:i:i64:0:len:
       [C:ptr_store8:dst:[+:dlen:i]:[C:ptr_load8:ptr:i]]]
     [=:[.:v:[M:rfs_dlen:idx]]:[+:dlen:len]]
+    [=:[.:dirty:[M:rfs_hdr:0]]:1]
     [X:1]]]
 
-[F:rt_bclose@35:handle:i64:i64:
+[F:rt_bclose@38:handle:i64:i64:
   [Seq:
     [=:slot:[-:handle:1]]
     [I:[|:[<:slot:0]:[>=:slot:32]]:[X:0]:[N:]]
@@ -361,7 +551,7 @@
     [=:[.:v:[M:rfs_hidx:slot]]:-1]
     [X:1]]]
 
-[F:rt_unlink@35:path:i64:i64:
+[F:rt_unlink@38:path:i64:i64:
   [Seq:
     [C:rfs_ensure]
     [=:idx:[C:rfs_find:path]]
@@ -369,9 +559,10 @@
     [I:[!=:[.:v:[M:rfs_kind:idx]]:2]:[X:0]:[N:]]
     [=:[.:v:[M:rfs_kind:idx]]:0]
     [=:[.:v:[M:rfs_dlen:idx]]:0]
+    [=:[.:dirty:[M:rfs_hdr:0]]:1]
     [X:1]]]
 
-[F:rt_rename@35:oldp:i64:newp:i64:i64:
+[F:rt_rename@38:oldp:i64:newp:i64:i64:
   [Seq:
     [C:rfs_ensure]
     [=:oi:[C:rfs_find:oldp]]
@@ -388,15 +579,23 @@
     [I:[==:np:0]:[X:0]:[N:]]
     [=:[.:v:[M:rfs_path:oi]]:np]
     [=:[.:v:[M:rfs_plen:oi]]:[C:rt_strlen:newp]]
+    [=:[.:dirty:[M:rfs_hdr:0]]:1]
     [X:1]]]
 
-[F:rt_fsync_path@35:path:i64:i64:
+[F:rt_fsync_path@38:path:i64:i64:
   [Seq:
     [C:rfs_ensure]
-    [I:[>=:[C:rfs_find:path]:0]:[X:1]:[N:]]
-    [I:[==:[C:rfs_parent_ok:path]:1]:[X:1]:[X:0]]]]
+    [=:ok:0]
+    [I:[>=:[C:rfs_find:path]:0]:[=:ok:1]:[N:]]
+    [I:[&:[==:ok:0]:[==:[C:rfs_parent_ok:path]:1]]:[=:ok:1]:[N:]]
+    [I:[==:ok:0]:[X:0]:[N:]]
+    [I:[&:[!=:[.:rdfs:[M:rfs_hdr:0]]:0]:[!=:[.:dirty:[M:rfs_hdr:0]]:0]]:
+      [Seq:
+        [=:sr:[C:rfs_save]]
+        [I:[==:sr:1]:[X:1]:[X:0]]]]
+    [X:1]]]
 
-[F:rt_rmdir@35:path:i64:i64:
+[F:rt_rmdir@38:path:i64:i64:
   [Seq:
     [C:rfs_ensure]
     [=:idx:[C:rfs_find:path]]
@@ -410,4 +609,5 @@
           [I:[==:[C:rfs_is_parent:path:ep]:1]:[X:0]:[N:]]]
         [N:]]]
     [=:[.:v:[M:rfs_kind:idx]]:0]
+    [=:[.:dirty:[M:rfs_hdr:0]]:1]
     [X:1]]]

@@ -628,9 +628,10 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   `tools/portability_check.py` is the guard: core modules stay presentation
   free, shell commands and `/tmp` scratch paths stay in named helper seams,
   and `--report` prints the live boundary inventory. It began as a static
-  audit and bring-up order; slice 4n now executes the four headless core
+  audit and bring-up order; slice 4n first executed the four headless core
   modules as a native CosmOS Ring-3 ELF over a bounded in-RAM runtime adapter
-  (section 29). Presentation/UI, RDFS-backed persistence and compiler jobs on
+  (section 29), and slice 4o persists that filesystem in RDFS v2 Object 3
+  across QEMU reboots (section 30). Presentation/UI and compiler jobs on
   CosmOS remain future adapters.
 - **Debt:** filter is substring only; tree rows are a flat sorted
   relative-path list rather than collapsible nodes; no keyboard row
@@ -1047,11 +1048,80 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   `src/cosmos/*.ast`: allowed imports (`runtime.ast` + four core modules),
   only `sys_vm_reserve`/`sys_log`/`sys_log_str` Exts, no host OS calls or
   `/bin`/`/tmp` paths.
-- **Debt:** the RAM FS is volatile and limited (128 entries, 64 KiB files,
-  32 handles, no symlinks/permissions/mtime); RDFS v2 currently lacks a
-  general path delete/list/stat surface, so a persistent adapter requires
-  deliberate RDFS namespace/service extension or a Sparta manifest-over-RDFS
-  layer. Compiler checks/jobs, UI presentation, input/clipboard/IME, and
-  theme asset loading are still Linux-side; editor clipboard tests in Ring-3
-  are not exercising the live Wayland selection (headless core does not call
-  app functions).
+- **Debt:** at this slice the RAM FS was volatile and limited (128 entries,
+  64 KiB files, 32 handles, no symlinks/permissions/mtime); RDFS v2 currently
+  lacks a general path delete/list/stat surface, so a persistent adapter
+  needs deliberate design. (Slice 4o adds an SPFS v1 snapshot persisted in
+  RDFS v2 Object 3 across reboots; see section 30.) Compiler checks/jobs, UI
+  presentation, input/clipboard/IME, and theme asset loading are still
+  Linux-side; editor clipboard tests in Ring-3 are not exercising the live
+  Wayland selection (headless core does not call app functions).
+
+
+---
+
+## 30. Slice-4o RDFS v2 persistence for the Ring-3 core + K94 boot fix
+
+- **Upstream CosmOS K94 wait bug (`e6797ec`):** `user/nvme_boot_exec.ast`
+  polled `PROC_OP_WAIT_NOHANG` and treated any `>= 0` result as child exit.
+  `proc5_wait_nohang` returns `0` both for "child still live" and "child
+  exited 0", so the parent could proceed to unmap SHM, send rdfs_srv
+  shutdown and exit while the child had barely started; any child that used
+  handle 0 (rdfs endpoint) then got `-9` disconnected errors. The parent now
+  blocks in `PROC_OP_WAIT` (`sys_proc_op:1:pid:0`) before shutting down
+  rdfs_srv. The kernel/ELF were rebuilt and the fix is committed upstream.
+- **Snapshot format and writer (`src/cosmos/runtime.ast`):**
+  - `RfsHdr` gains `xva`, `xshm`, `rdfs`, `dirty`; ring-3 Ext declarations
+    add `sys_ipc_call` and `sys_shm_op`.
+  - Every mutating FS helper (`rfs_add`, `bopen`, `bwrite_buf`, `unlink`,
+    `rename`, `rmdir`) sets `dirty=1`. `rt_fsync_path` validates existence as
+    before, then if `rdfs != 0` and `dirty != 0` calls `rfs_save`; a failed
+    save makes `fsync_path` return 0. `sp_write_file`'s temp-fsync and
+    parent-fsync therefore each persist a snapshot, including the rename
+    result on the second commit.
+  - `rfs_save` computes total size `16 + Σ(12 + plen+1 + dlen)` for live
+    non-root entries (cap 1 MiB), allocates a serialization buffer, writes
+    header `[magic 0x53465053, version 1, count, reserved]` and entries
+    `[kind, plen+1, dlen, NUL path, data]`, then writes RDFS Object 3
+    (`m0=(3<<8)|11`, `m1=(blk<<16)|nblks`) in up-to-16-block chunks through
+    the attached 64 KiB SHM window (zeroing each chunk first), and finishes
+    with `TXG_COMMIT` (`op 8`). Success clears `dirty`; any nonzero RDFS
+    reply or commit ≤0 fails.
+- **Snapshot loader (`rfs_load` called from `rfs_init` before `ready=1`):**
+  pings handle 0 (`op 0` expects `0x52444632`), attaches SHM (`op 10`),
+  maps RW at `0x8040000000` via `sys_shm_op(1, h, va)`, reads Object 3 size
+  (`op 13`, must be 17..1 MiB), streams blocks via `op 12` into a heap
+  buffer, checks magic/version/count ≤128, validates each entry with
+  `rfs_ent_ok` (kind 1/2, path 1..240 incl NUL, data 0..65536, in-bounds),
+  calls `rfs_add` for each path and allocates/copies file data buffers, and
+  leaves `dirty=0`. A blank/zero initial Object 3 (magic mismatch) leaves
+  the FS fresh; malformed snapshots roll `n` back to 1 (root only).
+- **Boot image + two-boot gate (`tools/cosmos_check.sh`):**
+  - `mkrdfs` now gets `sparta_core.elf` as Object 2 and a sparse zero
+    `sparta_store.bin` (4096 bytes) as Object 3.
+  - Boot 1 runs `sparta_core_r3.ast` phase A: root `/ws` absent →
+    `stat_mode` triggers init/load (blank) → creates `mkdir /ws`, runs the
+    editor/checker/store/search suite, saves docs and commits each write via
+    `fsync_path`. It logs `[SPARTA-R3] core_ok=1` and `new_ok=1`; the QEMU
+    NVMe image md5 changes.
+  - Boot 2 starts a new QEMU process on the same image; `stat_mode("/ws")`
+    loads Object 3 from NVMe (verified count=8, n=9 with root), phase B
+    reloads the workspace and asserts document/tab titles, kinds, parent/
+    depth links, body contents, editor.txt marker text, search hits/scores
+    and manifest/page file modes. It logs `core_ok=1` + `reload_ok=1`.
+  - Both boots must show `[ASTR-K94] nvme_rdfs_boot_exec=OK`, QEMU exit 1
+    (guest exit 0), and no `core_FAIL`; the script checks that the CosmOS
+    kernel is newer than `user/nvme_boot_exec.ast`.
+- **Audit:** `tools/portability_check.py` permits the two new Exts on
+  `src/cosmos/*.ast` and its report now shows `sys_ipc_call=1, sys_log=1,
+  sys_log_str=1, sys_shm_op=1, sys_vm_reserve=1`.
+- **Verification:** `tools/check.sh --gpu --cosmos` passes all Linux suites,
+  23 GPU frames, and prints `ok sparta_cosmos_r3 (CosmOS Ring-3 headless
+  core + RDFS reboot persistence gate passed)`; existing tracked screenshots
+  are pixel-identical; live Wayland smoke exits 0 in dark, light and repo
+  modes.
+- **Debt:** one whole-FS snapshot object rather than per-file RDFS objects;
+  capped at 1 MiB/128 entries/64 KiB files/32 handles; no symlinks, perms,
+  mtimes, crash-consistency beyond the single atomic TXG commit, or RDFS
+  path namespace mapping; every `fsync_path` writes the whole snapshot;
+  compiler jobs, UI/presentation, clipboard/IME and themes remain Linux-side.

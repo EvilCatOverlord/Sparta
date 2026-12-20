@@ -66,7 +66,7 @@ COSMOS_ALLOWED_IMPORTS = {
     "runtime.ast", "../core/editor.ast", "../core/search.ast",
     "../core/asterism_check.ast", "../core/store.ast",
 }
-COSMOS_ALLOWED_EXTS = {"sys_log", "sys_log_str", "sys_vm_reserve"}
+COSMOS_ALLOWED_EXTS = {"sys_log", "sys_log_str", "sys_vm_reserve", "sys_ipc_call", "sys_shm_op"}
 
 
 def decode_ch(line):
@@ -132,7 +132,7 @@ def main():
             cosmos_exts[name] = cosmos_exts.get(name, 0) + 1
             if name not in COSMOS_ALLOWED_EXTS:
                 errors.append(f"{rel}: disallowed ring-3 Ext {name}")
-        if re.search(r"\[(?:C|Ext):(?:nrt_|acc_|theme_|sys_(?!log|log_str|vm_reserve))", text):
+        if re.search(r"\[(?:C|Ext):(?:nrt_|acc_|theme_|sys_(?!log|log_str|vm_reserve|ipc_call|shm_op))", text):
             errors.append(f"{rel}: disallowed host/presentation/OS identifier")
         if re.search(r"/bin/|/tmp/", text):
             errors.append(f"{rel}: host shell/tmp path in ring-3 backend")

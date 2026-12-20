@@ -1,10 +1,11 @@
 # Sparta → CosmOS portability pass
 
-Status: **slice 4n boundary audit + Ring-3 headless core gate (2026-12-19)**.
-Sparta still ships its full UI as a Linux Wayland + Vulkan executable, and now
-also builds its four headless core modules as a native CosmOS Ring-3 ELF that
-boots under QEMU and passes the core gate (`tools/cosmos_check.sh`, see
-"Executed Ring-3 gate" below). This pass names and guards the OS boundaries so
+Status: **slice 4o boundary audit + Ring-3 headless core with RDFS v2
+persistence (2026-12-19)**. Sparta still ships its full UI as a Linux Wayland
++ Vulkan executable, and now also builds its four headless core modules as a
+native CosmOS Ring-3 ELF that boots under QEMU, persists its filesystem as an
+SPFS v1 snapshot in RDFS v2 Object 3, and verifies the reload in a second
+QEMU boot (`tools/cosmos_check.sh`, see "Executed Ring-3 gate" below). This pass names and guards the OS boundaries so
 a CosmOS Ring-3 target can replace them without forking the document/editor/UI
 logic. `tools/portability_check.py` enforces the boundaries during
 `tools/check.sh`. Slice 4h moved all file create/replace/rename/delete/folder
@@ -29,11 +30,14 @@ compiler checks and test sleeps.
   state; the same `spa_build*` functions can target another Accretion backend.
 - **Headless entry points:** `--probe`, `--ui-test`, `--ui-test-repo` and
   `--shot` drive the Linux app without an interactive compositor.
-- **Ring-3 core gate:** `src/cosmos/sparta_core_r3.ast` + `runtime.ast` +
-  `runtime_asm.S` compile the four core modules with
-  `asterism-s2 --emit-ring0-object` and run them in CosmOS Ring-3 (QEMU) over a
-  ring-3 syscall-backed heap and bounded in-RAM filesystem adapter; no host
-  libc/POSIX/Wayland symbols are linked.
+- **Ring-3 core gate + RDFS v2 persistence:** `src/cosmos/sparta_core_r3.ast`
+  + `runtime.ast` + `runtime_asm.S` compile the four core modules with
+  `asterism-s2 --emit-ring0-object` and run them in CosmOS Ring-3 (QEMU) over
+  a ring-3 syscall-backed heap and bounded filesystem adapter. The adapter
+  serializes live files to an SPFS v1 snapshot written through rdfs_srv's
+  64 KiB SHM window into RDFS v2 Object 3 and committed with TXG_COMMIT on
+  `fsync_path`; on startup it pings/attaches rdfs_srv, reads Object 3 back and
+  restores the filesystem. No host libc/POSIX/Wayland symbols are linked.
 - **Text/formatting helpers:** path joining/trim/parenting, JSON reading,
   structural checking, Markdown/Asterism preview rendering, and the search
   ranking are pure Asterism string logic.
@@ -105,9 +109,10 @@ Current report (`python3 tools/portability_check.py --report`):
 - scratch paths only in the compiler helper functions (`spa_compile_check`,
   `spa_compile_start_job`, `spa_compile_tick`, `spa_compile_cleanup`);
 - `src/cosmos/*.ast` imports are limited to `runtime.ast` + the four core
-  modules, Exts limited to `sys_log`, `sys_log_str`, `sys_vm_reserve`, and no
-  `nrt_*`/`acc_*`/`theme_*`, host OS calls, `/bin/...` or `/tmp/...` appears
-  (report: `cosmos ring-3 Exts: sys_log=1, sys_log_str=1, sys_vm_reserve=1`).
+  modules, Exts limited to `sys_log`, `sys_log_str`, `sys_vm_reserve`,
+  `sys_ipc_call`, `sys_shm_op`, and no `nrt_*`/`acc_*`/`theme_*`, host OS
+  calls, `/bin/...` or `/tmp/...` appears (report: `cosmos ring-3 Exts:
+  sys_ipc_call=1, sys_log=1, sys_log_str=1, sys_shm_op=1, sys_vm_reserve=1`).
 
 ## Boundary 3 — host UX details intentionally left for later
 
@@ -143,67 +148,101 @@ Current report (`python3 tools/portability_check.py --report`):
 - The static audit is intentionally conservative; `--report` prints the live
   boundary inventory used when wiring a CosmOS backend.
 
-## Executed Ring-3 gate (slice 4n)
+## Executed Ring-3 gate (slices 4n–4o)
 
-`tools/cosmos_check.sh` (also `tools/check.sh --cosmos`) is the first
-executable CosmOS backend artifact, not just an audit:
+`tools/cosmos_check.sh` (also `tools/check.sh --cosmos`) is the executable
+CosmOS backend artifact, not just an audit:
 
 1. **One ring0 object:** `asterism-s2 src/cosmos/sparta_core_r3.ast
-   build/tmp/cosmos/sparta_core.o --emit-ring0-object`. The source imports
-   `runtime.ast` + `editor.ast`/`search.ast`/`asterism_check.ast`/`store.ast`,
-   so one object carries the core modules, the runtime shim and one
-   `asterism_ring0_init_strings`. `src/cosmos/runtime.ast` supplies
+   build/test_tmp/cosmos/sparta_core.o --emit-ring0-object`. The source
+   imports `runtime.ast` + `editor.ast`/`search.ast`/`asterism_check.ast`/
+   `store.ast`, so one object carries the core modules, the runtime shim and
+   one `asterism_ring0_init_strings`. `src/cosmos/runtime.ast` supplies
    `rt_ptr_alloc`/`rt_ptr_free` (64 MiB demand-paged arena at `0x8300000000`
    via `sys_vm_reserve`), `rt_strlen`/`rt_byte`/`rt_chr`/`rt_cat`/`rt_sub`/
-   `rt_at`, no-op accepting `rt_region_activate`, and a bounded in-RAM
-   filesystem (`readfile`/`bopen`/`bwrite_buf`/`bclose`/`dirent`/`stat_mode`/
-   `mkdir`/`unlink`/`rename`/`rmdir`/`fsync_path`): 128 entries, 32 handles,
-   64 KiB per file, root `/`, direct-parent checks by stored path.
+   `rt_at`, no-op accepting `rt_region_activate`, and a bounded filesystem
+   (`readfile`/`bopen`/`bwrite_buf`/`bclose`/`dirent`/`stat_mode`/`mkdir`/
+   `unlink`/`rename`/`rmdir`/`fsync_path`): 128 entries, 32 handles, 64 KiB
+   per file, root `/`, direct-parent checks by stored path.
    `runtime_asm.S` adds `rt_streq` (AsterismLang reserves that intrinsic
    alias); CosmOS `user/crt0_r3.S` supplies `rt_ptr_load*`/`rt_ptr_store*`/
    `rt_str_ptr` and `sys_*` syscall stubs.
 2. **Link:** assemble `runtime_asm.S` and upstream `user/crt0_r3.S`, link
    `-T deps/cosmos/user/user.ld -nostdlib -z max-page-size=0x1000` into
    `sparta_core.elf` (EXEC at `0x8000000000`, ~121 KiB).
-3. **RDFS v2 image + boot:** compile upstream `rdfs_v2/mkrdfs.ast` with the
-   host Asterism compiler, write `sparta_core.elf` as Object 2 of a
-   4096-block `sparta_boot.img`, copy `deps/cosmos/build/kernel.elf` to
-   `kernel-nvbt.elf`, and boot QEMU/KVM with `-nvbt` (existing K94 gate
-   `user/nvme_boot_exec.ast` streams Object 2 from NVMe over `rdfs_srv`, spawns
-   it as Ring-3, waits, and logs `[ASTR-K94] nvme_rdfs_boot_exec=OK`). No
-   CosmOS kernel edit is needed.
-4. **Assertions inside Ring-3:** `sparta_core_r3.ast` runs ~80 assertions and
-   logs `[SPARTA-R3] core_ok=1` via `sys_log_str` on success (failures log
-   numeric check codes via `sys_log` and `[SPARTA-R3] core_FAIL`):
-   editor set-text/line-count/selection/delete+undo/insert/undo/redo/find/
-   count-matches/word-delete/save+load; structural checker + log parser;
-   store mkdir/create-doc/nested-tabs/depths/bodies/save/manifest/temp-clean/
-   reset+workspace-load; search body/case/title-score/empty; tab
-   rename/delete/reparent/save/reload/re-search.
-5. **Preconditions and current limits:** requires a built
-   `deps/cosmos/build/kernel.elf` and a QEMU binary (`QEMU=...` or on PATH;
-   KVM used when `/dev/kvm` is accessible). The filesystem is volatile and
-   capped; nothing is persisted across boots yet. RDFS v2 IPC currently
-   exposes object create/write/read/size, path bind/lookup/move, snapshots and
-   TXG commit/remount, but no general path delete/list/stat, so a real
-   persistent Sparta adapter needs deliberate RDFS/path-service extension or a
-   manifest-over-RDFS design. Compiler job service, Accretion-B
-   presentation/input, clipboard/IME and theme assets remain unbridged.
+3. **RDFS v2 image + persisted Object 3:** compile upstream
+   `rdfs_v2/mkrdfs.ast` with the host Asterism compiler, create a 4096-byte
+   zero `sparta_store.bin`, and write `sparta_core.elf` as Object 2 plus the
+   blob as Object 3 of a 4096-block `sparta_boot.img`. Copy
+   `deps/cosmos/build/kernel.elf` (must be built from current sources,
+   including CosmOS `e6797ec`) to `kernel-nvbt.elf`.
+4. **Snapshot persistence protocol:** `rfs_load` runs on the first FS use:
+   ping rdfs_srv (`sys_ipc_call(0, 0, 0)` → `0x52444632`), attach the 64 KiB
+   SHM window (`op 10`), map it RW at `0x8040000000` with
+   `sys_shm_op(1, h, va)`, read Object 3 size (`op 13`) and blocks (`op 12`),
+   validate `SPFS` magic `0x53465053`, version 1, entry count ≤128 and each
+   entry's bounds, then restore via `rfs_add` (files get copied 64 KiB data
+   buffers). `rfs_save` serializes `[magic, 1, count, reserved]` + entries
+   `[kind, plen+1, dlen, NUL path, data]` (≤1 MiB), writes Object 3 in
+   up-to-16-block SHM chunks (`m0=(3<<8)|11`, `m1=(blk<<16)|nblks`), then
+   calls `TXG_COMMIT` (`op 8`). Any mutation sets `dirty`; `rt_fsync_path`
+   validates the path and if `rdfs && dirty` calls `rfs_save`, failing (0) if
+   the save/commit fails. Thus `sp_write_file`'s temp fsync and parent fsync
+   each checkpoint the whole filesystem to NVMe.
+5. **Upstream K94 wait fix (`CosmOS/user/nvme_boot_exec.ast`, commit
+   `e6797ec`):** the old wait loop treated `PROC_OP_WAIT_NOHANG == 0` as child
+   exit, but `0` also means the child is still live; the parent could shut
+   down rdfs_srv while the child was still starting (children using handle 0
+   got `-9`). The parent now blocks in `PROC_OP_WAIT` (`sys_proc_op:1`) before
+   unmapping SHM and shutting down rdfs_srv. The tool checks the kernel is
+   newer than this source.
+6. **Assertions inside Ring-3 + two boots:** `sparta_core_r3.ast` begins with
+   `stat_mode("/ws")`, which triggers `rfs_ensure`/`rfs_init`/`rfs_load`.
+   - Boot 1 (fresh image, `/ws` missing) runs phase A: ~80 assertions over
+     editor (set-text/line-count/selection/checkpointed delete+undo/insert/
+     undo/redo/find/count matches/word delete/save+load), structural checker
+     + log parser, store (mkdir/create-doc/nested-tabs/depths/bodies/save/
+     manifest/temp-clean/workspace reload), search (body/case/title ≥5000/
+     empty) and tab rename/delete/reparent/save/reload/re-search. It logs
+     `[SPARTA-R3] core_ok=1` and `new_ok=1`; saves commit SPFS snapshots into
+     Object 3 (host disk image md5 changes).
+   - Boot 2 (fresh QEMU process, same NVMe image, `/ws` present from
+     `rfs_load`) runs phase B: reloads workspace and asserts doc/tab counts,
+     titles, kinds, parent/depth, bodies, editor.txt contents, search hits/
+     scores and manifest/page file modes; logs `core_ok=1` and `reload_ok=1`.
+   - Failures log numeric check codes via `sys_log` and `[SPARTA-R3]
+     core_FAIL`. The script requires `[ASTR-K94] nvme_rdfs_boot_exec=OK`,
+     `core_ok=1` and the per-boot marker in both logs, QEMU exit 1 (guest
+     exit 0), and prints `ok sparta_cosmos_r3 (CosmOS Ring-3 headless core +
+     RDFS reboot persistence gate passed)`.
+7. **Preconditions and current limits:** requires a current built
+   `deps/cosmos/build/kernel.elf` and QEMU (`QEMU=...` or PATH; KVM used when
+   `/dev/kvm` is readable/writable). The persisted unit is one whole-FS SPFS
+   snapshot object (≤1 MiB, 128 entries, 64 KiB files, 32 handles, no
+   symlinks/perms/mtimes), not per-file RDFS objects; RDFS v2 still has no
+   general path delete/list/stat, so a per-file namespace would need
+   deliberate RDFS extension. Each `fsync_path` writes the snapshot.
+   Compiler job service, Accretion-B presentation/input, clipboard/IME and
+   theme assets remain unbridged.
 
 ## Suggested bring-up order on CosmOS
 
-1. **Headless core (partly executed in 4n):** the four core modules already
-   run in Ring-3 over the in-RAM runtime adapter (`tools/cosmos_check.sh`).
-   Next: RDFS v2-backed `readfile`/`stat`/`dirent`/`mkdir`/`unlink`/`rename`/
-   `rmdir`/`fsync_path` persistence and the demo workspace loaded from NVMe.
+1. **Headless core (executed in 4n, persisted in 4o):** the four core modules
+   run in Ring-3 and survive a QEMU reboot via the SPFS v1 snapshot in RDFS
+   Object 3 (`tools/cosmos_check.sh`). Next: optionally move from the
+   whole-FS snapshot to per-file RDFS namespace objects if RDFS gains path
+   delete/list/stat, and load the demo workspace from NVMe into the same
+   adapter.
 2. **Headless UI state (`--ui-test-repo` without draw):** stub the presentation
    boundary (no-op GPU/window) and run the existing scripted UI tests, which
    exercise every state transition and hit-test mapping.
-3. **Filesystem writes:** Linux already uses native `rename`/`unlink`/`rmdir`/
+3. **Filesystem writes:** Linux uses native `rename`/`unlink`/`rmdir`/
    `fsync_path` behind `sp_write_file`, `spa_mv`, `spa_rm_one`, `spa_rmdir`
-   (no shell spawns); map those builtins to RDFS durable atomic replace,
-   remove, directory-remove and sync, and remove `/tmp` compiler scratch files
-   via the job service.
+   (no shell spawns). On CosmOS the headless core maps them onto the RAM FS
+   plus `rfs_save`/TXG_COMMIT on `fsync_path` (atomic whole-FS snapshot
+   commit in Object 3); per-file RDFS objects can replace the snapshot when
+   RDFS exposes enough namespace operations, and compiler scratch files move
+   to the job service.
 4. **Compiler job service:** run `asterism-s2` (or the native checker) as a
    service, return log + exit marker, keep `spa_compile_apply` and the
    debounced job state machine unchanged.
