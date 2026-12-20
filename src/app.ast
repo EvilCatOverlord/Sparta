@@ -1781,51 +1781,39 @@
     [C:ptr_store64:ap:168:[+:[C:clock_ns]:[C:spa_compile_delay]]]
     [X:]]]
 
-; Remove up to three temporary files through /bin/rm -f.
-; (The asterism-s2 unlink builtin currently leaves stale rdx as unlinkat flags,
-; so cleanup goes through rm instead of relying on it.)
+; Remove up to three temporary paths through native unlink (no /bin/rm).
 [F:spa_rm@16:a:s:b:s:c:s:void:
   [Seq:
-    [=:av:[C:cat:[Ch:\114\109]:[C:cat:[C:chr:1]:[C:cat:[Ch:\45\102]:[C:cat:[C:chr:1]:[C:cat:a:[C:cat:[C:chr:1]:[C:cat:b:[C:cat:[C:chr:1]:c]]]]]]]]]
-    [=:pid:[C:proc_spawn:[Ch:\47\98\105\110\47\114\109]:av:[Ch:]]]
-    [I:[>:pid:0]:[C:wait_status:pid]:[N:]]
+    [I:[>:[C:len:a]:0]:[C:unlink:a]:[N:]]
+    [I:[>:[C:len:b]:0]:[C:unlink:b]:[N:]]
+    [I:[>:[C:len:c]:0]:[C:unlink:c]:[N:]]
     [X:]]]
 
-[F:spa_mkdir@16:path:s:i32:
+[F:spa_mkdir@18:path:s:i32:
   [Seq:
     [C:mkdir:path:493]
     [=:st:[C:stat_mode:path:0]]
-    [X:[I:[&:[>=:st:0]:[==:[&:st:61440]:16384]]:1:0]]]]
+    [=:ok:[I:[&:[>=:st:0]:[==:[&:st:61440]:16384]]:1:0]]
+    [I:[==:ok:1]:[C:fsync_path:[C:spa_path_parent:path]]:[N:]]
+    [X:ok]]]
 
-[F:spa_rmdir@16:path:s:i32:
+[F:spa_rmdir@18:path:s:i32:
   [Seq:
-    [=:av:[C:cat:[Ch:\114\109\100\105\114]:[C:cat:[C:chr:1]:path]]]
-    [=:pid:[C:proc_spawn:[Ch:\47\98\105\110\47\114\109\100\105\114]:av:[Ch:]]]
-    [I:[>:pid:0]:
-      [Seq:
-        [=:st:[C:wait_status:pid]]
-        [X:[I:[==:st:0]:1:0]]]
-      [X:0]]]]
+    [=:ok:[C:rmdir:path]]
+    [I:[==:ok:1]:[C:fsync_path:[C:spa_path_parent:path]]:[N:]]
+    [X:ok]]]
 
-[F:spa_rm_one@16:path:s:i32:
+[F:spa_rm_one@18:path:s:i32:
   [Seq:
-    [=:av:[C:cat:[Ch:\114\109]:[C:cat:[C:chr:1]:[C:cat:[Ch:\45\102]:[C:cat:[C:chr:1]:path]]]]]
-    [=:pid:[C:proc_spawn:[Ch:\47\98\105\110\47\114\109]:av:[Ch:]]]
-    [I:[>:pid:0]:
-      [Seq:
-        [=:st:[C:wait_status:pid]]
-        [X:[I:[==:st:0]:1:0]]]
-      [X:0]]]]
+    [=:ok:[C:unlink:path]]
+    [I:[==:ok:1]:[C:fsync_path:[C:spa_path_parent:path]]:[N:]]
+    [X:ok]]]
 
-[F:spa_mv@16:a:s:b:s:i32:
+[F:spa_mv@18:a:s:b:s:i32:
   [Seq:
-    [=:av:[C:cat:[Ch:\109\118]:[C:cat:[C:chr:1]:[C:cat:[Ch:\45\102]:[C:cat:[C:chr:1]:[C:cat:a:[C:cat:[C:chr:1]:b]]]]]]]
-    [=:pid:[C:proc_spawn:[Ch:\47\98\105\110\47\109\118]:av:[Ch:]]]
-    [I:[>:pid:0]:
-      [Seq:
-        [=:st:[C:wait_status:pid]]
-        [X:[I:[==:st:0]:1:0]]]
-      [X:0]]]]
+    [=:ok:[C:rename:a:b]]
+    [I:[==:ok:1]:[C:fsync_path:[C:spa_path_parent:a]]:[N:]]
+    [X:ok]]]
 
 ; Parse compiler stderr, update checked-tab status/summary/multi-diagnostics.
 [F:spa_compile_apply@18:ap:i64:tab:i32:lt:s:void:

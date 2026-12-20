@@ -137,9 +137,9 @@
   [X:[C:cat:[C:cat:a:[Ch:47]]:b]]]
 
 ; Write a complete string to a file (truncating). Returns 1 on success.
-; Atomic write: write sibling `<path>.tmp`, then rename over the target with
-; /bin/mv -f (same-directory rename). The temp is removed by mv on success.
-; Note: no fsync; a native rename syscall builtin is still an upstream goal.
+; Durable atomic write: write sibling `<path>.tmp`, fsync the temp, rename it
+; over the target with the native renameat builtin, then fsync the parent
+; directory (best effort) so the directory entry is durable too. No /bin/mv.
 [F:sp_write_file@1:path:s:text:s:i32:
   [Seq:
     [=:tmp:[C:cat:path:[Ch:46\116\109\112]]]
@@ -152,13 +152,25 @@
         [C:unlink:tmp]
         [X:0]]
       [N:]]
-    [=:av:[C:cat:[Ch:109\118]:[C:cat:[C:chr:1]:[C:cat:[Ch:45\102]:[C:cat:[C:chr:1]:[C:cat:tmp:[C:cat:[C:chr:1]:path]]]]]]]
-    [=:pid:[C:proc_spawn:[Ch:47\98\105\110\47\109\118]:av:[Ch:]]]
-    [I:[>:pid:0]:
+    [I:[==:[C:fsync_path:tmp]:0]:
       [Seq:
-        [=:st:[C:wait_status:pid]]
-        [I:[==:st:0]:[X:1]:[X:0]]]
-      [X:0]]]]
+        [C:unlink:tmp]
+        [X:0]]
+      [N:]]
+    [I:[==:[C:rename:tmp:path]:0]:
+      [Seq:
+        [C:unlink:tmp]
+        [X:0]]
+      [N:]]
+    [=:n:[C:len:path]]
+    [=:last:-1]
+    [L:k:i32:0:n:
+      [I:[==:[C:byte:path:k]:47]:[=:last:k]:[N:]]]
+    [=:par:[Ch:46]]
+    [I:[==:last:0]:[=:par:[Ch:47]]:[N:]]
+    [I:[>:last:0]:[=:par:[C:sub:path:0:last]]:[N:]]
+    [C:fsync_path:par]
+    [X:1]]]
 
 ; ---------------------------------------------------------------------------
 ; Bounded JSON reader (objects, arrays, strings, ints, null/bool literals)

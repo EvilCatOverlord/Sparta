@@ -1,10 +1,13 @@
 # Sparta → CosmOS portability pass
 
-Status: **slice 4e boundary audit (2026-12-19)**. Sparta still ships as a Linux
+Status: **slice 4h boundary audit (2026-12-19)**. Sparta still ships as a Linux
 Wayland + Vulkan executable; this pass names and guards the OS boundaries so a
 CosmOS Ring-3 target can replace them without forking the document/editor/UI
 logic. `tools/portability_check.py` enforces the boundaries during
-`tools/check.sh`.
+`tools/check.sh`. Slice 4h moved all file create/replace/rename/delete/folder
+removal paths onto native AsterismLang builtins (`rename`, `rmdir`,
+`fsync_path`, fixed `unlink`), so the shell boundary now contains only compiler
+checks and test sleeps.
 
 ## What is already portable
 
@@ -54,9 +57,11 @@ call these Asterism runtime builtins directly. The audit report
 | `readfile`, `bopen`, `bwrite_buf`, `bclose`, `stat_mode`, `stat_size`, `stat_mtime` | manifests, page files, repo files, compiler logs, watch signatures | RDFS v2 file service via a `sp_*`/`spa_*` filesystem adapter; watch signatures need mtime/ns or change counters |
 | `dirent` | workspace listing, repo folder/tree scan, folder watcher | RDFS directory enumeration returning names + type/stat in one call ideally (current scan calls `stat_mode` on joined children) |
 | `mkdir` (493 mode) | new document/page/tab/repo folders, test fixtures | RDFS create-directory operation |
-| `unlink` (only error cleanup in `sp_write_file`; tests create fixtures) | temp cleanup helper inside atomic writes | native RDFS remove; current Asterism `unlink` builtin has a stale-`rdx` flags bug on Linux and is avoided in app paths |
-| `proc_spawn` + `wait_status` for `/bin/sh -c '... asterism-s2 ...'` | synchronous and debounced `.ast` checks | **CosmOS job/compiler service**: submit `(source bytes or RDFS path, mode)` and receive log/completion notification; keep `spa_compile_apply` log parsing unchanged |
-| `proc_spawn` for `/bin/mv -f`, `/bin/rm -f`, `/bin/rmdir` | atomic file replacement (`sp_write_file`, `spa_mv`), file delete (`sp_rm_one`), empty folder delete (`spa_rmdir`) | native RDFS atomic **rename**, remove and directory-remove calls. These three helpers are the only places allowed to reference `/bin/mv`, `/bin/rm`, `/bin/rmdir` |
+| `unlink` | file delete (`spa_rm_one`), temp cleanup (`spa_rm`, `sp_write_file`) | native RDFS remove; upstream builtin now zeroes the flags register |
+| `rename(old,new)` | atomic replace in `sp_write_file`, repo file/folder rename via `spa_mv` | native RDFS atomic rename + durability; Linux `renameat(264)` |
+| `rmdir(path)` | empty folder delete (`spa_rmdir`) | native RDFS directory remove; Linux `unlinkat(263, AT_REMOVEDIR)` |
+| `fsync_path(path)` | fsync temp file before rename and parent dir after (`sp_write_file`); repo create/rename/delete parent best-effort | RDFS durable sync/commit primitive; Linux openat(257)+fsync(74)+close |
+| `proc_spawn` + `wait_status` for `/bin/sh -c '... asterism-s2 ...'` | synchronous and debounced `.ast` checks only | **CosmOS job/compiler service**: submit `(source bytes or RDFS path, mode)` and receive log/completion notification; keep `spa_compile_apply` log parsing unchanged |
 | `/bin/sleep` in `spa_ui_test`/`spa_repo_ui_test` | only test waits for background compile jobs | timer/wait syscall or test scheduler |
 | `/tmp/sparta_cc_*` and `/tmp/sparta_cc_job_*` in `spa_compile_check`, `spa_compile_start_job`, `spa_compile_tick`, `spa_compile_cleanup` | compiler output, stderr, done marker | per-job buffers/handles in the CosmOS job service; no global `/tmp` |
 | `clock_ns` | debounce/cooldown timers and watcher polling | CosmOS monotonic clock/timer capability; only comparisons/subtractions are used |
@@ -72,23 +77,25 @@ and fails if:
 - a core module imports anything outside `store.ast`/`editor.ast`/
   `search.ast`/`asterism_check.ast`, or calls `nrt_*`/`acc_*`/`theme_*`;
 - a `/bin/...` command is referenced outside the allowed boundary helpers
-  (`spa_rm`, `spa_rm_one`, `spa_mv`, `spa_rmdir`, `spa_compile_check`,
-  `spa_compile_start_job`, `sp_write_file`, and the two UI test sleep calls);
+  (`spa_compile_check`/`spa_compile_start_job` for `/bin/sh` + the compiler
+  binary, and `spa_ui_test`/`spa_repo_ui_test` for `/bin/sleep`); no file
+  write/rename/delete/rmdir helper is allowed to spawn a shell;
 - a `/tmp/...` scratch path appears outside the compiler helper functions
   (`spa_compile_check`, `spa_compile_start_job`, `spa_compile_tick`,
   `spa_compile_cleanup`).
 
 Current report (`python3 tools/portability_check.py --report`):
 
-- core platform builtins: `readfile`, `bopen`, `bwrite_buf`, `bclose`,
-  `stat_mode`, `stat_size`, `stat_mtime`, `dirent`, `mkdir`, `unlink`,
-  `proc_spawn`, `wait_status`, `ptr_alloc`, `ptr_free` (no `clock_ns`, no
-  `nrt_*`/`acc_*`/`theme_*`, no shell);
-- shell helpers: `spa_rm`/`spa_rm_one` (`/bin/rm`), `spa_mv` (`/bin/mv`),
-  `spa_rmdir` (`/bin/rmdir`), `sp_write_file` (`/bin/mv`),
-  `spa_compile_check`/`spa_compile_start_job` (`/bin/sh` +
-  `deps/asterism/bin/asterism-s2`), test sleeps (`/bin/sleep`);
-- scratch paths only in the four compiler helper functions.
+- core platform builtins reported by `--report`: `readfile`, `bopen`,
+  `bwrite_buf`, `bclose`, `stat_mode`, `dirent`, `mkdir`, `unlink`, `rename`,
+  `fsync_path`, `ptr_alloc`, `ptr_free` (no `clock_ns`, no
+  `nrt_*`/`acc_*`/`theme_*`, no shell); the app helper `spa_rmdir` also calls
+  native `rmdir`;
+- shell helpers: only `spa_compile_check`/`spa_compile_start_job` (`/bin/sh` +
+  `deps/asterism/bin/asterism-s2`) and test sleeps (`/bin/sleep`); no
+  `/bin/mv`, `/bin/rm` or `/bin/rmdir` references remain;
+- scratch paths only in the compiler helper functions (`spa_compile_check`,
+  `spa_compile_start_job`, `spa_compile_tick`, `spa_compile_cleanup`).
 
 ## Boundary 3 — host UX details intentionally left for later
 
@@ -98,9 +105,11 @@ Current report (`python3 tools/portability_check.py --report`):
 - The compiler currently runs the Linux `asterism-s2` binary; CosmOS can either
   host the same compiler in a Ring-3 job process or expose its native
   checker/compiler through the job service.
-- Native `fsync` is not used anywhere yet (Linux writes rename a sibling temp
-  with `/bin/mv -f`); CosmOS should use a durable RDFS replace/rename call
-  with explicit sync semantics.
+- Native `fsync_path` is now used on every `sp_write_file` save: temp file
+  fsync before the atomic native rename, then best-effort parent-directory
+  fsync. CosmOS should map `fsync_path` to a durable RDFS sync/commit call and
+  `rename` to an atomic RDFS replace, returning failure if the durable commit
+  is not confirmed.
 - Wayland key repeat, pointer drag selection, IME, and system clipboard are
   not implemented on Linux either; they should be designed against the
   CosmOS input service rather than adding more Wayland-only code.
@@ -110,14 +119,17 @@ Current report (`python3 tools/portability_check.py --report`):
 ## Suggested bring-up order on CosmOS
 
 1. **Headless core (`--probe`):** RDFS-backed `readfile`/`stat`/`dirent`/
-   `mkdir`/`unlink` adapters; load the demo workspace and run `test_core`,
-   `test_editor`, `test_store_tabs`, `test_asterism` in a Ring-3 process.
+   `mkdir`/`unlink`/`rename`/`rmdir`/`fsync_path` adapters; load the demo
+   workspace and run `test_core`, `test_editor`, `test_store_tabs`,
+   `test_asterism` in a Ring-3 process.
 2. **Headless UI state (`--ui-test-repo` without draw):** stub the presentation
    boundary (no-op GPU/window) and run the existing scripted UI tests, which
    exercise every state transition and hit-test mapping.
-3. **Filesystem writes:** native RDFS rename/remove/rmdir + durable replace
-   behind `sp_write_file`, `spa_mv`, `spa_rm_one`, `spa_rmdir`; remove `/tmp`
-   scratch files via the job service.
+3. **Filesystem writes:** Linux already uses native `rename`/`unlink`/`rmdir`/
+   `fsync_path` behind `sp_write_file`, `spa_mv`, `spa_rm_one`, `spa_rmdir`
+   (no shell spawns); map those builtins to RDFS durable atomic replace,
+   remove, directory-remove and sync, and remove `/tmp` compiler scratch files
+   via the job service.
 4. **Compiler job service:** run `asterism-s2` (or the native checker) as a
    service, return log + exit marker, keep `spa_compile_apply` and the
    debounced job state machine unchanged.

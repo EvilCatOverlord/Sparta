@@ -6,15 +6,15 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 4g is implemented and runnable (2026-12-19).
+> **Status:** slice 4h is implemented and runnable (2026-12-19).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, internal clipboard + auto-indent, fast
 > structural diagnostics, debounced background `asterism-s2` checks with
 > multi-error diagnostics, a visible selection highlight, responsive
 > document/hub layouts, semantic colored typography with token-level syntax
-> spans, a live dark/light theme switch, hub card scrolling, atomic file
-> replacement, active-file and workspace change watching, external file
+> spans, a live dark/light theme switch, hub card scrolling, durable native
+> atomic file replacement, active-file and workspace change watching, external file
 > change reload, and a **repository / code workspace** with folders-first
 > browsing, in-place editing/autosave, `.ast` compiler checks, live
 > folder/file watching, in-app **New File / Rename / Delete** file sheets,
@@ -22,7 +22,10 @@ until the app itself is largely complete.
 > tree view** with **deep recursive watching**, **live case-insensitive
 > repository filter**, **Show/Hide Hidden** dot entries, **find-in-page with
 > match navigation** and **Ctrl+Backspace/Ctrl+Delete word deletion** all
-> work in the native Accretion/Vulkan window. A CosmOS portability boundary
+> work in the native Accretion/Vulkan window. Saves, deletes, renames and
+> empty-folder removal use upstream native Asterism filesystem builtins with
+> fsync-backed durable writes; only compiler `/bin/sh` checks and test
+> `/bin/sleep` waits remain as host commands. A CosmOS portability boundary
 > audit guards the OS seams (`docs/COSMOS_PORTABILITY.md`).
 
 ## Screens
@@ -149,10 +152,16 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   compiler result. Workspace listing/manifest changes are detected at the
   hub by a separate 500 ms watcher; changes to the active document's manifest
   while editing are picked up when returning to the hub.
-- **Atomic replacement writes.** `sp_write_file` writes a sibling
-  `<path>.tmp`, closes it, and renames it over the target via `/bin/mv -f`
-  (same-directory atomic rename). Core tests assert no `.tmp` remains after
-  saving. No fsync; a native rename syscall builtin is still future work.
+- **Durable atomic replacement writes.** `sp_write_file` writes a sibling
+  `<path>.tmp`, closes it, fsyncs the temp with the native `fsync_path`
+  builtin, renames it over the target with the native `rename` builtin
+  (Linux `renameat`), then fsyncs the parent directory (best effort) so the
+  directory entry is durable. Core tests cover overwrite/truncation, no
+  leftover `.tmp`, failed rename-over-directory cleanup and missing-parent
+  failure. File delete uses native `unlink`, folder delete native `rmdir`;
+  no `/bin/mv`, `/bin/rm` or `/bin/rmdir` spawns remain. The upstream
+  AsterismLang compiler (`664d4a1`) adds `rename`/`rmdir`/`fsync_path` and
+  zeroes the stale flags register for `unlink`.
 - **Responsive document widths.** Editor chunk width and Markdown/Asterism
   preview wrap widths are computed from the current window width, so document
   and hub views stay readable down to compact window sizes. On a 900×700
@@ -221,18 +230,19 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   leading dot, no `/`, `\` or NUL, no existing file), writes atomically and
   opens the result: `.md` gets `# <stem>` plus a blank line, `.ast` gets a
   minimal compilable `main`, and other names start empty. Rename is prefilled
-  with the current basename, runs `/bin/mv -f` in the same folder, keeps the
-  editor buffer, updates the path/signature and rechecks `.ast`; the same
-  name is a no-op. Delete confirms the basename, removes the file with
-  `/bin/rm -f`, closes it and refreshes the listing. Validation or filesystem
+  with the current basename, moves the file in the same folder with the
+  native atomic `rename` builtin, keeps the editor buffer, updates the
+  path/signature and rechecks `.ast`; the same name is a no-op. Delete
+  confirms the basename, removes the file with native `unlink`, closes it
+  and refreshes the listing. Validation or filesystem
   errors render in red inside the open sheet; Enter confirms New File/Rename.
 - **Folder actions.** The folder top bar also has **New Folder** (sheet modal
   10: validates the name, creates the directory in the current folder and
   relists), plus **Rename Folder** (modal 11, prefilled with the current
-  folder's basename, `/bin/mv -f` in its parent, updates the current path and
-  relists) and **Delete Folder** (modal 12, danger button) whenever the
+  folder's basename, native `rename` in its parent, updates the current path
+  and relists) and **Delete Folder** (modal 12, danger button) whenever the
   current folder is not the repository root. Delete only removes **empty**
-  folders via `/bin/rmdir`; non-empty folders keep the sheet open with
+  folders via native `rmdir`; non-empty folders keep the sheet open with
   `folder is not empty`. The repository root cannot be renamed or deleted and
   `Up` stops at the root. Enter confirms New Folder/Rename Folder; Delete
   Folder requires the explicit button; Cancel clears the sheet and repo
@@ -278,10 +288,13 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   `tools/check.sh`) proves `src/core/*.ast` stays free of Accretion/Nebula/
   Wayland identifiers and confines `/bin/*` shell helpers and `/tmp` compiler
   scratch paths to named boundary functions. `docs/COSMOS_PORTABILITY.md`
-  maps every Linux seam (presentation/input, filesystem/dirent, compiler
-  jobs, atomic rename/delete, clock, themes) to its intended CosmOS adapters
-  and a staged headless-first bring-up order. There is no CosmOS executable
-  yet; this is a guard-railed boundary audit.
+  maps every Linux seam (presentation/input, filesystem/dirent, native
+  durable rename/remove/rmdir, compiler jobs, clock, themes) to its intended
+  CosmOS adapters and a staged headless-first bring-up order. File
+  write/rename/delete/rmdir paths call native builtins directly; the only
+  remaining shell commands are `/bin/sh` for compiler checks and `/bin/sleep`
+  in test waits. There is no CosmOS executable yet; this is a guard-railed
+  boundary audit.
 - **Still ahead:** rename/delete act on the open file or current folder (no
   row-level action menu or multi-select), folder delete is empty-only and the
   repo root is protected, tree caps at 120 entries/64 folders and flat
@@ -303,7 +316,7 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   runs detached (`sh -c '(...) &'` + `.done` marker polled from the frame
   tick), so typing is never blocked; `COMPILING...` is shown while it runs.
   Any edit or tab switch bumps a generation counter and stale results are
-  discarded. Temp files are removed through `/bin/rm -f`.
+  discarded. Temp files are removed through native `unlink`.
 - **Multi-diagnostic parsing:** `ast_parse_diags` parses all
   `[ERR:<code>] ... [FAIL:<detail>]` stderr groups, collapses repeated
   diagnostics, ignores the final `CHECK_FAILED` wrapper unless it is the only
@@ -418,9 +431,15 @@ deps/                        tracked symlinks to sibling repos
    signature for live nested add/remove/refresh, sidebar Show/Hide Hidden
    toggle for dot entries in flat/tree listings, repo tests and refreshed
    screenshots (`deepwatch=1 hidden=1`).
-4h. **Next:** CosmOS Ring-3 backend implementation (RDFS file/rename/job/
-   input adapters) and remaining editor polish: system clipboard/IME,
-   squiggle spans, native rename/fsync primitives, true MSDF typography.
+4h. **Slice 4h (done):** durable native persistence — upstream AsterismLang
+   `rename`/`rmdir`/`fsync_path` builtins + zero-flags `unlink` fix with
+   rebuilt certified compiler (255 native tests), temp fsync + native rename
+   + parent fsync in `sp_write_file`, native rename/unlink/rmdir for repo file
+   and folder actions and compiler cleanup, new core persistence tests and
+   narrowed portability shell boundary.
+4i. **Next:** CosmOS Ring-3 backend implementation (RDFS file/job/input
+   adapters) and remaining editor polish: system clipboard/IME, squiggle
+   spans, true MSDF typography.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

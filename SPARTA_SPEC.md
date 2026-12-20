@@ -1,6 +1,6 @@
 # Sparta Specification
 
-**Status:** living specification — slice 4g (deep recursive tree watching, hidden dot-entry toggle) implemented 2026-12-19
+**Status:** living specification — slice 4h (durable native persistence: `rename`/`rmdir`/`fsync_path`, native saves/deletes) implemented 2026-12-19
 **Repo:** `Sparta` (private; no license chosen yet)
 **Siblings used as dependencies:** `AsterismLang`, `Accretion`, `Nebula (Graphics API)`
 
@@ -177,18 +177,21 @@ the backing file differs from the loaded body.
 
 - Every edit calls `sp_tab_set_body`: writes the tab file immediately and
   updates the in-memory body used by search/preview.
-- **Atomic replacement:** `sp_write_file` writes a sibling `<path>.tmp`
-  (`bopen` truncate + `bwrite_buf` + `bclose`) and renames it over the target
-  with `/bin/mv -f` (same-directory rename; an existing target is replaced
-  atomically). Tests assert no `.tmp` remains after manifest saves. There is
-  no fsync yet; a native rename syscall builtin is future upstream work.
+- **Durable atomic replacement:** `sp_write_file` writes a sibling
+  `<path>.tmp` (`bopen` truncate + `bwrite_buf` + `bclose`), fsyncs the temp
+  through the upstream native `fsync_path` builtin, renames it over the
+  target with the native `rename` builtin (Linux `renameat`; existing targets
+  are replaced atomically), then fsyncs the parent directory best-effort.
+  Temp write/fsync/rename failures unlink the temp and return 0. Core tests
+  cover truncating overwrites, no leftover `.tmp`, failed rename-over-
+  directory cleanup and missing-parent failure.
 - New tabs write their starter body and save the document manifest.
 - New documents create `<workspace>/<slug>/.sparta/manifest.json`, a `home`
   tab/`home.md`, and save the manifest; slug collisions get `-2`, `-3`, …
-- **Known limitations:** rename-based writes are not fsynced and depend on
-  `/bin/mv`; active-file and hub workspace watchers are polling-based (see
-  §6.5), undo history is in memory only, and the editor buffer limit is
-  16 KiB per tab.
+- **Known limitations:** directory fsync after the atomic rename is
+  best-effort (a failure there does not roll back the saved file); active-file
+  and hub workspace watchers are polling-based (see §6.5), undo history is in
+  memory only, and the editor buffer limit is 16 KiB per tab.
 
 ---
 
@@ -590,17 +593,17 @@ repository mode on launch via `spa_repo_open`.
     8): action 39 prefills `modal` with `spa_path_base(rfile)`.
     `spa_repo_rename_file(ap)` validates the new name; same-as-basename
     closes the sheet as a successful no-op; an existing target is rejected
-    with `file already exists`; otherwise `spa_mv(old, np)` runs
-    `/bin/mv -f old np` via `proc_spawn` argv (failure `unable to rename
-    file` keeps the sheet open for correction). On success it updates
+    with `file already exists`; otherwise `spa_mv(old, np)` calls the native
+    atomic `rename` builtin and best-effort fsyncs the parent (failure
+    `unable to rename file` keeps the sheet open for correction). On success it updates
     `rfile=np`, clears lmsg/modal/modal string and modal=0, stores
     `ap+232 = spa_repo_file_sig(np)`, resets check state, and for `.ast`
     ≤16 KiB runs a synchronous `spa_compile_check`. The editor buffer,
     undo history and read-only state are preserved (works for previews too).
   - **Delete File** (`spa_modal_delete_file`, action 41/42; modal 9 has no
     input and Enter does not confirm): `spa_repo_delete_file(ap)` removes
-    the open `rfile` with `spa_rm_one(old)` (`/bin/rm -f`, failure `unable
-    to delete file` keeps the sheet open), then clears `rfile`/lmsg/modal/
+    the open `rfile` with `spa_rm_one(old)` (native `unlink` + parent fsync;
+    failure `unable to delete file` keeps the sheet open), then clears `rfile`/lmsg/modal/
     modal string, sets modal=0, editing=0, save_state=0, resets check state
     and calls `spa_repo_list` so the folder listing and hash are current.
     Returns 1 on success, 0 on failure.
@@ -609,9 +612,10 @@ repository mode on launch via `spa_repo_open`.
     - **New Folder** (`spa_modal_new_folder`, actions 43/44, Enter in modal
       10): `spa_repo_new_folder(ap)` validates `modal` with
       `spa_repo_name_err`, rejects an existing path with `already exists`,
-      creates the directory via `spa_mkdir(path)` (`mkdir(path, 493)` then
-      verifies `stat_mode` is a directory; failure `unable to create
-      folder`), clears lmsg/modal/modal string and modal=0, calls
+      creates the directory via `spa_mkdir(path)` (native `mkdir(path, 493)`,
+      verifies `stat_mode` is a directory, then best-effort fsyncs the parent;
+      failure `unable to create folder`), clears lmsg/modal/modal string and
+      modal=0, calls
       `spa_repo_list` (folder appears sorted folders-first) and returns 1/0.
       It stays in the current folder; it does not auto-enter the new folder.
     - **Rename Folder** (`spa_modal_rename_folder`, actions 45/46, Enter in
@@ -621,8 +625,9 @@ repository mode on launch via `spa_repo_open`.
       basename as a closing no-op, requires `par = spa_path_parent(rpath)`
       to differ from `rpath` (`cannot rename this folder`), joins the new
       path under `par` and rejects existing targets (`already exists`), then
-      calls `spa_mv(old, np)` (`/bin/mv -f`, failure `unable to rename
-      folder`). On success it sets `rpath = np`, clears `rfile`, lmsg, modal
+      calls `spa_mv(old, np)` (native atomic `rename` + parent fsync, failure
+      `unable to rename folder`). On success it sets `rpath = np`, clears
+      `rfile`, lmsg, modal
       and modal string, sets modal=0, editing=0, save_state=0, resets check
       state, reloads `spa_repo_list` for the renamed folder, and returns 1.
     - **Delete Folder** (`spa_modal_delete_folder`, actions 47/48; modal 12
@@ -633,8 +638,9 @@ repository mode on launch via `spa_repo_open`.
       with `spa_repo_dir_empty(cur)` — a stop-flag `dirent` scan that skips
       `.` / `..` via `spa_repo_dot_name` and returns 1 only when no other
       entry exists. Non-empty folders set `folder is not empty` and keep the
-      sheet open. Otherwise `spa_rmdir(cur)` spawns `/bin/rmdir` with argv
-      `rmdir\1<path>` (failure `unable to delete folder`); on success it
+      sheet open. Otherwise `spa_rmdir(cur)` calls the native `rmdir` builtin
+      and best-effort fsyncs the parent (failure `unable to delete folder`);
+      on success it
       moves `rpath = par`, clears rfile/lmsg/modal/modal string, sets modal=0,
       editing=0, save_state=0, resets check state, reloads `spa_repo_list`
       for the parent and returns 1.
@@ -899,15 +905,20 @@ boundaries documented in `docs/COSMOS_PORTABILITY.md`:
    keeping every `spa_build*`/`spa_handle_click`/editor/repository function.
 2. **Filesystem/directory builtins** (`readfile`, `bopen`/`bwrite_buf`/`bclose`,
    `stat_mode`/`stat_size`/`stat_mtime`, `dirent`, `mkdir`, `unlink`,
-   `proc_spawn`/`wait_status`, `ptr_alloc`/`ptr_free`, `clock_ns`): mapped to
-   RDFS v2 file/directory operations, a compiler/check job service, a CosmOS
-   monotonic timer and EDMM/heap allocation.
-3. **Host commands and scratch state:** `/bin/mv`, `/bin/rm`, `/bin/rmdir`,
-   `/bin/sh` + `deps/asterism/bin/asterism-s2`, `/bin/sleep` (tests only) and
-   `/tmp/sparta_cc*` scratch files are confined to named helper functions
-   (`sp_write_file`, `spa_mv`, `spa_rm`, `spa_rm_one`, `spa_rmdir`,
-   `spa_compile_check`, `spa_compile_start_job`, `spa_compile_tick`,
-   `spa_compile_cleanup`, and the two UI test sleeps).
+   `rename`, `rmdir`, `fsync_path`, `proc_spawn`/`wait_status`,
+   `ptr_alloc`/`ptr_free`, `clock_ns`): mapped to RDFS v2 file/directory
+   operations, durable atomic replace/sync, a compiler/check job service, a
+   CosmOS monotonic timer and EDMM/heap allocation. `rename`, `rmdir` and
+   `fsync_path` are upstream AsterismLang native builtins (`renameat(264)`,
+   `unlinkat(263, AT_REMOVEDIR)`, openat+fsync+close); `unlink` now zeroes
+   the flags register.
+3. **Host commands and scratch state:** only `/bin/sh` +
+   `deps/asterism/bin/asterism-s2` (compiler checks), `/bin/sleep` (UI test
+   waits) and `/tmp/sparta_cc*` compiler scratch files remain, confined to
+   named helper functions (`spa_compile_check`, `spa_compile_start_job`,
+   `spa_compile_tick`, `spa_compile_cleanup`, the two UI test sleeps and
+   `spa_ui_test`/`spa_repo_ui_test`). File writes/renames/deletes/folder
+   removal no longer spawn `/bin/mv`, `/bin/rm` or `/bin/rmdir`.
 
 `tools/portability_check.py` (run from `tools/check.sh`) decodes `[Ch:...]`
 literals and fails on core presentation imports/identifiers, any `/bin/...`
@@ -947,9 +958,8 @@ compiler job service → Accretion-B presentation/input → RDFS theme assets.
   `job_tab`/`job_gen`. Subsequent frames poll `stat_mode(done)` without
   blocking; when `done` exists the log is read, result applied only if the
   target (current tab or open repository file) is still current and
-  `job_gen == generation`, and temp files are removed
-  (through `/bin/rm -f`, because Asterism's `unlink` builtin leaves stale
-  `rdx` as `unlinkat` flags). Edits during a job bump the generation and arm
+  `job_gen == generation`, and temp files are removed through native `unlink`
+  (upstream zero-flags fix). Edits during a job bump the generation and arm
   a new due time; stale results are discarded and the replacement starts
   once due. Tab switches/open/back/create/delete cancel pending work.
 - **Multi-diagnostic parser:** `ast_parse_diags(log, maxn)` lives in
@@ -1019,7 +1029,7 @@ By explicit user direction AI waits until the app is largely complete.
 | 3c | Per-node colored glyphs upstream, 1024-glyph budget, semantic text roles, colored diagnostics/facets, live dark/light theme switch, responsive hub card reflow | **done** (2026-12-19) |
 | 3d | Colored text spans upstream (32/label), token-level source syntax highlighting, structural error-line color, scrollable hub, external file-change watcher/reload, store body adoption | **done** (2026-12-19) |
 | 3e | Atomic sibling-temp + rename writes, workspace listing/manifest watcher with hub reload | **done** (2026-12-19) |
-| 3f | Remaining editor polish: system clipboard/IME, error squiggles, native rename/fsync, true MSDF typography | next |
+| 3f | Editor polish deferred (system clipboard/IME, error squiggles, true MSDF typography; native rename/fsync completed in 4h) | carried into 4i |
 | 4 | Repository/code workspace: Open Repository sheet + optional CLI repo arg, sorted folder browsing, in-place edit/autosave/preview with token spans, 16 KiB edit / 64 KiB preview size guards, error rows | **first pass done** (2026-12-19) |
 | 4b | Repository compiler checks (sync/Preview/Check/debounced, diagnostics), folders-first listing, live folder/file watcher with caret adoption and read-only preview refresh, stop-flag directory scans | **done** (2026-12-19) |
 | 4c | Repository New File / Rename / Delete sheets with name validation and boilerplate bodies, `.ast`-only compiler gating, real-button repo test flows, New File screenshot | **done** (2026-12-19) |
@@ -1027,37 +1037,38 @@ By explicit user direction AI waits until the app is largely complete.
 | 4e | Repository recursive tree view + live case-insensitive filter with focus retention and tree/filter tests; CosmOS portability boundary audit (`tools/portability_check.py`, `docs/COSMOS_PORTABILITY.md`) | **done** (2026-12-19) |
 | 4f | Editor polish: find-in-page bar with match count/index + wrap navigation + Escape/focus retention, Ctrl+Backspace/Ctrl+Delete word delete, editor find helpers/tests, find GPU frame | **done** (2026-12-19) |
 | 4g | Repository depth II: bounded recursive tree signature + deep tree watcher, sidebar Show/Hide Hidden dot-entry toggle in flat/tree listings, repo tests | **done** (2026-12-19) |
-| 4h | CosmOS Ring-3 backend implementation (RDFS file/rename/job/input adapters); remaining editor polish: system clipboard/IME, squiggles, native rename/fsync, MSDF typography | next |
+| 4h | Durable native persistence: upstream AsterismLang `rename`/`rmdir`/`fsync_path` builtins + zero-flags `unlink` fix, fsynced atomic saves, native repo rename/delete/rmdir and compiler cleanup, core persistence tests, narrowed shell boundary | **done** (2026-12-19) |
+| 4i | CosmOS Ring-3 backend implementation (RDFS file/job/input adapters); remaining editor polish: system clipboard/IME, squiggles, MSDF typography | next |
 | 5 | AI panel (deferred want): GUI provider/model settings, effort levels, transport, streaming | after app largely complete |
 
-### Slice 4g acceptance (current)
+### Slice 4h acceptance (current)
 
-- Upstream Accretion (`87995b4`) colored text spans remain covered by
-  `test_accretion` (`ok accretion_text_spans=0.1`, zero validation errors).
-- `tools/build.sh` compiles app + 4 headless test binaries.
+- Upstream AsterismLang (`664d4a1`) adds native `rename(old,new)` (Linux
+  `renameat(264)`), `rmdir(path)` (`unlinkat(263, AT_REMOVEDIR)`),
+  `fsync_path(path)` (openat(257)+fsync(74)+close) and zeroes the stale flags
+  register for `unlink`; the compiler is rebuilt/certified byte-identically
+  and the full 255-case native manifest passes (including the new
+  `fs_builtins_smoke` test).
+- `tools/build.sh` compiles app + 4 headless test binaries with the updated
+  upstream compiler.
 - `tools/check.sh` passes:
-  - `test_core`, `test_store_tabs`, `test_asterism` unchanged.
-  - `test_editor` — slice-4f find/selection/word-delete helpers and earlier
-    buffer checks remain passing.
-  - app `--ui-test` (`theme=1 scroll=1 watch=1 wswatch=1 repo=1`).
-  - app `--ui-test-repo` — all repository/find coverage from slices 4–4f
-    (`repocheck=1 repowatch=1 repolist=1 reposize=1 repofiles=1 repodirs=1
-    repotree=1 repofilter=1 find=1 word=1`) plus deep tree watching and
-    hidden entries: at tree-mode `workspace`, an external
-    `welcome/watch-note.md` is written and a zeroed-timer `spa_watch_tick`
-    returns 1 with the new relative path in `rentries`; removing it
-    externally and ticking again returns 1 and restores the exact baseline
-    tree listing (`deepwatch=1`). Toggling tree off, entering
-    `asterism-guide`, clicking the sidebar `Show Hidden` button (action 55)
-    sets `ap+264=1` and lists `.sparta`, `zzz`, `forms.md`, `hello.ast`,
-    `huge.md`, `medium.md`, `overview.md`; switching to tree shows
-    `.sparta/manifest.json`; clicking the button again hides every `.sparta`
-    entry, returning flat and `Up` to the root listing (`hidden=1`).
+  - `test_core` includes durable-write checks: three writes including a
+    truncating shorter overwrite, no `.tmp` left, rename-over-directory
+    failure cleans its temp while keeping the target directory, and a
+    missing-parent write fails without creating files.
+  - `test_editor`, `test_store_tabs`, `test_asterism`, `--probe`,
+    `--ui-test` and `--ui-test-repo` from slices 4–4g remain passing
+    (`cards=1 search=2 editor=1 newtab=1 newdoc=1 page=1 compiler=1 async=1
+    theme=1 scroll=1 watch=1 wswatch=1 repo=1`; repo `repocheck=1
+    repowatch=1 repolist=1 reposize=1 repofiles=1 repodirs=1 repotree=1
+    repofilter=1 find=1 word=1 deepwatch=1 hidden=1`) through the native
+    rename/unlink/rmdir/fsync helpers.
   - `tools/portability_check.py` — `ok sparta_portability core_pure=1
-    shell_confined=1 wayland_confined=1`.
-- `tools/check.sh --gpu` renders 21 offscreen Vulkan frames, refreshed for
-  the sidebar `Show Hidden` button and all prior document/repository/find
-  screens (`find.ppm` included).
+    shell_confined=1 wayland_confined=1`; report shows only `/bin/sh` +
+    `/bin/asterism-s2` compiler checks and `/bin/sleep` test waits, with
+    `rename`/`fsync_path` in the core builtin inventory and no `/bin/mv`,
+    `/bin/rm` or `/bin/rmdir`.
+- `tools/check.sh --gpu` renders 21 offscreen Vulkan frames unchanged.
 - Live Wayland smoke runs exit 0 for dark document mode, light theme, and
   repository mode (`tools/run.sh 3 workspace "" .`).
 
@@ -1090,17 +1101,15 @@ By explicit user direction AI waits until the app is largely complete.
    layouts are responsive and the hub scrolls, but top toolbar/breadcrumb
    rows (now with Find added) can still overflow on very narrow windows
    (<~640 px).
-4. **Persistence:** writes use sibling-temp + `/bin/mv -f` rename without
-   fsync and depend on Linux `/bin/mv`; a native `rename`/`fsync` builtin is
-   still needed for portability. The active page is polled every 300 ms;
+4. **Persistence:** writes use sibling-temp + native `fsync_path` on the
+   temp + native atomic `rename` + best-effort parent-directory fsync; a
+   parent fsync failure is ignored. The active page is polled every 300 ms;
    external edits larger than 16 KiB are ignored and a keystroke arriving
    between external write and poll can overwrite the external edit. The hub
    polls workspace/manifest changes every 500 ms and reloads only at the hub
    (not while editing). No deletion of a document's last tab (refused), no
    unsaved indicator (autosave every edit). Rename changes display title
-   only, not file path. Compiler temp cleanup spawns `/bin/rm -f` because
-   Asterism's `unlink` builtin passes stale `rdx` as `unlinkat` flags
-   (upstream fix pending).
+   only, not file path. Compiler temp cleanup uses native `unlink`.
 5. **Dynamic counts/list growth:** hub reflow tested with 3-4 docs and the
    card region now scrolls, but very long card titles still clip and the
    workspace watcher signature scans root entries linearly with fixed
@@ -1115,8 +1124,8 @@ By explicit user direction AI waits until the app is largely complete.
    watching uses the same bounded recursive signature so changes beyond the
    caps are not watched; rename/delete operate only on the currently
    open regular file or current folder (no row action menu or multi-select)
-   and still run `/bin/mv -f`, `/bin/rm -f` and `/bin/rmdir`; folder delete
-   is empty-only and the repository root cannot be renamed/deleted (`Up`
+   and now use native `rename`/`unlink`/`rmdir`; folder delete is empty-only
+   and the repository root cannot be renamed/deleted (`Up`
    stops there); files ≤16 KiB edit, 16–64 KiB preview read-only truncated,
    >64 KiB rejected; binary files within size limits can appear as text;
    only `.ast` files ≤16 KiB are compiled automatically (other non-Markdown
@@ -1129,5 +1138,5 @@ By explicit user direction AI waits until the app is largely complete.
    executable yet — only the guarded boundary audit and bring-up map.**
 8. **AI, remaining repo depth (row-level actions, non-empty folder delete),
    CosmOS backend and remaining editor polish (system clipboard/IME,
-   squiggles, native fsync/rename, MSDF) still ahead; AI last.**
+   squiggles, MSDF) still ahead; AI last.**
 9. **Licensing** intentionally undecided; repositories private.

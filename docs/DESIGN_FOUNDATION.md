@@ -421,19 +421,20 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   re-arm the debounced check. The UI shows the new content on the next frame;
   no toast is shown yet.
 - **Debt:** token spans are not used in the code preview or Markdown preview
-  (line-level roles there), no squiggles, no workspace/manifest watcher, and
-  atomic writes still need an upstream rename primitive.
+  (line-level roles there), no squiggles, and no workspace/manifest watcher.
+  (Atomic writes later gained native rename/fsync in slice 4h; see section
+  23.)
 
 ---
 
 ## 15. Slice-3e durability and workspace refresh
 
 - **Atomic replacement:** every persistent write goes to a sibling
-  `<path>.tmp` and is renamed over the target with `/bin/mv -f` (same-filesystem
-  rename). Readers never see a half-written document/manifest; a crash before
-  rename leaves only the temp file. Tests check that no `.tmp` remains after
-  saving. No fsync or native rename primitive yet, so metadata is not durably
-  flushed and the implementation currently depends on Linux `/bin/mv`.
+  `<path>.tmp` and is renamed over the target (same-filesystem rename).
+  Readers never see a half-written document/manifest; a crash before rename
+  leaves only the temp file. Tests check that no `.tmp` remains after saving.
+  (Slice 4h later replaced `/bin/mv` with the native `rename` builtin and
+  added `fsync_path` temp + parent fsync; see section 23.)
 - **Workspace refresh:** at the hub (no modal), a 500 ms signature check
   combines root entry names with each folder's manifest mtime/size. A change
   reloads the workspace store from disk and rebuilds cards/counts/search.
@@ -444,9 +445,10 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   repaints with the updated cards. Active file reload is also silent; the
   editor content/caret update and code checks show `CHECK PENDING`. A future
   toast/status affordance would make both changes more legible.
-- **Debt:** native rename/fsync, real conflict detection when both the editor
-  and an external process write within the poll window, workspace watching
-  while inside a document, and system clipboard/IME remain.
+- **Debt:** real conflict detection when both the editor and an external
+  process write within the poll window, workspace watching while inside a
+  document, and system clipboard/IME remain. (Native rename/fsync landed in
+  slice 4h; see section 23.)
 
 ---
 
@@ -550,10 +552,10 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   creating `notes.txt` or opening JSON/shell files does not produce false
   Asterism diagnostics.
 - **Debt:** rename/delete act on the open regular file or current folder
-  (no row-level menu or multi-select; folder delete is empty-only); shell
-  helpers use `/bin/mv -f`, `/bin/rm -f` and `/bin/rmdir` (native primitives
-  still pending); sheet lmsg is not announced beyond the red line. (Folder
-  sheets landed in slice 4d; see section 19.)
+  (no row-level menu or multi-select; folder delete is empty-only); sheet
+  lmsg is not announced beyond the red line. Shell file helpers were replaced
+  by native `rename`/`unlink`/`rmdir`/`fsync_path` builtins in slice 4h (see
+  section 23); folder sheets landed in slice 4d (see section 19).
 
 
 ---
@@ -591,8 +593,9 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   calls.
 - **Debt:** folder actions act only on the current folder (no per-row menu or
   multi-select); non-empty folder deletion is intentionally refused rather
-  than recursive; rename/delete still depend on `/bin/mv`, `/bin/rmdir`; no
-  recursive tree/filter yet.
+  than recursive. The `/bin/mv`, `/bin/rmdir` dependency was removed by
+  native builtins in slice 4h (section 23); recursive tree/filter landed in
+  slice 4e (section 20).
 
 ---
 
@@ -686,3 +689,36 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   bounded signature caps are not watched; rename/delete still act on the open
   file/current folder rather than a selected row; no collapsible tree nodes
   or keyboard row navigation yet.
+
+
+---
+
+## 23. Slice-4h durable native persistence (upstream builtins + Sparta wiring)
+
+- **Upstream AsterismLang (`664d4a1`):** adds `rename(old,new)`
+  (`renameat(264)`), `rmdir(path)` (`unlinkat(263, AT_REMOVEDIR)`),
+  `fsync_path(path)` (openat(257)+fsync(74)+close) and zeroes the flags
+  register before `unlinkat` in `unlink` so file cleanup/deletion no longer
+  depends on a stale `rdx`. The self-hosted compiler was rebuilt through
+  `tools/build_native.sh`, certified byte-identically for two generations,
+  and the full 255-case native manifest passes (including the new
+  `fs_builtins_smoke` test).
+- **Sparta store writes:** `sp_write_file` remains sibling-temp, now closes
+  the temp, fsyncs it with `fsync_path`, renames with the native `rename`
+  builtin, fsyncs the parent directory best-effort, and unlinks the temp on
+  any write/fsync/rename failure. No `/bin/mv`; readers still see either the
+  old or the complete new file.
+- **Repository actions and compiler cleanup:** `spa_mv` → native `rename`,
+  `spa_rm_one`/`spa_rm` → native `unlink`, `spa_rmdir` → native `rmdir`, each
+  best-effort fsyncing the affected parent directory after success. Compiler
+  temp cleanup now uses native `unlink`; only `/bin/sh` compiler checks and
+  `/bin/sleep` test waits remain as host commands.
+- **Verification:** `test_core` adds durable overwrite/truncation checks (no
+  `.tmp` left), rename-over-directory failure cleanup, and missing-parent
+  failure; all prior core/UI/repo tests exercise the native helpers;
+  `tools/portability_check.py` narrows shell confinement and adds
+  `rename`/`rmdir`/`fsync_path` to the documented core builtin seam.
+- **Debt:** parent-directory fsync is best-effort (failure does not roll
+  back the saved file); the editor still has no system clipboard/IME,
+  mouse-drag selection, squiggles or true MSDF typography; CosmOS Ring-3
+  still needs the native adapter backend behind these builtins.

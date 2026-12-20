@@ -6,9 +6,11 @@ build still touches three OS boundaries:
 
   1. presentation/input: Wayland + Nebula Vulkan + Accretion (src/app.ast and
      the three imports at its top);
-  2. filesystem/directory builtins: readfile/stat/dirent/bopen/mkdir/unlink;
-  3. host commands: /bin/sh (asterism-s2 checks), /bin/mv, /bin/rm,
-     /bin/rmdir and /tmp compiler scratch files.
+  2. filesystem/directory builtins: readfile/stat/dirent/bopen/mkdir/unlink,
+     plus the upstream native rename/rmdir/fsync_path file-operation builtins;
+  3. host commands: /bin/sh (asterism-s2 checks), /bin/sleep (UI test waits)
+     and /tmp compiler scratch files. File writes/deletes/renames no longer
+     spawn /bin/mv, /bin/rm or /bin/rmdir.
 
 This audit keeps the two halves honest:
 
@@ -32,16 +34,10 @@ FUNC_RE = re.compile(r"^\[F:([A-Za-z0-9_]+)@")
 # Shell commands (and the compiler binary path) and the only functions allowed
 # to reference them.
 ALLOWED_BIN = {
-    "spa_rm": {"rm"},
-    "spa_rm_one": {"rm"},
-    "spa_mv": {"mv"},
-    "spa_rmdir": {"rmdir"},
     "spa_compile_check": {"sh", "asterism-s2"},
     "spa_compile_start_job": {"sh", "asterism-s2"},
     "spa_ui_test": {"sleep"},
     "spa_repo_ui_test": {"sleep"},
-    # core store uses /bin/mv -f for atomic replacement
-    "sp_write_file": {"mv"},
 }
 
 # Functions allowed to use /tmp/sparta_cc* scratch paths.
@@ -56,8 +52,8 @@ ALLOWED_TMP = {
 CORE_PLATFORM_BUILTINS = {
     "readfile", "bopen", "bwrite_buf", "bclose",
     "stat_mode", "stat_size", "stat_mtime", "dirent",
-    "mkdir", "unlink", "proc_spawn", "wait_status",
-    "ptr_alloc", "ptr_free",
+    "mkdir", "unlink", "rename", "rmdir", "fsync_path",
+    "proc_spawn", "wait_status", "ptr_alloc", "ptr_free",
 }
 
 LOCAL_CORE_IMPORTS = {"store.ast", "editor.ast", "search.ast", "asterism_check.ast"}
