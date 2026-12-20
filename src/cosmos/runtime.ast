@@ -1,0 +1,413 @@
+; Sparta/src/cosmos/runtime.ast — CosmOS Ring-3 runtime shim for Sparta core.
+;
+; AsterismLang `--emit-ring0-object` lowers string/pointer/filesystem builtins
+; to `rt_*` runtime symbols supplied by the target OS. This module supplies
+; the symbols Sparta's pure core modules need using only CosmOS Ring-3
+; syscalls (SYS_VM_RESERVE for the heap), plus a bounded in-RAM filesystem
+; used as the first headless CosmOS storage adapter before native RDFS v2
+; persistence. Zero POSIX, zero libc, zero Wayland.
+;
+; Linked in the same ring0 object as the core modules so local fixups bind
+; directly and one `asterism_ring0_init_strings` exists per ELF.
+
+[Ext:sys_log:i64:i64]
+[Ext:sys_log_str:i64:i64:i64]
+[Ext:sys_vm_reserve:i64:i64:i64:i64]
+
+; 64 MiB demand-paged ring-3 arena (0x8300000000).
+[D:RtAllocSt:[base:i64][cur:i64][cap:i64][ready:i32]]
+[R:rt_alloc_st:1:RtAllocSt]
+
+[F:rt_ptr_alloc@30:size:i64:i64:
+  [Seq:
+    [I:[<=:size:0]:[X:0]:[N:]]
+    [I:[==:[.:ready:[M:rt_alloc_st:0]]:0]:
+      [Seq:
+        [=:[.:base:[M:rt_alloc_st:0]]:562640715776]
+        [=:[.:cap:[M:rt_alloc_st:0]]:67108864]
+        [=:[.:cur:[M:rt_alloc_st:0]]:0]
+        [=:rv:[C:sys_vm_reserve:0:[.:base:[M:rt_alloc_st:0]]:[.:cap:[M:rt_alloc_st:0]]]]
+        [I:[<:rv:0]:[X:0]:[N:]]
+        [=:[.:ready:[M:rt_alloc_st:0]]:1]]]
+    [=:al:[&:[+:size:15]:-16]]
+    [=:cur:[.:cur:[M:rt_alloc_st:0]]]
+    [=:nxt:[+:cur:al]]
+    [I:[>:nxt:[.:cap:[M:rt_alloc_st:0]]]:[X:0]:[N:]]
+    [=:[.:cur:[M:rt_alloc_st:0]]:nxt]
+    [X:[+:[.:base:[M:rt_alloc_st:0]]:cur]]]]
+
+[F:rt_ptr_free@30:ptr:i64:size:i64:i64:
+  [Seq:
+    [I:[==:ptr:0]:[X:0]:[N:]]
+    [I:[<=:size:0]:[X:0]:[N:]]
+    [I:[==:[.:ready:[M:rt_alloc_st:0]]:0]:[X:0]:[N:]]
+    [=:al:[&:[+:size:15]:-16]]
+    [=:off:[-:ptr:[.:base:[M:rt_alloc_st:0]]]]
+    [I:[<:off:0]:[X:0]:[N:]]
+    [=:end:[+:off:al]]
+    [I:[==:end:[.:cur:[M:rt_alloc_st:0]]:
+      [Seq:
+        [=:[.:cur:[M:rt_alloc_st:0]]:off]
+        [X:1]]]]
+    [X:0]]]
+
+[F:rt_strlen@30:p:i64:i64:
+  [Seq:
+    [I:[==:p:0]:[X:0]:[N:]]
+    [L:i:i64:0:1048576:
+      [I:[==:[C:ptr_load8:p:i]:0]:[X:i]:[N:]]]
+    [X:1048576]]]
+
+[F:rt_byte@30:p:i64:idx:i64:i64:
+  [Seq:
+    [I:[|:[==:p:0]:[<:idx:0]]:[X:0]:[N:]]
+    [L:i:i64:0:1048576:
+      [Seq:
+        [=:c:[C:ptr_load8:p:i]]
+        [I:[==:c:0]:[X:0]:[N:]]
+        [I:[==:i:idx]:[X:c]:[N:]]]]
+    [X:0]]]
+
+; Ring-0 object mode disables managed region residency guards; accept
+; activation requests without touching memory.
+[F:rt_region_activate@30:rid:i64:mode:i64:i64:[X:1]]
+
+[F:rfs_bytes_eq@30:a:i64:b:i64:i64:
+  [Seq:
+    [I:[==:a:b]:[X:1]:[N:]]
+    [I:[|:[==:a:0]:[==:b:0]]:[X:0]:[N:]]
+    [L:i:i64:0:1048576:
+      [Seq:
+        [=:ca:[C:ptr_load8:a:i]]
+        [=:cb:[C:ptr_load8:b:i]]
+        [I:[!=:ca:cb]:[X:0]:[N:]]
+        [I:[==:ca:0]:[X:1]:[N:]]]]
+    [X:0]]]
+
+[F:rfs_copy_str@31:src:i64:len:i64:i64:
+  [Seq:
+    [=:p:[C:ptr_alloc:[+:len:1]]]
+    [I:[==:p:0]:[X:0]:[N:]]
+    [L:i:i64:0:len:
+      [C:ptr_store8:p:i:[C:ptr_load8:src:i]]]
+    [C:ptr_store8:p:len:0]
+    [X:p]]]
+
+[F:rt_chr@31:code:i64:i64:
+  [Seq:
+    [I:[|:[<=:code:0]:[>:code:255]]:[X:[C:str_ptr:[Ch:]]]:[N:]]
+    [=:p:[C:ptr_alloc:2]]
+    [I:[==:p:0]:[X:[C:str_ptr:[Ch:]]]:[N:]]
+    [C:ptr_store8:p:0:[&:code:255]]
+    [C:ptr_store8:p:1:0]
+    [X:p]]]
+
+[F:rt_cat@32:a:i64:b:i64:i64:
+  [Seq:
+    [=:la:[C:rt_strlen:a]]
+    [=:lb:[C:rt_strlen:b]]
+    [=:p:[C:ptr_alloc:[+:[:+:la:lb]:1]]]
+    [I:[==:p:0]:[X:[C:str_ptr:[Ch:]]]:[N:]]
+    [L:i:i64:0:la:
+      [C:ptr_store8:p:i:[C:ptr_load8:a:i]]]
+    [L:j:i64:0:lb:
+      [C:ptr_store8:p:[+:la:j]:[C:ptr_load8:b:j]]]
+    [C:ptr_store8:p:[+:la:lb]:0]
+    [X:p]]]
+
+[F:rt_sub@32:p:i64:start:i64:end:i64:i64:
+  [Seq:
+    [=:len:[C:rt_strlen:p]]
+    [=:s:start]
+    [I:[<:s:0]:[=:s:0]:[N:]]
+    [I:[>:s:len]:[=:s:len]:[N:]]
+    [=:e:end]
+    [I:[<:e:s]:[=:e:s]:[N:]]
+    [I:[>:e:len]:[=:e:len]:[N:]]
+    [=:n:[-:e:s]]
+    [=:out:[C:ptr_alloc:[+:n:1]]]
+    [I:[==:out:0]:[X:[C:str_ptr:[Ch:]]]:[N:]]
+    [L:i:i64:0:n:
+      [C:ptr_store8:out:i:[C:ptr_load8:p:[+:s:i]]]]
+    [C:ptr_store8:out:n:0]
+    [X:out]]]
+
+[F:rt_at@33:p:i64:idx:i64:i64:
+  [Seq:
+    [I:[<:idx:0]:[X:[C:rt_chr:0]]:[N:]]
+    [=:len:[C:rt_strlen:p]]
+    [I:[>=:idx:len]:[X:[C:rt_chr:0]]:[N:]]
+    [=:c:[C:ptr_load8:p:idx]]
+    [I:[==:c:0]:[X:[C:rt_chr:0]]:[N:]]
+    [X:[C:rt_chr:c]]]]
+
+; ---- Bounded in-RAM filesystem (128 entries, 32 open handles, 64 KiB/file) ----
+
+[D:RfsHdr:[n:i32][ready:i32]]
+[R:rfs_hdr:1:RfsHdr]
+[D:RfsI32:[v:i32]]
+[D:RfsI64:[v:i64]]
+[R:rfs_kind:128:RfsI32]
+[R:rfs_plen:128:RfsI32]
+[R:rfs_dlen:128:RfsI32]
+[R:rfs_cap:128:RfsI32]
+[R:rfs_path:128:RfsI64]
+[R:rfs_data:128:RfsI64]
+[R:rfs_hidx:32:RfsI32]
+
+; Direct-child check: true when child path is an immediate entry under dir.
+[F:rfs_is_parent@31:dir:i64:child:i64:i64:
+  [Seq:
+    [=:dl:[C:rt_strlen:dir]]
+    [=:cl:[C:rt_strlen:child]]
+    [I:[==:dl:0]:[X:0]:[N:]]
+    [I:[==:cl:0]:[X:0]:[N:]]
+    [I:[==:dl:1]:
+      [Seq:
+        [I:[!=:[C:ptr_load8:dir:0]:47]:[X:0]:[N:]]
+        [I:[<=:cl:1]:[X:0]:[N:]]
+        [L:i:i64:1:cl:
+          [I:[==:[C:ptr_load8:child:i]:47]:[X:0]:[N:]]]
+        [X:1]]
+      [N:]]
+    [I:[<=:cl:dl]:[X:0]:[N:]]
+    [L:i:i64:0:dl:
+      [I:[!=:[C:ptr_load8:dir:i]:[C:ptr_load8:child:i]]:[X:0]:[N:]]]
+    [I:[!=:[C:ptr_load8:child:dl]:47]:[X:0]:[N:]]
+    [I:[<=:cl:[+:dl:1]]:[X:0]:[N:]]
+    [L:j:i64:[+:dl:1]:cl:
+      [I:[==:[C:ptr_load8:child:j]:47]:[X:0]:[N:]]]
+    [X:1]]]
+
+[F:rfs_init@32:void:
+  [Seq:
+    [I:[!=:[.:ready:[M:rfs_hdr:0]]:0]:[X:]:[N:]]
+    [=:[.:n:[M:rfs_hdr:0]]:1]
+    [=:[.:v:[M:rfs_kind:0]]:1]
+    [=:[.:v:[M:rfs_plen:0]]:1]
+    [=:[.:v:[M:rfs_dlen:0]]:0]
+    [=:[.:v:[M:rfs_cap:0]]:0]
+    [=:[.:v:[M:rfs_path:0]]:[C:rfs_copy_str:[C:str_ptr:[Ch:\47]]:1]]
+    [=:[.:v:[M:rfs_data:0]]:0]
+    [L:k:i64:0:32:[=:[.:v:[M:rfs_hidx:k]]:-1]]
+    [=:[.:ready:[M:rfs_hdr:0]]:1]
+    [X:]]]
+
+[F:rfs_ensure@33:void:
+  [I:[!=:[.:ready:[M:rfs_hdr:0]]:0]:[N:]:[C:rfs_init]]]
+
+[F:rfs_find@32:path:i64:i64:
+  [Seq:
+    [=:n:[.:n:[M:rfs_hdr:0]]]
+    [L:i:i64:0:n:
+      [Seq:
+        [I:[!=:[.:v:[M:rfs_kind:i]]:0]:
+          [Seq:
+            [=:p:[.:v:[M:rfs_path:i]]]
+            [I:[==:[C:rfs_bytes_eq:p:path]:1]:[X:i]:[N:]]]
+          [N:]]]]
+    [X:-1]]]
+
+[F:rfs_parent_ok@32:path:i64:i64:
+  [Seq:
+    [=:n:[.:n:[M:rfs_hdr:0]]]
+    [L:i:i64:0:n:
+      [Seq:
+        [I:[==:[.:v:[M:rfs_kind:i]]:1]:
+          [I:[==:[C:rfs_is_parent:[.:v:[M:rfs_path:i]]:path]:1]:[X:1]:[N:]]
+          [N:]]]]
+    [X:0]]]
+
+[F:rfs_add@34:path:i64:kind:i64:i64:
+  [Seq:
+    [=:n:[.:n:[M:rfs_hdr:0]]]
+    [=:slot:-1]
+    [L:i:i64:0:n:
+      [I:[&:[==:slot:-1]:[==:[.:v:[M:rfs_kind:i]]:0]]:
+        [=:slot:i]
+        [N:]]]
+    [I:[==:slot:-1]:
+      [Seq:
+        [I:[>=:n:128]:[X:-1]:[N:]]
+        [=:slot:n]
+        [=:[.:n:[M:rfs_hdr:0]]:[+:n:1]]]]
+    [=:plen:[C:rt_strlen:path]]
+    [=:pp:[C:rfs_copy_str:path:plen]]
+    [I:[==:pp:0]:[X:-1]:[N:]]
+    [=:[.:v:[M:rfs_kind:slot]]:kind]
+    [=:[.:v:[M:rfs_plen:slot]]:plen]
+    [=:[.:v:[M:rfs_dlen:slot]]:0]
+    [=:[.:v:[M:rfs_cap:slot]]:0]
+    [=:[.:v:[M:rfs_path:slot]]:pp]
+    [=:[.:v:[M:rfs_data:slot]]:0]
+    [X:slot]]]
+
+; ---- Exported builtin-compatible runtime helpers ----
+
+[F:rt_stat_mode@35:path:i64:follow:i64:i64:
+  [Seq:
+    [C:rfs_ensure]
+    [=:idx:[C:rfs_find:path]]
+    [I:[<:idx:0]:[X:-1]:[N:]]
+    [I:[==:[.:v:[M:rfs_kind:idx]]:1]:[X:16384]:[N:]]
+    [I:[==:[.:v:[M:rfs_kind:idx]]:2]:[X:32768]:[N:]]
+    [X:-1]]]
+
+[F:rt_mkdir@35:path:i64:mode:i64:i64:
+  [Seq:
+    [C:rfs_ensure]
+    [I:[>=:[C:rfs_find:path]:0]:[X:0]:[N:]]
+    [I:[==:[C:rfs_parent_ok:path]:0]:[X:0]:[N:]]
+    [I:[<:[C:rfs_add:path:1]:0]:[X:0]:[N:]]
+    [X:1]]]
+
+[F:rt_dirent@35:path:i64:index:i64:i64:
+  [Seq:
+    [C:rfs_ensure]
+    [=:di:[C:rfs_find:path]]
+    [I:[<:di:0]:[X:[C:str_ptr:[Ch:]]]:[N:]]
+    [I:[!=:[.:v:[M:rfs_kind:di]]:1]:[X:[C:str_ptr:[Ch:]]]:[N:]]
+    [=:dl:[C:rt_strlen:path]]
+    [=:want:index]
+    [=:n:[.:n:[M:rfs_hdr:0]]]
+    [L:i:i64:0:n:
+      [Seq:
+        [I:[&:[==:want:0]:[!=:[.:v:[M:rfs_kind:i]]:0]]:
+          [Seq:
+            [=:ep:[.:v:[M:rfs_path:i]]]
+            [I:[==:[C:rfs_is_parent:path:ep]:1]:
+              [Seq:
+                [=:start:[I:[==:dl:1]:1:[+:dl:1]]]
+                [=:nlen:[-:[C:rt_strlen:ep]:start]]
+                [X:[C:rfs_copy_str:[+:ep:start]:nlen]]]
+              [N:]]]
+          [N:]]
+        [I:[&:[>:want:0]:[!=:[.:v:[M:rfs_kind:i]]:0]]:
+          [Seq:
+            [=:ep2:[.:v:[M:rfs_path:i]]]
+            [I:[==:[C:rfs_is_parent:path:ep2]:1]:
+              [Seq:
+                [=:want:[-:want:1]]
+                [N:]]]
+            [N:]]]
+        [N:]]]
+    [X:[C:str_ptr:[Ch:]]]]]
+
+[F:rt_readfile@35:path:i64:i64:
+  [Seq:
+    [C:rfs_ensure]
+    [=:idx:[C:rfs_find:path]]
+    [I:[<:idx:0]:[X:[C:str_ptr:[Ch:]]]:[N:]]
+    [I:[!=:[.:v:[M:rfs_kind:idx]]:2]:[X:[C:str_ptr:[Ch:]]]:[N:]]
+    [=:len:[.:v:[M:rfs_dlen:idx]]]
+    [=:out:[C:ptr_alloc:[+:len:1]]]
+    [I:[==:out:0]:[X:[C:str_ptr:[Ch:]]]:[N:]]
+    [=:src:[.:v:[M:rfs_data:idx]]]
+    [L:i:i64:0:len:
+      [C:ptr_store8:out:i:[C:ptr_load8:src:i]]]
+    [C:ptr_store8:out:len:0]
+    [X:out]]]
+
+[F:rt_bopen@35:path:i64:i64:
+  [Seq:
+    [C:rfs_ensure]
+    [I:[==:[C:rt_strlen:path]:0]:[X:0]:[N:]]
+    [=:idx:[C:rfs_find:path]]
+    [I:[<:idx:0]:
+      [Seq:
+        [I:[==:[C:rfs_parent_ok:path]:0]:[X:0]:[N:]]
+        [=:idx:[C:rfs_add:path:2]]
+        [I:[<:idx:0]:[X:0]:[N:]]]
+      [Seq:
+        [I:[==:[.:v:[M:rfs_kind:idx]]:1]:[X:0]:[N:]]
+        [=:[.:v:[M:rfs_dlen:idx]]:0]]]
+    [I:[==:[.:v:[M:rfs_data:idx]]:0]:
+      [Seq:
+        [=:buf:[C:ptr_alloc:65536]]
+        [I:[==:buf:0]:[X:0]:[N:]]
+        [=:[.:v:[M:rfs_data:idx]]:buf]
+        [=:[.:v:[M:rfs_cap:idx]]:65536]]
+      [N:]]
+    [=:slot:-1]
+    [L:h:i64:0:32:
+      [I:[&:[==:slot:-1]:[==:[.:v:[M:rfs_hidx:h]]:-1]]:
+        [=:slot:h]
+        [N:]]]
+    [I:[<:slot:0]:[X:0]:[N:]]
+    [=:[.:v:[M:rfs_hidx:slot]]:idx]
+    [X:[+:slot:1]]]]
+
+[F:rt_bwrite_buf@35:handle:i64:ptr:i64:len:i64:i64:
+  [Seq:
+    [=:slot:[-:handle:1]]
+    [I:[|:[<:slot:0]:[>=:slot:32]]:[X:0]:[N:]]
+    [=:idx:[.:v:[M:rfs_hidx:slot]]]
+    [I:[<:idx:0]:[X:0]:[N:]]
+    [I:[<:len:0]:[X:0]:[N:]]
+    [I:[==:len:0]:[X:1]:[N:]]
+    [=:dlen:[.:v:[M:rfs_dlen:idx]]]
+    [I:[>:[+:dlen:len]:[.:v:[M:rfs_cap:idx]]]:[X:0]:[N:]]
+    [=:dst:[.:v:[M:rfs_data:idx]]]
+    [L:i:i64:0:len:
+      [C:ptr_store8:dst:[+:dlen:i]:[C:ptr_load8:ptr:i]]]
+    [=:[.:v:[M:rfs_dlen:idx]]:[+:dlen:len]]
+    [X:1]]]
+
+[F:rt_bclose@35:handle:i64:i64:
+  [Seq:
+    [=:slot:[-:handle:1]]
+    [I:[|:[<:slot:0]:[>=:slot:32]]:[X:0]:[N:]]
+    [I:[<:[.:v:[M:rfs_hidx:slot]]:0]:[X:0]:[N:]]
+    [=:[.:v:[M:rfs_hidx:slot]]:-1]
+    [X:1]]]
+
+[F:rt_unlink@35:path:i64:i64:
+  [Seq:
+    [C:rfs_ensure]
+    [=:idx:[C:rfs_find:path]]
+    [I:[<:idx:0]:[X:0]:[N:]]
+    [I:[!=:[.:v:[M:rfs_kind:idx]]:2]:[X:0]:[N:]]
+    [=:[.:v:[M:rfs_kind:idx]]:0]
+    [=:[.:v:[M:rfs_dlen:idx]]:0]
+    [X:1]]]
+
+[F:rt_rename@35:oldp:i64:newp:i64:i64:
+  [Seq:
+    [C:rfs_ensure]
+    [=:oi:[C:rfs_find:oldp]]
+    [I:[<:oi:0]:[X:0]:[N:]]
+    [=:ti:[C:rfs_find:newp]]
+    [I:[==:ti:oi]:[X:1]:[N:]]
+    [I:[==:[C:rfs_parent_ok:newp]:0]:[X:0]:[N:]]
+    [I:[!=:ti:-1]:
+      [Seq:
+        [I:[|:[==:[.:v:[M:rfs_kind:oi]]:1]:[==:[.:v:[M:rfs_kind:ti]]:1]]:[X:0]:[N:]]
+        [=:[.:v:[M:rfs_kind:ti]]:0]
+        [=:[.:v:[M:rfs_dlen:ti]]:0]]]
+    [=:np:[C:rfs_copy_str:newp:[C:rt_strlen:newp]]]
+    [I:[==:np:0]:[X:0]:[N:]]
+    [=:[.:v:[M:rfs_path:oi]]:np]
+    [=:[.:v:[M:rfs_plen:oi]]:[C:rt_strlen:newp]]
+    [X:1]]]
+
+[F:rt_fsync_path@35:path:i64:i64:
+  [Seq:
+    [C:rfs_ensure]
+    [I:[>=:[C:rfs_find:path]:0]:[X:1]:[N:]]
+    [I:[==:[C:rfs_parent_ok:path]:1]:[X:1]:[X:0]]]]
+
+[F:rt_rmdir@35:path:i64:i64:
+  [Seq:
+    [C:rfs_ensure]
+    [=:idx:[C:rfs_find:path]]
+    [I:[<:idx:0]:[X:0]:[N:]]
+    [I:[!=:[.:v:[M:rfs_kind:idx]]:1]:[X:0]:[N:]]
+    [=:n:[.:n:[M:rfs_hdr:0]]]
+    [L:i:i64:0:n:
+      [I:[&:[!=:i:idx]:[!=:[.:v:[M:rfs_kind:i]]:0]]:
+        [Seq:
+          [=:ep:[.:v:[M:rfs_path:i]]]
+          [I:[==:[C:rfs_is_parent:path:ep]:1]:[X:0]:[N:]]]
+        [N:]]]
+    [=:[.:v:[M:rfs_kind:idx]]:0]
+    [X:1]]]

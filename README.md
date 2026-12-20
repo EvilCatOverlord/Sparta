@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 4m is implemented and runnable (2026-12-19).
+> **Status:** slice 4n is implemented and runnable (2026-12-19).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -31,7 +31,10 @@ until the app itself is largely complete.
 > empty-folder removal use upstream native Asterism filesystem builtins with
 > fsync-backed durable writes; only compiler `/bin/sh` checks and test
 > `/bin/sleep` waits remain as host commands. A CosmOS portability boundary
-> audit guards the OS seams (`docs/COSMOS_PORTABILITY.md`).
+> audit guards the OS seams (`docs/COSMOS_PORTABILITY.md`), and the four
+> headless core modules now also build as a native CosmOS Ring-3 ELF that
+> boots under QEMU and passes the core gate over a Ring-3 in-RAM storage
+> adapter (`tools/cosmos_check.sh`).
 
 ## Screens
 
@@ -103,6 +106,8 @@ Accretion, Nebula). No vendored source, no C glue, no network at runtime.
 tools/build.sh          # compile build/sparta + 4 headless test binaries
 tools/check.sh          # all core suites + app probe + both UI tests + portability audit
 tools/check.sh --gpu    # also render 23 offscreen Vulkan frames (dark + light + repo + find + squiggle + drag)
+tools/check.sh --cosmos # also build + boot the CosmOS Ring-3 headless core ELF in QEMU
+QEMU=/path/to/qemu-system-x86_64 tools/cosmos_check.sh   # CosmOS ring-3 core gate alone
 tools/run.sh            # launch the live Wayland window (Esc closes)
 tools/run.sh 3          # render three frames and exit (smoke run)
 tools/run.sh 3 workspace deps/accretion/bin/themes/dark.m10theme .   # open repo mode on launch
@@ -366,17 +371,31 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   Autosave updates the file signature so idle ticks skip re-reading and never
   clear a clean check. Read-only previews refresh on external changes without
   running the compiler.
-- **CosmOS portability boundary.** `tools/portability_check.py` (run by
-  `tools/check.sh`) proves `src/core/*.ast` stays free of Accretion/Nebula/
-  Wayland identifiers and confines `/bin/*` shell helpers and `/tmp` compiler
-  scratch paths to named boundary functions. `docs/COSMOS_PORTABILITY.md`
-  maps every Linux seam (presentation/input, filesystem/dirent, native
-  durable rename/remove/rmdir, compiler jobs, clock, themes) to its intended
-  CosmOS adapters and a staged headless-first bring-up order. File
+- **CosmOS portability boundary + Ring-3 headless core.** `tools/portability_check.py`
+  (run by `tools/check.sh`) proves `src/core/*.ast` stays free of
+  Accretion/Nebula/Wayland identifiers, confines `/bin/*` shell helpers and
+  `/tmp` compiler scratch paths to named boundary functions, and guards
+  `src/cosmos/*.ast` to pure ring-3 Exts (`sys_log`, `sys_log_str`,
+  `sys_vm_reserve`) with no host paths. `docs/COSMOS_PORTABILITY.md` maps
+  every Linux seam to its CosmOS adapter and bring-up order. File
   write/rename/delete/rmdir paths call native builtins directly; the only
   remaining shell commands are `/bin/sh` for compiler checks and `/bin/sleep`
-  in test waits. There is no CosmOS executable yet; this is a guard-railed
-  boundary audit.
+  in test waits.
+- **CosmOS Ring-3 core ELF (`tools/cosmos_check.sh`).** `src/cosmos/runtime.ast`
+  supplies the `rt_*` runtime shim for AsterismLang `--emit-ring0-object`
+  (64 MiB demand-paged ring-3 heap via `sys_vm_reserve`, string/substring/
+  compare helpers, and a bounded 128-entry / 32-handle / 64 KiB-file in-RAM
+  filesystem), plus `src/cosmos/runtime_asm.S` for `rt_streq`.
+  `src/cosmos/sparta_core_r3.ast` imports the four real core modules and runs
+  editor, structural checker/log parser, store create/nested-tab/save/reload,
+  search ranking and rename/delete/reparent checks entirely in Ring-3. The
+  tool compiles one ring0 object, links with CosmOS `user/crt0_r3.S` +
+  `user/user.ld` into an EXEC at `0x8000000000`, writes it as Object 2 of an
+  RDFS v2 NVMe image via CosmOS `mkrdfs`, and boots the existing CosmOS
+  kernel in `-nvbt` (K94) mode under QEMU. The ELF logs `[SPARTA-R3] core_ok=1`
+  on success. Remaining CosmOS adapters: RDFS v2-backed persistence (the RAM
+  FS is a bring-up adapter), compiler job service, Accretion-B
+  presentation/input, and theme assets.
 - **Still ahead:** rename/delete act on the open file or current folder (no
   row-level action menu or multi-select), folder delete is empty-only and the
   repo root is protected, tree caps at 120 entries/64 folders and flat
@@ -551,8 +570,15 @@ deps/                        tracked symlinks to sibling repos
    paste` with internal fallback; triple-click state 3 drag extends/shrinks
    whole lines and participates in auto-scroll; UI tests (`linedrag=1`) and
    live self/cross-client clipboard verification.
-4n. **Next:** CosmOS Ring-3 backend implementation (RDFS file/job/input
-   adapters) and remaining editor polish: input method (IME), true MSDF
+4n. **Slice 4n (done):** CosmOS Ring-3 headless core bring-up — `deps/cosmos`
+   sibling link, `src/cosmos/runtime.ast` ring-3 runtime + bounded in-RAM FS
+   shim, `runtime_asm.S`, `sparta_core_r3.ast` core gate over editor/store/
+   search/checker, `tools/cosmos_check.sh` (one-object
+   `--emit-ring0-object` → CosmOS `user.ld` ELF → `mkrdfs` NVMe image → K94
+   `-nvbt` QEMU boot), portability Ext/path audit, `tools/check.sh --cosmos`.
+4o. **Next:** CosmOS Ring-3 adapters II — RDFS v2-backed persistent file
+   adapter, compiler/job service bridge, Accretion-B presentation/input and
+   theme assets; remaining editor polish: input method (IME), true MSDF
    typography.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
@@ -563,6 +589,8 @@ deps/                        tracked symlinks to sibling repos
 - `../AsterismLang` — language, native compiler `bin/asterism-s2`.
 - `../Accretion` — retained SDF UI framework, input, layout, theme, font.
 - `../Nebula (Graphics API)` — Vulkan runtime, Wayland surface, shaders.
+- `../CosmOS` — native Ring-3 kernel/user linker, `mkrdfs`, and QEMU headless
+  boot gate used by `tools/cosmos_check.sh`.
 
 Sparta consumes these through `deps/` symlinks. Upstream work made so far:
 - Accretion HUD font bakes lowercase and ASCII punctuation (`d1bf8c0`).

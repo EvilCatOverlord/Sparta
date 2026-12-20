@@ -627,8 +627,11 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   between this Linux Wayland/Vulkan build and a future CosmOS Ring-3 port.
   `tools/portability_check.py` is the guard: core modules stay presentation
   free, shell commands and `/tmp` scratch paths stay in named helper seams,
-  and `--report` prints the live boundary inventory. It is deliberately a
-  static audit and bring-up order, not a claim that the CosmOS binary exists.
+  and `--report` prints the live boundary inventory. It began as a static
+  audit and bring-up order; slice 4n now executes the four headless core
+  modules as a native CosmOS Ring-3 ELF over a bounded in-RAM runtime adapter
+  (section 29). Presentation/UI, RDFS-backed persistence and compiler jobs on
+  CosmOS remain future adapters.
 - **Debt:** filter is substring only; tree rows are a flat sorted
   relative-path list rather than collapsible nodes; no keyboard row
   navigation in the filter results yet. (Deep recursive tree watching and the
@@ -719,10 +722,12 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   `tools/portability_check.py` narrows shell confinement and adds
   `rename`/`rmdir`/`fsync_path` to the documented core builtin seam.
 - **Debt:** parent-directory fsync is best-effort (failure does not roll
-  back the saved file); the editor still has no system clipboard/IME,
-  mouse-drag selection or true MSDF typography; CosmOS Ring-3 still needs the
-  native adapter backend behind these builtins. (Diagnostic squiggles landed
-  in slice 4i; see section 24.)
+  back the saved file); at this slice the editor still had no system
+  clipboard, IME, mouse-drag selection or true MSDF typography, and CosmOS
+  Ring-3 still needed the native adapter backend behind these builtins.
+  (Diagnostic squiggles landed in 4i — section 24; mouse drag in 4j — section
+  25; system clipboard in 4m — section 28; headless Ring-3 core in 4n —
+  section 29; IME/MSDF and persistent CosmOS adapters remain.)
 
 
 ---
@@ -986,4 +991,67 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   at 32 KiB and paste at 16 KiB; paste blocks up to the poll window waiting
   for external sources; line drag works on logical `\n` lines rather than
   wrapped visual rows; IME, true MSDF typography and the CosmOS Ring-3
-  backend remain.
+  adapters remain. (Headless core bring-up landed in slice 4n; see
+  section 29.)
+
+
+---
+
+## 29. Slice-4n CosmOS Ring-3 headless core bring-up
+
+- **Sibling symlink and upstream reuse:** `deps/cosmos -> ../../CosmOS`
+  tracks the sibling checkout. No CosmOS kernel edit or fork was needed:
+  `src/cosmos/sparta_core_r3.ast` is compiled with the existing
+  AsterismLang `--emit-ring0-object` lane, linked with upstream
+  `user/crt0_r3.S` + `user/user.ld`, and booted through the existing
+  `mkrdfs` RDFS v2 image + K94 `-nvbt` kernel path (`nvme_boot_exec.ast`
+  loads Object 2 and spawns it with handle 0 = `rdfs_srv` endpoint).
+- **Runtime shim (`src/cosmos/runtime.ast` + `runtime_asm.S`):** imported
+  into the same compilation unit as the core modules so `rt_*` fixups bind
+  locally and only one `asterism_ring0_init_strings` exists. It implements
+  the string/pointer runtime calls lowered from builtins: `rt_ptr_alloc`/
+  `rt_ptr_free` over a 64 MiB demand-paged arena at `0x8300000000` via
+  `sys_vm_reserve` (bump allocation, top-rewind free), `rt_strlen`,
+  `rt_byte`, `rt_chr`, `rt_cat`, `rt_sub`, `rt_at`, and a no-op accepting
+  `rt_region_activate` (managed region guards are off in ring0 object mode).
+  `runtime_asm.S` defines `rt_streq` in ~20 instructions because
+  AsterismLang reserves that intrinsic alias and rejects a same-named
+  Asterism function; `crt0_r3.S` supplies pointer load/store helpers,
+  `rt_str_ptr` and the `sys_*` syscall wrappers.
+- **Bounded in-RAM filesystem adapter:** static BSS tables hold up to 128
+  entries, 32 open handles, and root `/`; files allocate/reuse a 64 KiB
+  buffer. `rt_mkdir`, `rt_unlink`, `rt_rename`, `rt_rmdir`, `rt_stat_mode`
+  (16384 dir / 32768 file / -1 missing), `rt_dirent` (direct children in
+  insertion order, dot-free), `rt_readfile`, `rt_bopen`, `rt_bwrite_buf`,
+  `rt_bclose`, and `rt_fsync_path` implement the builtin-compatible surface
+  used by `store.ast`/`editor.ast`. This is a bring-up adapter, not RDFS
+  persistence: data is volatile, capped, and rebuilt empty each boot.
+- **Core gate (`src/cosmos/sparta_core_r3.ast`):** `r3_main` checks the real
+  `editor.ast` (text, line count, range selection, checkpointed delete +
+  undo, insert/undo/redo, case-insensitive find + match count, word delete +
+  undo, `ed_save_file`/`ed_load_file` line), `asterism_check.ast` (valid,
+  unmatched `]`, two unclosed brackets with line/column/code, compiler-log
+  dedupe), `store.ast` (mkdir, `sp_create_doc`, nested `sp_tab_add`,
+  `sp_tab_set_body`, `sp_save_doc`, manifest/temp checks, reset +
+  `sp_load_workspace`, hierarchy, search body/case/title-score/empty,
+  rename, delete reparenting, save/reload and re-search). Failures log
+  numeric codes via `sys_log`; success logs `[SPARTA-R3] core_ok=1`.
+- **Tool + audit:** `tools/cosmos_check.sh` (or `tools/check.sh --cosmos`)
+  compiles one ring0 object, assembles the helpers, links a 121 KiB EXEC at
+  `0x8000000000`, builds upstream `mkrdfs`, writes a 16 MiB NVMe image with
+  the ELF as Object 2, copies `deps/cosmos/build/kernel.elf` to
+  `kernel-nvbt.elf`, runs QEMU (KVM when `/dev/kvm` is accessible; `QEMU=`
+  override), requires `[ASTR-K94] nvme_rdfs_boot_exec=OK` and
+  `[SPARTA-R3] core_ok=1` with QEMU status 1 (guest exit 0), and prints
+  `ok sparta_cosmos_r3`. `tools/portability_check.py` now audits
+  `src/cosmos/*.ast`: allowed imports (`runtime.ast` + four core modules),
+  only `sys_vm_reserve`/`sys_log`/`sys_log_str` Exts, no host OS calls or
+  `/bin`/`/tmp` paths.
+- **Debt:** the RAM FS is volatile and limited (128 entries, 64 KiB files,
+  32 handles, no symlinks/permissions/mtime); RDFS v2 currently lacks a
+  general path delete/list/stat surface, so a persistent adapter requires
+  deliberate RDFS namespace/service extension or a Sparta manifest-over-RDFS
+  layer. Compiler checks/jobs, UI presentation, input/clipboard/IME, and
+  theme asset loading are still Linux-side; editor clipboard tests in Ring-3
+  are not exercising the live Wayland selection (headless core does not call
+  app functions).

@@ -59,6 +59,15 @@ CORE_PLATFORM_BUILTINS = {
 LOCAL_CORE_IMPORTS = {"store.ast", "editor.ast", "search.ast", "asterism_check.ast"}
 CORE_FILES = sorted(glob.glob(os.path.join(ROOT, "src/core/*.ast")))
 
+# CosmOS Ring-3 backend bring-up sources: pure Asterism compiled with
+# --emit-ring0-object. Only the ring-3 syscall bridge Exts are permitted.
+COSMOS_FILES = sorted(glob.glob(os.path.join(ROOT, "src/cosmos/*.ast")))
+COSMOS_ALLOWED_IMPORTS = {
+    "runtime.ast", "../core/editor.ast", "../core/search.ast",
+    "../core/asterism_check.ast", "../core/store.ast",
+}
+COSMOS_ALLOWED_EXTS = {"sys_log", "sys_log_str", "sys_vm_reserve"}
+
 
 def decode_ch(line):
     def sub(m):
@@ -110,6 +119,27 @@ def main():
                 elif name.startswith(("nrt_", "acc_", "theme_")):
                     errors.append(f"{rel}:{func or '-'}: disallowed builtin {name}")
 
+    # 1b. CosmOS Ring-3 backend sources: pure ring-3 syscall seam only.
+    cosmos_exts = {}
+    for path in COSMOS_FILES:
+        rel = os.path.relpath(path, ROOT)
+        text = open(path, encoding="utf-8").read()
+        for m in re.finditer(r"^\[Import:([^\]]+)\]", text, re.M):
+            if m.group(1) not in COSMOS_ALLOWED_IMPORTS:
+                errors.append(f"{rel}: non-cosmos/core import {m.group(1)}")
+        for m in re.finditer(r"\[Ext:([A-Za-z0-9_]+):", text):
+            name = m.group(1)
+            cosmos_exts[name] = cosmos_exts.get(name, 0) + 1
+            if name not in COSMOS_ALLOWED_EXTS:
+                errors.append(f"{rel}: disallowed ring-3 Ext {name}")
+        if re.search(r"\[(?:C|Ext):(?:nrt_|acc_|theme_|sys_(?!log|log_str|vm_reserve))", text):
+            errors.append(f"{rel}: disallowed host/presentation/OS identifier")
+        if re.search(r"/bin/|/tmp/", text):
+            errors.append(f"{rel}: host shell/tmp path in ring-3 backend")
+        for bad in ("[Ext:open", "[Ext:read", "[Ext:write", "[Ext:close", "[Ext:syscall"):
+            if bad in text:
+                errors.append(f"{rel}: host libc/syscall Ext {bad}")
+
     # 2. Application/core shell and scratch path confinement.
     for rel in ["src/app.ast", "src/core/store.ast"]:
         path = os.path.join(ROOT, rel)
@@ -139,6 +169,8 @@ def main():
         print("  compiler scratch boundaries:")
         for fn in sorted(inventory["tmp"]):
             print(f"    {fn}: " + ", ".join(sorted(inventory["tmp"][fn])))
+        print("  cosmos ring-3 Exts:", ", ".join(
+            f"{k}={v}" for k, v in sorted(cosmos_exts.items())))
 
     if errors:
         for e in errors:

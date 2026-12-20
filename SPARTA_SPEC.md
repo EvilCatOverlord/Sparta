@@ -1,6 +1,6 @@
 # Sparta Specification
 
-**Status:** living specification — slice 4m (system clipboard + line-granularity drag) implemented 2026-12-19
+**Status:** living specification — slice 4n (CosmOS Ring-3 headless core bring-up) implemented 2026-12-19
 **Repo:** `Sparta` (private; no license chosen yet)
 **Siblings used as dependencies:** `AsterismLang`, `Accretion`, `Nebula (Graphics API)`
 
@@ -1140,12 +1140,13 @@ boundaries documented in `docs/COSMOS_PORTABILITY.md`:
 2. **Filesystem/directory builtins** (`readfile`, `bopen`/`bwrite_buf`/`bclose`,
    `stat_mode`/`stat_size`/`stat_mtime`, `dirent`, `mkdir`, `unlink`,
    `rename`, `rmdir`, `fsync_path`, `proc_spawn`/`wait_status`,
-   `ptr_alloc`/`ptr_free`, `clock_ns`): mapped to RDFS v2 file/directory
-   operations, durable atomic replace/sync, a compiler/check job service, a
-   CosmOS monotonic timer and EDMM/heap allocation. `rename`, `rmdir` and
-   `fsync_path` are upstream AsterismLang native builtins (`renameat(264)`,
-   `unlinkat(263, AT_REMOVEDIR)`, openat+fsync+close); `unlink` now zeroes
-   the flags register.
+   `ptr_alloc`/`ptr_free`, `clock_ns`): on Linux these call native
+   AsterismLang builtins (`rename(at)`/`unlinkat`/`openat`+`fsync`/`close`,
+   with `unlink` zeroing flags); in `--emit-ring0-object` mode they lower to
+   `rt_*` runtime symbols that the CosmOS target supplies. Slice 4n supplies
+   them in `src/cosmos/runtime.ast` with a ring-3 heap and bounded in-RAM FS
+   adapter; RDFS v2-backed persistence, durable sync and a compiler job
+   service are the next CosmOS adapters.
 3. **Host commands and scratch state:** only `/bin/sh` +
    `deps/asterism/bin/asterism-s2` (compiler checks), `/bin/sleep` (UI test
    waits) and `/tmp/sparta_cc*` compiler scratch files remain, confined to
@@ -1156,11 +1157,85 @@ boundaries documented in `docs/COSMOS_PORTABILITY.md`:
 
 `tools/portability_check.py` (run from `tools/check.sh`) decodes `[Ch:...]`
 literals and fails on core presentation imports/identifiers, any `/bin/...`
-reference outside the allowed helper map, or any `/tmp/...` path outside the
-compiler helpers. `--report` prints the current boundary inventory. This is a
-static guard and bring-up map, not a CosmOS executable yet; suggested order is
-headless core `--probe` → headless UI state tests → native RDFS writes →
-compiler job service → Accretion-B presentation/input → RDFS theme assets.
+reference outside the allowed helper map, any `/tmp/...` path outside the
+compiler helpers, and any `src/cosmos/*.ast` import/Ext/path outside the
+ring-3 seam (`sys_log`, `sys_log_str`, `sys_vm_reserve` only). `--report`
+prints the current boundary inventory. Slice 4n now has a real headless core
+Ring-3 executable (see §6.7); remaining bring-up order is RDFS v2-backed
+storage writes → compiler job service → Accretion-B presentation/input →
+RDFS theme assets.
+
+### 6.7 CosmOS Ring-3 backend bring-up (slice 4n)
+
+The four presentation-free core modules now compile and run inside CosmOS
+Ring-3 without forking or changing the CosmOS kernel:
+
+- **Runtime shim (`src/cosmos/runtime.ast`):** imported into the same
+  `--emit-ring0-object` compilation unit as the core modules, so local
+  `rt_*` labels bind directly and one `asterism_ring0_init_strings` exists
+  per ELF. `rt_ptr_alloc`/`rt_ptr_free` reserve a 64 MiB demand-paged arena
+  at `0x8300000000` via `sys_vm_reserve` (bump allocation with top-rewind
+  free); `rt_strlen`, `rt_byte`, `rt_chr`, `rt_cat`, `rt_sub`, `rt_at`,
+  `rt_region_activate` (accepting no-op) implement the string/pointer runtime
+  calls lowered from Asterism builtins. `src/cosmos/runtime_asm.S` supplies
+  `rt_streq` because AsterismLang reserves that intrinsic alias and forbids
+  defining it as a function symbol; `crt0_r3.S` supplies `rt_ptr_load*`/
+  `rt_ptr_store*`/`rt_str_ptr` and the `sys_*` syscall stubs.
+- **Bounded in-RAM filesystem adapter:** static BSS tables hold up to 128
+  entries (`rfs_kind/plen/dlen/cap/path/data`), 32 open handle slots
+  (`rfs_hidx`, handle 1..32; 0 is failure), and root `/`; files are capped at
+  64 KiB with `bopen` truncating/creating and allocating a 64 KiB buffer,
+  `bwrite_buf` appending (1/0), `bclose` closing, `readfile` returning a
+  NUL-terminated heap copy or empty string, `dirent` returning direct child
+  names (excluding dots) in insertion order, `stat_mode` returning 16384 for
+  directories and 32768 for files (-1 missing), `mkdir`/`unlink`/`rename`/
+  `rmdir` with direct-parent checks and `fsync_path` validating file or
+  parent existence. This is explicitly a headless bring-up adapter, not a
+  RDFS v2 persistence claim; it lets every core module and `sp_write_file`'s
+  atomic temp→fsync→rename sequence run unchanged in Ring-3.
+- **Core gate (`src/cosmos/sparta_core_r3.ast`):** `r3_main` runs ~80
+  assertions over the real core modules: editor create/set text/line
+  count/range selection/delete+undo/insert char+undo+redo/find+count matches/
+  word delete/undo/save+load file; structural checker valid/`]`/unclosed
+  openings with line/column/code and compiler log parser dedupe; store
+  `mkdir`/`sp_create_doc`/nested `sp_tab_add` depth/body set/`sp_save_doc`/
+  manifest and temp cleanup check/reset + `sp_load_workspace` hierarchy;
+  search body hit, case-insensitive `PLAIN FILES` hit, title-score ≥5000 for
+  `shape`, empty/miss zero; tab rename/delete reparenting/depth/save/reload
+  and search of the reloaded deep body. Failures log a numeric code through
+  `sys_log`; success logs `[SPARTA-R3] core_ok=1` via `sys_log_str`.
+- **Build + boot (`tools/cosmos_check.sh`, also `tools/check.sh --cosmos`):**
+  compiles `sparta_core_r3.ast` with
+  `deps/asterism/bin/asterism-s2 ... --emit-ring0-object`, assembles
+  `runtime_asm.S` and upstream `deps/cosmos/user/crt0_r3.S`, links with
+  `deps/cosmos/user/user.ld` (`-nostdlib -z max-page-size=0x1000`) into an
+  EXEC at `0x8000000000`, compiles upstream `mkrdfs.ast`, writes
+  `sparta_core.elf` (≈121 KiB) as Object 2 of a 4096-block RDFS v2 NVMe
+  image, copies `deps/cosmos/build/kernel.elf` to `kernel-nvbt.elf`, and
+  boots QEMU with KVM when available and the existing K94 `-nvbt` path
+  (required marker `[ASTR-K94] nvme_rdfs_boot_exec=OK`). The script requires
+  QEMU (`QEMU=...` or on PATH) and a built CosmOS kernel; it fails closed on
+  missing markers, `core_FAIL`, or non-success QEMU exit. The ELF imports no
+  CosmOS/Asterism host code beyond the linker/CRT contract and uses only
+  `sys_vm_reserve`, `sys_log`, `sys_log_str`.
+- **Dependency + audit:** `deps/cosmos -> ../../CosmOS` is a tracked sibling
+  symlink. `tools/portability_check.py` adds `src/cosmos/*.ast` checks:
+  imports limited to `runtime.ast` and the four core modules, Exts limited to
+  `sys_vm_reserve`/`sys_log`/`sys_log_str`, no `nrt_`/`acc_`/`theme_`/host
+  OS identifiers, no `/bin/` or `/tmp/` paths, and reports
+  `cosmos ring-3 Exts: sys_log=1, sys_log_str=1, sys_vm_reserve=1`.
+- **Verification:** `tools/check.sh --cosmos` passes all Linux suites plus
+  `ok sparta_cosmos_r3 (CosmOS Ring-3 headless core gate passed)`. Live QEMU
+  log shows `[ASTR-K17] nvme_ns ...`, `[SPARTA-R3] core_ok=1`, and
+  `[ASTR-K94] nvme_rdfs_boot_exec=OK` with QEMU exit 1 (guest exit 0).
+- **Debt / next adapters:** the RAM filesystem is volatile and capped (128
+  entries, 64 KiB files, 32 handles, flat parent checks by stored path);
+  persistence must move to RDFS v2 objects/TXG (upstream RDFS currently
+  exposes create/write/read/path bind/lookup/move, not full POSIX-style
+  delete/list, so this needs deliberate RDFS/path-service work); compiler
+  checks/jobs, UI presentation, Wayland input/clipboard/IME and theme files
+  are not yet bridged on CosmOS; editor clipboard falls back to internal
+  behavior in headless Ring-3 tests.
 
 ---
 
@@ -1285,7 +1360,7 @@ By explicit user direction AI waits until the app is largely complete.
 | 3c | Per-node colored glyphs upstream, 1024-glyph budget, semantic text roles, colored diagnostics/facets, live dark/light theme switch, responsive hub card reflow | **done** (2026-12-19) |
 | 3d | Colored text spans upstream (32/label), token-level source syntax highlighting, structural error-line color, scrollable hub, external file-change watcher/reload, store body adoption | **done** (2026-12-19) |
 | 3e | Atomic sibling-temp + rename writes, workspace listing/manifest watcher with hub reload | **done** (2026-12-19) |
-| 3f | Editor polish deferred (IME, true MSDF typography; system clipboard landed in 4m, error squiggles in 4i, native rename/fsync in 4h) | carried into 4n |
+| 3f | Editor polish deferred (IME, true MSDF typography; system clipboard landed in 4m, error squiggles in 4i, native rename/fsync in 4h) | carried into 4o |
 | 4 | Repository/code workspace: Open Repository sheet + optional CLI repo arg, sorted folder browsing, in-place edit/autosave/preview with token spans, 16 KiB edit / 64 KiB preview size guards, error rows | **first pass done** (2026-12-19) |
 | 4b | Repository compiler checks (sync/Preview/Check/debounced, diagnostics), folders-first listing, live folder/file watcher with caret adoption and read-only preview refresh, stop-flag directory scans | **done** (2026-12-19) |
 | 4c | Repository New File / Rename / Delete sheets with name validation and boilerplate bodies, `.ast`-only compiler gating, real-button repo test flows, New File screenshot | **done** (2026-12-19) |
@@ -1299,39 +1374,40 @@ By explicit user direction AI waits until the app is largely complete.
 | 4k | Editor mouse polish II: double-click word selection via Nebula button timestamps, drag auto-scroll (26 px / 40 ms), minimal caret-follow scroll preserving viewport, UI/repo tests (`dblclick=1 autoscroll=1`) | **done** (2026-12-19) |
 | 4l | Selection model polish: Shift+click range extend, word-granularity double-click drag, triple-click line selection incl. newline, click-count state, autoscroll for word drag, UI test coverage (`shift=1 dblclick=1 wordrag=1 triple=1`) | **done** (2026-12-19) |
 | 4m | System clipboard text selection via upstream Nebula `wl_data_device_manager` v1 + AsterismLang libc lane (`pipe2`/`strdup`/`free`), Sparta copy/cut/paste integration with internal fallback, line-granularity drag in state 3 (extend/shrink + autoscroll), UI test (`linedrag=1`), live self/cross-client clipboard verification | **done** (2026-12-19) |
-| 4n | CosmOS Ring-3 backend implementation (RDFS file/job/input adapters); remaining editor polish: input method (IME), MSDF typography | next |
+| 4n | CosmOS Ring-3 headless core bring-up: `deps/cosmos` link, `src/cosmos/runtime.ast` ring-3 runtime + bounded in-RAM FS, `runtime_asm.S` `rt_streq`, `sparta_core_r3.ast` ~80 assertions over editor/checker/store/search, `tools/cosmos_check.sh` one-object ring0 ELF → CosmOS `user.ld` → `mkrdfs` NVMe image → K94 `-nvbt` QEMU boot, portability Ext/path audit, `tools/check.sh --cosmos` | **done** (2026-12-19) |
+| 4o | CosmOS Ring-3 adapters II: RDFS v2-backed persistent file adapter, compiler/check job service bridge, Accretion-B presentation/input + theme assets; remaining editor polish: input method (IME), MSDF typography | next |
 | 5 | AI panel (deferred want): GUI provider/model settings, effort levels, transport, streaming | after app largely complete |
 
-### Slice 4m acceptance (current)
+### Slice 4n acceptance (current)
 
-- Upstream AsterismLang `d484204` (closed libc list adds `pipe2`, `strdup`,
-  `free`; `bin/asterism-s2` rebuilt and certified exact seed→G1→G2,
-  255/255 native tests pass) and Nebula `74d0ffd`
-  (`wl_data_device_manager` v1 clipboard selection in
-  `nebula-rt/src/wl_surface.ast`, synced into Accretion's nested
-  `deps/nebula`).
-- `tools/build.sh` compiles app + 4 headless test binaries.
-- `tools/check.sh` passes:
-  - `test_core`, `test_editor`, `test_store_tabs`, `test_asterism`, `--probe`
-    remain passing.
-  - `--ui-test` (`... squiggle=1 drag=1 shift=1 dblclick=1 wordrag=1 triple=1
-    linedrag=1`): after triple-click selects line 2 (14..66, state 3), drag
-    move to the line-4 chunk extends to 14..111 (97 bytes containing the
-    blank line newline at offset 52); drag back shrinks to 14..66; drag to
-    line 4 again and `spa_editor_drag_end` clears state to 0 while keeping
-    14..111; subsequent internal clipboard tests pass with no live window.
-  - `--ui-test-repo` remains passing including long-file char autoscroll.
-  - `tools/portability_check.py` — `ok sparta_portability core_pure=1
-    shell_confined=1 wayland_confined=1`.
-- `tools/check.sh --gpu` renders 23 offscreen Vulkan frames; all screenshots
-  remain pixel-identical to slice 4l.
-- Live Wayland clipboard verification against the KDE compositor (outside
-  the headless default gate): self copy/paste returns the exact UTF-8 text;
-  a second Sparta window receives the offer and pastes the first window's
-  text; replacing the selection from the second window cancels the first
-  source cleanly.
-- Live Wayland smoke runs exit 0 for dark document mode, light theme, and
-  repository mode (`tools/run.sh 3 workspace "" .`).
+- `deps/cosmos -> ../../CosmOS` is tracked; `tools/portability_check.py`
+  reports `ok sparta_portability core_pure=1 shell_confined=1
+  wayland_confined=1` and its report includes `cosmos ring-3 Exts:
+  sys_log=1, sys_log_str=1, sys_vm_reserve=1`.
+- `tools/build.sh` compiles the Linux app + 4 headless test binaries.
+- `tools/check.sh` passes all prior core/editor/store/asterism/UI/repo/GPU
+  checks unchanged.
+- `tools/cosmos_check.sh` (and `tools/check.sh --cosmos` with `QEMU`
+  pointing at a QEMU binary and `deps/cosmos/build/kernel.elf` present):
+  - compiles `src/cosmos/sparta_core_r3.ast` with
+    `asterism-s2 --emit-ring0-object` (single object includes
+    `src/cosmos/runtime.ast` and the four core modules), assembles
+    `runtime_asm.S` and `deps/cosmos/user/crt0_r3.S`, links a 121 KiB
+    EXEC ELF at entry `0x8000000000` with `deps/cosmos/user/user.ld`;
+  - builds the upstream `mkrdfs` host binary into
+    `build/test_tmp/cosmos/mkrdfs`, creates a 4096-block NVMe RDFS v2 image
+    with the ELF as Object 2, and boots the existing CosmOS kernel in
+    `-nvbt` mode under QEMU/KVM;
+  - QEMU log contains `[ASTR-K17] nvme_ns ...`, `[SPARTA-R3] core_ok=1`,
+    and `[ASTR-K94] nvme_rdfs_boot_exec=OK`; all ~80 Ring-3 core assertions
+    pass (editor, checker/log parser, store/search/tab hierarchy, search
+    ranking, save/reload, rename/delete/reparent); QEMU exits 1 (guest exit
+    0) and the script prints `ok sparta_cosmos_r3 (CosmOS Ring-3 headless
+    core gate passed)`;
+  - failure diagnostics log numeric check codes through `sys_log` before
+    `[SPARTA-R3] core_FAIL`.
+- All existing tracked screenshots remain pixel-identical; live Wayland
+  smoke still runs dark, light, and repository modes.
 
 ---
 
@@ -1405,9 +1481,12 @@ By explicit user direction AI waits until the app is largely complete.
    compiled); file change detection compares a 1-second mtime + size
    signature before reading content (same-size same-second external edits
    can be missed); the repo watcher runs only while no modal is open; Back
-   to Hub does not restore the previous repository view. **No CosmOS Ring-3
-   executable yet — only the guarded boundary audit and bring-up map.**
+   to Hub does not restore the previous repository view. **CosmOS Ring-3
+   now runs the four headless core modules as a native ELF over the bounded
+   in-RAM runtime adapter (§6.7); RDFS v2-backed persistence, compiler job
+   service, Accretion-B presentation/input and theme assets remain to be
+   bridged.**
 8. **AI, remaining repo depth (row-level actions, non-empty folder delete),
-   CosmOS backend and remaining editor polish (IME, MSDF) still ahead; AI
-   last.**
+   CosmOS adapters (RDFS persistence/jobs/presentation) and remaining editor
+   polish (IME, MSDF) still ahead; AI last.**
 9. **Licensing** intentionally undecided; repositories private.

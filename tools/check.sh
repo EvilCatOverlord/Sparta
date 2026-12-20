@@ -27,9 +27,17 @@ THEME="$ACC/themes/dark.m10theme"
 python3 "$ROOT/tools/portability_check.py"
 
 want_gpu=0
-if [ "${1:-}" = "--gpu" ] || [ "${SPARTA_GPU_TESTS:-0}" = "1" ]; then
+want_cosmos=0
+if [ "${SPARTA_GPU_TESTS:-0}" = "1" ]; then
   want_gpu=1
 fi
+for arg in "$@"; do
+  case "$arg" in
+    --gpu) want_gpu=1 ;;
+    --cosmos) want_cosmos=1 ;;
+    *) echo "usage: tools/check.sh [--gpu] [--cosmos]" >&2; exit 2 ;;
+  esac
+done
 if [ "$want_gpu" = "1" ]; then
   SPV="$ACC/shaders/accretion_ui.spv"
   NREF="$ACC/shaders/accretion_ui.nref"
@@ -64,6 +72,10 @@ if [ "$want_gpu" = "1" ]; then
     test "$(wc -c < "$OUT/$f.ppm")" -ge 3000000
   done
   echo "ok sparta_gpu_shots (23 offscreen frames)"
+fi
+
+if [ "$want_cosmos" = "1" ]; then
+  "$ROOT/tools/cosmos_check.sh"
 fi
 
 echo "ok sparta_checks"
