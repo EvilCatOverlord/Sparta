@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 4f is implemented and runnable (2026-12-19).
+> **Status:** slice 4g is implemented and runnable (2026-12-19).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, internal clipboard + auto-indent, fast
@@ -19,10 +19,11 @@ until the app itself is largely complete.
 > browsing, in-place editing/autosave, `.ast` compiler checks, live
 > folder/file watching, in-app **New File / Rename / Delete** file sheets,
 > **New Folder / Rename Folder / Delete Folder** management, a **recursive
-> tree view**, **live case-insensitive repository filter**, **find-in-page
-> with match navigation** and **Ctrl+Backspace/Ctrl+Delete word deletion**
-> all work in the native Accretion/Vulkan window. A CosmOS portability
-> boundary audit guards the OS seams (`docs/COSMOS_PORTABILITY.md`).
+> tree view** with **deep recursive watching**, **live case-insensitive
+> repository filter**, **Show/Hide Hidden** dot entries, **find-in-page with
+> match navigation** and **Ctrl+Backspace/Ctrl+Delete word deletion** all
+> work in the native Accretion/Vulkan window. A CosmOS portability boundary
+> audit guards the OS seams (`docs/COSMOS_PORTABILITY.md`).
 
 ## Screens
 
@@ -203,7 +204,10 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   each alphabetically (hidden dot entries skipped, up to 48 entries).
   Folder rows are accent-colored with a `/` suffix; `Up` navigates to the
   parent, `Back to Hub` returns to the document hub. `rentries` tracks the
-  current listing for click-to-open.
+  current listing for click-to-open. The sidebar's **Show Hidden / Hide
+  Hidden** button (action 55) toggles dot entries (such as `.sparta`) in both
+  flat and tree listings; the preference persists while browsing and resets
+  when opening another repository. `.` and `..` are always skipped.
 - **File editing.** Clicking a file up to 16 KiB opens it directly in the
   shared editor (Markdown or plain code) with undo/redo, selection overlays,
   and token spans (`.ast`/code). Edits autosave atomically to the original
@@ -250,7 +254,8 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   `/ FILTER: <query>`). Tree view recursively lists folders and files under
   the current folder with relative-path labels (folders keep accent color and
   `/` suffix; sorted folders-first, up to 120 entries and 64 queued folders;
-  hidden dot entries skipped). Clicking a nested file opens it in place and
+  hidden dot entries skipped unless **Show Hidden** is on). Clicking a nested
+  file opens it in place and
   `Files` returns to the same tree; clicking a folder enters it in flat folder
   view and clears the filter. Filtering is a live case-insensitive substring
   match over whatever is listed (flat names or relative tree paths), applies
@@ -259,12 +264,16 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   an empty recursive scan shows `No files in this folder tree`.
 - **Live watching.** A 300 ms repository watcher runs while browsing or
   viewing a file: folder content changes (add/remove/rename, including new
-  folders) relist and re-sort folders-first; external changes to an open file
-  are adopted into the editor with caret preservation and rechecked
-  (`.ast` only); deleting or growing an open file past 64 KiB closes back to
-  the listing with a red message. Autosave updates the file signature so idle
-  ticks skip re-reading and never clear a clean check. Read-only previews
-  refresh on external changes without running the compiler.
+  folders) relist and re-sort folders-first; in **recursive tree view** a
+  bounded recursive signature (directory boundary markers, entry type
+  markers, names and bytes; 120 entries / 64 queued folders) detects
+  add/remove/rename changes inside nested subfolders and refreshes the tree
+  automatically. External changes to an open file are adopted into the editor
+  with caret preservation and rechecked (`.ast` only); deleting or growing an
+  open file past 64 KiB closes back to the listing with a red message.
+  Autosave updates the file signature so idle ticks skip re-reading and never
+  clear a clean check. Read-only previews refresh on external changes without
+  running the compiler.
 - **CosmOS portability boundary.** `tools/portability_check.py` (run by
   `tools/check.sh`) proves `src/core/*.ast` stays free of Accretion/Nebula/
   Wayland identifiers and confines `/bin/*` shell helpers and `/tmp` compiler
@@ -275,12 +284,10 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   yet; this is a guard-railed boundary audit.
 - **Still ahead:** rename/delete act on the open file or current folder (no
   row-level action menu or multi-select), folder delete is empty-only and the
-  repo root is protected, deep changes inside a nested folder are not watched
-  live while the recursive tree is on screen (top-folder changes, typing,
-  toggling or navigation refresh it), tree caps at 120 entries/64 folders and
-  flat listing at 48, binary-looking files within size limits are shown as
-  text, external file detection keys on size + 1 s mtime before comparing
-  content on ≤16 KiB buffers, and Back to Hub does not restore the previous
+  repo root is protected, tree caps at 120 entries/64 folders and flat
+  listing at 48, binary-looking files within size limits are shown as text,
+  external file detection keys on size + 1 s mtime before comparing content
+  on ≤16 KiB buffers, and Back to Hub does not restore the previous
   repository view.
 
 ### Asterism mode
@@ -407,7 +414,11 @@ deps/                        tracked symlinks to sibling repos
    match count/index, highlight selection, Enter/Shift+Enter wrap, Escape
    close, focus retention) and Ctrl+Backspace/Ctrl+Delete word delete with
    new editor helpers/tests, find GPU frame and doc/repo UI coverage.
-4g. **Next:** CosmOS Ring-3 backend implementation (RDFS file/rename/job/
+4g. **Slice 4g (done):** repository depth II — recursive tree watcher
+   signature for live nested add/remove/refresh, sidebar Show/Hide Hidden
+   toggle for dot entries in flat/tree listings, repo tests and refreshed
+   screenshots (`deepwatch=1 hidden=1`).
+4h. **Next:** CosmOS Ring-3 backend implementation (RDFS file/rename/job/
    input adapters) and remaining editor polish: system clipboard/IME,
    squiggle spans, native rename/fsync primitives, true MSDF typography.
 5. **AI (deferred want, not a need):** after the app is largely complete —

@@ -626,9 +626,10 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   free, shell commands and `/tmp` scratch paths stay in named helper seams,
   and `--report` prints the live boundary inventory. It is deliberately a
   static audit and bring-up order, not a claim that the CosmOS binary exists.
-- **Debt:** tree view does not watch nested folders live; filter is substring
-  only; tree rows are a flat sorted relative-path list rather than
-  collapsible nodes; no keyboard row navigation in the filter results yet.
+- **Debt:** filter is substring only; tree rows are a flat sorted
+  relative-path list rather than collapsible nodes; no keyboard row
+  navigation in the filter results yet. (Deep recursive tree watching and the
+  hidden-entry toggle landed in slice 4g; see section 22.)
 
 ---
 
@@ -659,3 +660,29 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   whole-word toggle), 120-byte query cap, editing-only, no persistent match
   list beyond count/index; toolbar row now carries Find/Undo/Redo/Check/New
   Tab/Page and can crowd narrow windows.
+
+
+---
+
+## 22. Slice-4g repository depth II: deep tree watching + hidden entries
+
+- **Show Hidden affordance:** the repository sidebar adds a full-width
+  `Show Hidden` / `Hide Hidden` button between the description and the theme
+  toggle. It keeps the repository view controls in the sidebar (away from the
+  already dense folder top bar and browse strip) and uses the same secondary
+  button style; the label flips when dot entries are visible. Flat and tree
+  listings include hidden dot folders/files (for example `.sparta` and
+  `.sparta/manifest.json`) while always skipping `.` and `..`; the flag
+  persists across folder navigation and resets to hidden when opening a
+  repository.
+- **Deep watching feedback:** recursive tree view now refreshes itself within
+  the 300 ms repository watch gate when files/folders are added, removed or
+  renamed inside nested subfolders. The watcher compares a bounded recursive
+  signature (directory markers + relative path bytes + entry type/name
+  bytes, capped at 120 entries and 64 queued folders) and relists through the
+  same tree scan, so filter and sort order remain consistent. Flat mode keeps
+  the existing top-directory hash.
+- **Debt:** hidden entries count toward the 48/120 caps; changes beyond the
+  bounded signature caps are not watched; rename/delete still act on the open
+  file/current folder rather than a selected row; no collapsible tree nodes
+  or keyboard row navigation yet.
