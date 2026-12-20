@@ -1,6 +1,6 @@
 # Sparta Specification
 
-**Status:** living specification — slice 4i (diagnostic squiggles, exact-column diagnostic jumps, repository instant structural checker) implemented 2026-12-19
+**Status:** living specification — slice 4j (exact-column mouse caret + drag selection over rendered chunk layout) implemented 2026-12-19
 **Repo:** `Sparta` (private; no license chosen yet)
 **Siblings used as dependencies:** `AsterismLang`, `Accretion`, `Nebula (Graphics API)`
 
@@ -317,6 +317,43 @@ and enters edit mode if needed, placing the caret at the exact error column
 (not line start). `spa_shot` mode 14 inserts an unmatched `]` at line 2 of
 the `Document Shape` code page in a disposable shot workspace for the
 `squiggle.png` GPU frame.
+
+**Exact-column mouse caret and drag selection (slice 4j).** `spa_edit_render`
+now records every rendered chunk (not just selection-intersecting chunks) in
+the `ap+192` table: count at +0, stride-16 records `+0 lid`, `+4 chunk buffer
+start`, `+8 chunk buffer end`, `+12 caret display offset (-1 none)`; the
+selection overlay intersects each chunk range with the selection as before.
+`spa_editor_offset_at(ap, px, py)` maps a pointer position to a buffer byte
+offset: it scans the chunk records, picks the row whose label vertical center
+is nearest the pointer Y after clamping Y to the label's scroll clip
+(`acc_node_ptr` fields 76/84 y/h, 108/116 clip y/h), then measures X from the
+code start `lx + 10 + 7*9.1` (7 gutter glyphs) with the 9.1 px monospace
+advance: nearest boundary = count of thresholds `gx + 4.55 + 9.1*k` (k from
+0 to display length−1) not exceeding px. Display boundaries are converted to
+buffer offsets through the chunk's caret display offset when the caret `|`
+is inserted (before/at caret maps unchanged, after caret shifts by one),
+then added to the chunk buffer start and clamped to `ed_len`. Returns -1 when
+no records exist.
+
+`ap+280` is `drag_active` (reset by `spa_editor_drag_begin`). On live pointer
+button down, after `acc_on_pointer_down`, `spa_editor_drag_begin(ap, hit, px,
+py)` starts a drag only in mode 1/2 while editing with no modal and when the
+hit node's click action is 20; it maps the exact offset via
+`spa_editor_offset_at`, calls `ed_set_caret` (anchor=caret), sets
+`drag_active=1`, and the live loop rebuilds. On pointer motion,
+`spa_editor_drag_move` maps the new position and calls `ed_set_caret_keep`
+(anchor preserved; works in either drag direction) returning 1 only when the
+caret offset changed (caller rebuilds; `ui` is refreshed before later same-
+frame handling). On button up, `spa_editor_drag_end` applies the final
+pointer offset, clears `drag_active`, returns 1 when a drag was active, and
+the live loop rebuilds and suppresses the legacy action-20 click; normal
+non-editor clicks still dispatch through `spa_handle_click`. A click without
+motion now places the caret at the exact column because begin/end use the
+same mapping. `spa_ui_drag(ap, ui, x0, y0, x1, y1)` mirrors this sequence for
+tests. Dragging outside the viewport clamps Y to the scroll clip (selects to
+the edge visible row) but does not auto-scroll. `spa_shot` mode 15 opens
+`Start Here`, drags across `Sparta keeps` on line 3 using computed label
+geometry, and renders `drag.ppm` -> `docs/screenshots/drag-select.png`.
 
 `ed_text` materializes the whole buffer as an Asterism string; UI rendering
 uses per-line extraction with width-aware chunks. The chunk width comes from
@@ -808,8 +845,10 @@ view mode i32 at +240 (`0` flat, `1` tree), repository filter input node
 at +244 (`-1` when absent), find input node at +248 (`-1` when closed/absent),
 find open flag at +252, find match count at +256, find current match index
 at +260 (`-1` none), repository hidden entries toggle at +264 (`0` hide
-dot entries, `1` show them) and diagnostic-mark record pointer at +272
-(`diag_recs`, 16-byte records ×16). Compiler checked/job targets use `-2` for a repository
+dot entries, `1` show them), diagnostic-mark record pointer at +272
+(`diag_recs`, 16-byte records ×16) and editor drag-selection active flag at
++280 (`drag_active`). `ap+192` selection records now describe every rendered
+chunk. Compiler checked/job targets use `-2` for a repository
 file (`-1` none). Typed `SpaStrings` holds query, modal, workspace, `tpath`
 (current theme path), `wssig` (workspace watch signature), repository
 path/entries/open-file, `rroot` (repository root path for root guards),
@@ -1026,8 +1065,11 @@ compiler job service → Accretion-B presentation/input → RDFS theme assets.
   spans, structural error-line coloring, external file-change reload,
   responsive editor/preview wrap widths and hub card reflow, live dark/light
   theme switch, undo/redo, autosave, Ctrl+Backspace/Ctrl+Delete word delete,
-  and find-in-page with match count, wrap-around Enter/Shift+Enter, Escape
-  close, highlight selection and retained input focus.
+  find-in-page with match count, wrap-around Enter/Shift+Enter, Escape close,
+  highlight selection and retained input focus, exact-column mouse caret
+  placement, and mouse drag selection in either direction with click
+  suppression over the rendered chunk layout (no drag auto-scroll beyond the
+  viewport edge yet).
 
 **Planned (editor depth):**
 - MSDF typography and inline error line/column jumps from compiler
@@ -1035,8 +1077,9 @@ compiler job service → Accretion-B presentation/input → RDFS theme assets.
   exact-column jumps are done).
 - Tolerant incremental parse tree with form/call awareness, bracket matching,
   folds.
-- System clipboard, IME, mouse drag selection (word delete, search-in-page,
-  atomic temp+rename writes and manifest/workspace file watching are done).
+- System clipboard and IME; drag auto-scroll when the pointer leaves the
+  viewport (word delete, search-in-page, drag selection, exact-column mouse
+  caret, atomic temp+rename writes and manifest/workspace watching are done).
 
 ---
 
@@ -1072,7 +1115,7 @@ By explicit user direction AI waits until the app is largely complete.
 | 3c | Per-node colored glyphs upstream, 1024-glyph budget, semantic text roles, colored diagnostics/facets, live dark/light theme switch, responsive hub card reflow | **done** (2026-12-19) |
 | 3d | Colored text spans upstream (32/label), token-level source syntax highlighting, structural error-line color, scrollable hub, external file-change watcher/reload, store body adoption | **done** (2026-12-19) |
 | 3e | Atomic sibling-temp + rename writes, workspace listing/manifest watcher with hub reload | **done** (2026-12-19) |
-| 3f | Editor polish deferred (system clipboard/IME, true MSDF typography; error squiggles completed in 4i, native rename/fsync in 4h) | carried into 4j |
+| 3f | Editor polish deferred (system clipboard/IME, true MSDF typography; error squiggles completed in 4i, native rename/fsync in 4h) | carried into 4k |
 | 4 | Repository/code workspace: Open Repository sheet + optional CLI repo arg, sorted folder browsing, in-place edit/autosave/preview with token spans, 16 KiB edit / 64 KiB preview size guards, error rows | **first pass done** (2026-12-19) |
 | 4b | Repository compiler checks (sync/Preview/Check/debounced, diagnostics), folders-first listing, live folder/file watcher with caret adoption and read-only preview refresh, stop-flag directory scans | **done** (2026-12-19) |
 | 4c | Repository New File / Rename / Delete sheets with name validation and boilerplate bodies, `.ast`-only compiler gating, real-button repo test flows, New File screenshot | **done** (2026-12-19) |
@@ -1082,33 +1125,30 @@ By explicit user direction AI waits until the app is largely complete.
 | 4g | Repository depth II: bounded recursive tree signature + deep tree watcher, sidebar Show/Hide Hidden dot-entry toggle in flat/tree listings, repo tests | **done** (2026-12-19) |
 | 4h | Durable native persistence: upstream AsterismLang `rename`/`rmdir`/`fsync_path` builtins + zero-flags `unlink` fix, fsynced atomic saves, native repo rename/delete/rmdir and compiler cleanup, core persistence tests, narrowed shell boundary | **done** (2026-12-19) |
 | 4i | Editor diagnostics polish: red three-segment squiggles under structural error glyphs in document and repo `.ast` editors, repo instant checker rows, exact-column diagnostic jumps (`line<<16\|col`), shared overlay pool allocator, caret-branch fix, tests + squiggle GPU frame | **done** (2026-12-19) |
-| 4j | CosmOS Ring-3 backend implementation (RDFS file/job/input adapters); remaining editor polish: system clipboard/IME, MSDF typography | next |
+| 4j | Exact-column mouse caret + drag selection: every rendered chunk recorded for hit-testing, pointer-to-offset mapping over rows/glyphs/caret/scroll clip, live pointer down/move/up drag with click suppression, `spa_ui_drag` helper + UI test, drag GPU frame | **done** (2026-12-19) |
+| 4k | CosmOS Ring-3 backend implementation (RDFS file/job/input adapters); remaining editor polish: system clipboard/IME, MSDF typography, drag auto-scroll | next |
 | 5 | AI panel (deferred want): GUI provider/model settings, effort levels, transport, streaming | after app largely complete |
 
-### Slice 4i acceptance (current)
+### Slice 4j acceptance (current)
 
 - `tools/build.sh` compiles app + 4 headless test binaries.
 - `tools/check.sh` passes:
   - `test_core`, `test_editor`, `test_store_tabs`, `test_asterism`, `--probe`
     remain passing.
   - `--ui-test` (`cards=1 search=2 editor=1 newtab=1 newdoc=1 page=1
-    compiler=1 async=1 theme=1 scroll=1 watch=1 wswatch=1 repo=1
-    squiggle=1`): on the document `Document Shape` code page, inserting an
-    unmatched `]` produces a structural mark record, at least 3 squiggle
-    overlay nodes, and deleting it clears `diag_recs` count to 0.
-  - `--ui-test-repo` (`... deepwatch=1 hidden=1 squiggle=1`): on repository
-    `hello.ast`, inserting `]` at offset 0 yields one mark with label glyph
-    index 7 (3 overlay nodes), a clickable action-21 row at arg `65537`, and
-    clicking it enters/stays in edit mode, sets caret to 0, and the rebuilt
-    mark shifts to glyph index 8 because the caret `|` now precedes the error.
-    Compiler, watcher, file/folder, tree/filter/find/word tests remain passing.
+    compiler=1 async=1 theme=1 scroll=1 watch=1 wswatch=1 repo=1 squiggle=1
+    drag=1`): after opening `Start Here` in edit mode, the rendered line-3
+    chunk (`arg=14`) bounds drive `spa_ui_drag` across `Sparta`; the selection
+    is non-empty, `sel_start=14`, `sel_end=20`, range text is `Sparta`, and
+    the selection is collapsed back to offset 0 for the existing keyboard
+    checks.
+  - `--ui-test-repo` remains fully passing with all 4i/4g coverage.
   - `tools/portability_check.py` — `ok sparta_portability core_pure=1
     shell_confined=1 wayland_confined=1`.
-- `tools/check.sh --gpu` renders 22 offscreen Vulkan frames including
-  `squiggle.ppm` -> `docs/screenshots/squiggle.png` (line 2 `LINE 2:1 -
-  unmatched closing bracket` row, red error line, three-segment zigzag under
-  the leading `]`); only `selection.png`/`light-selection.png` changed
-  pixel-wise from the prior slice because of the caret-branch fix.
+- `tools/check.sh --gpu` renders 23 offscreen Vulkan frames; the new
+  `drag.ppm` -> `docs/screenshots/drag-select.png` shows `Sparta keeps`
+  highlighted in `Start Here` with the caret after `keeps`; all 22 prior
+  screenshots are pixel-identical to slice 4i.
 - Live Wayland smoke runs exit 0 for dark document mode, light theme, and
   repository mode (`tools/run.sh 3 workspace "" .`).
 
@@ -1130,20 +1170,22 @@ By explicit user direction AI waits until the app is largely complete.
    shaped kerning; true MSDF typography is still needed. The glyph placement
    budget is now 1024 entries in Accretion.
 3. **Editor depth:** internal clipboard only (not system clipboard), no
-   input method (IME), no mouse drag selection, Tab inserts spaces instead
-   of moving focus in edit mode, click places caret at wrapped chunk start
-   not exact column, selection overlay capped at 64 visible chunks and
-   relies on monospace 9.1 px advance (will need rework for MSDF), buffer
-   capped at 16 KiB, undo snapshots full-buffer. Auto-indent matches leading
-   spaces only (no bracket-aware indent). Token spans are capped at 32 per
-   label and only the source editor applies them (preview stays line-level).
-   Find-in-page is ASCII case-insensitive substring search only (no
-   regex/whole-word/selection-only modes), capped at 120 query bytes,
-   available only while editing (not in preview), and its match count loop
-   is bounded by the 16 KiB buffer. Document wrap widths and hub column
-   layouts are responsive and the hub scrolls, but top toolbar/breadcrumb
-   rows (now with Find added) can still overflow on very narrow windows
-   (<~640 px).
+   input method (IME), Tab inserts spaces instead of moving focus in edit
+   mode, drag selection has no auto-scroll when the pointer leaves the
+   viewport (Y clamps to the scroll clip so it selects to the edge visible
+   row), and pointer mapping assumes the 7-glyph gutter + 9.1 px monospace
+   advance (will need rework for MSDF). Selection highlights and structural
+   squiggles share a 64-node overlay pool (selection capped at 64 visible
+   chunks, squiggles at 16 marks), buffer capped at 16 KiB, undo snapshots
+   full-buffer. Auto-indent matches leading spaces only (no bracket-aware
+   indent). Token spans are capped at 32 per label and only the source
+   editor applies them (preview stays line-level). Find-in-page is ASCII
+   case-insensitive substring search only (no regex/whole-word/selection-only
+   modes), capped at 120 query bytes, available only while editing (not in
+   preview), and its match count loop is bounded by the 16 KiB buffer.
+   Document wrap widths and hub column layouts are responsive and the hub
+   scrolls, but top toolbar/breadcrumb rows (now with Find added) can still
+   overflow on very narrow windows (<~640 px).
 4. **Persistence:** writes use sibling-temp + native `fsync_path` on the
    temp + native atomic `rename` + best-effort parent-directory fsync; a
    parent fsync failure is ignored. The active page is polled every 300 ms;

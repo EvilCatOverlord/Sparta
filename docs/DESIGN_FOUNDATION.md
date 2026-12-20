@@ -771,5 +771,54 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
 - **Debt:** compiler diagnostics still have no line/column payload so they
   get neither click-jump nor squiggles; structural squiggles are capped at
   16 marks sharing the 64-node overlay pool with selection highlights;
-  Mac-style auto-pairing/diagnostic quick-fix UI, system clipboard/IME, mouse
-  drag selection, true MSDF typography and the CosmOS Ring-3 backend remain.
+  Mac-style auto-pairing/diagnostic quick-fix UI, system clipboard/IME, true
+  MSDF typography and the CosmOS Ring-3 backend remain. (Mouse drag selection
+  landed in slice 4j; see section 25.)
+
+
+---
+
+## 25. Slice-4j exact-column mouse caret and drag selection
+
+- **Layout records for every chunk:** `spa_edit_render` now appends a 16-byte
+  record for every rendered label chunk (`lid`, buffer chunk start/end, caret
+  display offset) into `ap+192` instead of only selected chunks. Selection
+  highlights still intersect each record with the selected byte range, while
+  the same table gives pointer hit-testing every visible/wrapped row and
+  chunk without scanning scene text. Unused capacity remains 512 records.
+- **Pointer-to-offset mapping:** `spa_editor_offset_at(ap, px, py)` chooses
+  the vertically nearest chunk row after clamping pointer Y to the label's
+  scroll clip; X is rounded to the nearest 9.1 px glyph boundary measured
+  from `lx + 10 + 7*9.1` (7 gutter chars), using threshold comparisons so no
+  float-to-int cast is needed. The display boundary is translated through
+  the chunk's caret `|` offset (`coff`) back to a buffer byte offset and
+  clamped to `ed_len`. Wrapped chunks are ordinary records in the same list,
+  so drag mapping works across wrapped rows; the caret glyph before/within a
+  chunk shifts boundaries correctly.
+- **Drag state and live loop:** `ap+280` (`drag_active`) is set by
+  `spa_editor_drag_begin` only when mode is document/repository, editing is
+  on, no modal is open, and the pointer-down hit node maps to click action
+  20. Begin maps the pointer to an exact byte offset, places caret=anchor
+  with `ed_set_caret`, and the live loop rebuilds. While moving,
+  `spa_editor_drag_move` calls `ed_set_caret_keep` (anchor preserved; works
+  forwards or backwards) and only returns 1 when the caret offset changes;
+  the live loop then rebuilds and refreshes its `ui` pointer. On button up,
+  `spa_editor_drag_end` applies the final pointer offset, clears the flag,
+  and the loop suppresses the legacy action-20 click (which would otherwise
+  jump back to the chunk start) and rebuilds; non-editor clicks keep the
+  existing `spa_handle_click` path. A click without movement now places the
+  caret at the exact column instead of the chunk start.
+- **Testing and visual:** `spa_ui_drag(ap, ui, x0, y0, x1, y1)` mirrors the
+  live down/move/up sequence through the same drag helpers. The UI test finds
+  the `Start Here` line-3 chunk (`arg=14`) label bounds, drags across
+  `Sparta` (`x = gx+1` to `gx+63.7`, accounting for the caret glyph inserted
+  after beginning the drag), and asserts selection bytes 14..20 equal
+  `Sparta` before collapsing the caret back to 0. `spa_shot` mode 15 repeats
+  a similar drag across `Sparta keeps` on the real workspace for
+  `docs/screenshots/drag-select.png` (23 GPU frames total).
+- **Debt:** no drag auto-scroll: pointer Y is clamped to the scroll clip, so
+  dragging past the viewport stops at the edge visible row; pointer mapping
+  assumes the 7-glyph gutter and monospace 9.1 px advance (must be revisited
+  for true MSDF text); selection highlights and squiggles share the 64-node
+  overlay pool; system clipboard/IME, MSDF typography and the CosmOS Ring-3
+  backend remain.

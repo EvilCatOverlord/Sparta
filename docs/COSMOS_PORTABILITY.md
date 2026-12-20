@@ -110,9 +110,12 @@ Current report (`python3 tools/portability_check.py --report`):
   fsync. CosmOS should map `fsync_path` to a durable RDFS sync/commit call and
   `rename` to an atomic RDFS replace, returning failure if the durable commit
   is not confirmed.
-- Wayland key repeat, pointer drag selection, IME, and system clipboard are
-  not implemented on Linux either; they should be designed against the
-  CosmOS input service rather than adding more Wayland-only code.
+- Wayland key repeat, IME, and system clipboard are not implemented on Linux
+  either; they should be designed against the CosmOS input service rather
+  than adding more Wayland-only code. Pointer drag selection and exact-column
+  mouse caret placement are app-level logic over the existing pointer
+  move/down/up events (no new Wayland protocol), so CosmOS only needs to feed
+  the same pointer coordinates/edges.
 - The static audit is intentionally conservative; `--report` prints the live
   boundary inventory used when wiring a CosmOS backend.
 

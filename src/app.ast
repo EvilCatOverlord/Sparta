@@ -52,6 +52,7 @@
 ;   +256 find match count i32 +260 current match index i32 (-1 none)
 ;   +264 repo hidden entries toggle i32 (0 hide dot entries, 1 show them)
 ;   +272 diag_recs ptr (structural squiggle label records, 16 marks max)
+;   +280 editor drag selection active i32 (1 while pointer drag owns caret)
 
 ; ---------------------------------------------------------------------------
 ; Small shared helpers
@@ -1355,9 +1356,11 @@
         [N:]]]
     [X:nc]]]
 
-; Selection overlay bookkeeping: one 16-byte record per highlighted chunk:
-;   +0 lid i32 +4 chunk byte start +8 chunk byte end +12 caret display offset
-; Buffer layout: +0 count i32, +16 records[512].
+; Editor chunk layout + selection overlay bookkeeping: one 16-byte record per
+; rendered label chunk:
+;   +0 lid i32 +4 chunk buffer start +8 chunk buffer end +12 caret display off
+; Buffer layout: +0 count i32, +16 records[512]. Used for selection highlight
+; intersection, mouse caret hit-testing and drag selection.
 [F:spa_sel_ensure@16:ap:i64:i64:
   [Seq:
     [=:p:[C:ptr_load64:ap:192]]
@@ -1526,9 +1529,7 @@
                   [I:[!=:role:3]:[C:spa_facet_code:ap:lid:seg:7]:[N:]]
                   [N:]]
                 [C:spa_bind:ap:lid:20:[+:lstart:s]]
-                [I:[&:[!=:hassel:0]:[&:[<:[+:lstart:s]:se]:[&:[>:[:+:lstart:e]:ss]:[>:e:s]]]]:
-                  [C:spa_sel_add:recs:lid:[+:lstart:s]:[+:lstart:e]:coff]
-                  [N:]]
+                [C:spa_sel_add:recs:lid:[+:lstart:s]:[+:lstart:e]:coff]
                 [I:[&:[&:[==:kind:2]:[!=:drecs:0]]:[>:nerr:0]]:
                   [Seq:
                     [L:di:i32:0:nerr:
@@ -1798,6 +1799,148 @@
             [N:]]]]
       [N:]]
     [X:]]]
+
+; Map a pointer position to a buffer byte offset using the rendered chunk
+; records in ap+192 (every visible line/chunk label). Picks the vertically
+; nearest chunk (pointer Y clamped to the scroll clip), rounds X to the
+; nearest glyph boundary using the 9.1 px monospace advance, and accounts for
+; the inserted caret glyph when present. Returns -1 when no layout exists.
+[F:spa_editor_offset_at@17:ap:i64:px:f64:py:f64:i32:
+  [Seq:
+    [=:bp:[C:ptr_load64:ap:128]]
+    [I:[==:bp:0]:[X:-1]:[N:]]
+    [=:recs:[C:ptr_load64:ap:192]]
+    [I:[==:recs:0]:[X:-1]:[N:]]
+    [=:cnt:[C:ptr_load32:recs:0]]
+    [I:[<=:cnt:0]:[X:-1]:[N:]]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:best:-1]
+    [=:bestd:1000000000.0]
+    [L:i:i32:0:cnt:
+      [Seq:
+        [=:o:[+:16:[*:i:16]]]
+        [=:lid:[C:ptr_load32:recs:o]]
+        [I:[>=:lid:0]:
+          [Seq:
+            [=:nd:[C:acc_node_ptr:ui:lid]]
+            [=:ly:[C:acc_f32_to_f64:[C:acc_load_f32:nd:76]]]
+            [=:lh:[C:acc_f32_to_f64:[C:acc_load_f32:nd:84]]]
+            [=:cly:[C:acc_f32_to_f64:[C:acc_load_f32:nd:108]]]
+            [=:clh:[C:acc_f32_to_f64:[C:acc_load_f32:nd:116]]]
+            [=:cpy:py]
+            [=:cbot:[+:cly:clh]]
+            [I:[>:clh:0.01]:
+              [Seq:
+                [I:[<:cpy:cly]:[=:cpy:cly]:[N:]]
+                [I:[>:cpy:cbot]:[=:cpy:cbot]:[N:]]]
+              [N:]]
+            [=:cy:[+:ly:[*:lh:0.5]]]
+            [=:d:[-:cpy:cy]]
+            [I:[<:d:0.0]:[=:d:[-:0.0:d]]:[N:]]
+            [I:[&:[>=:best:0]:[>=:d:bestd]]:
+              [N:]
+              [Seq:
+                [=:best:i]
+                [=:bestd:d]]]]
+          [N:]]]]
+    [I:[<:best:0]:[X:-1]:[N:]]
+    [=:o:[+:16:[*:best:16]]]
+    [=:lid:[C:ptr_load32:recs:o]]
+    [=:cs:[C:ptr_load32:recs:[+:o:4]]]
+    [=:ce:[C:ptr_load32:recs:[+:o:8]]]
+    [=:coff:[C:ptr_load32:recs:[+:o:12]]]
+    [=:nd:[C:acc_node_ptr:ui:lid]]
+    [=:lx:[C:acc_f32_to_f64:[C:acc_load_f32:nd:72]]]
+    [=:clen:[-:ce:cs]]
+    [=:maxd:clen]
+    [I:[>=:coff:0]:[=:maxd:[+:maxd:1]]:[N:]]
+    [=:gx:[+:[+:lx:10.0]:63.7]]
+    [=:thr:[+:gx:4.55]]
+    [=:dcol:0]
+    [L:k:i32:0:512:
+      [I:[&:[<:k:maxd]:[>=:px:[+:thr:[*:9.1:k]]]]:
+        [=:dcol:[+:k:1]]
+        [N:]]]
+    [=:boff:0]
+    [I:[<:coff:0]:
+      [=:boff:[C:spa_imin:dcol:clen]]
+      [Seq:
+        [I:[<=:dcol:coff]:
+          [=:boff:dcol]
+          [Seq:
+            [=:boff:[-:dcol:1]]
+            [I:[>:boff:clen]:[=:boff:clen]:[N:]]]]
+        [N:]]]
+    [=:pos:[+:cs:boff]]
+    [=:n:[C:ed_len:bp]]
+    [I:[<:pos:0]:[=:pos:0]:[N:]]
+    [I:[>:pos:n]:[=:pos:n]:[N:]]
+    [X:pos]]]
+
+; Begin an exact-column editor click/drag if pointer-down hit a chunk label or
+; overlay bound to action 20 while editing with no modal. Records drag_active
+; (+280) and sets anchor=caret at the mapped offset. Returns 1 if started.
+[F:spa_editor_drag_begin@18:ap:i64:hit:i32:px:f64:py:f64:i32:
+  [Seq:
+    [C:ptr_store32:ap:280:0]
+    [=:ok:0]
+    [=:m:[C:ptr_load32:ap:8]]
+    [=:edit:[C:ptr_load32:ap:124]]
+    [=:modal:[C:ptr_load32:ap:136]]
+    [I:[&:[|:[==:m:1]:[==:m:2]]:[&:[!=:edit:0]:[&:[==:modal:0]:[>=:hit:0]]]]:
+      [Seq:
+        [=:cm:[C:ptr_load64:ap:88]]
+        [I:[&:[!=:cm:0]:[==:[C:ptr_load32:cm:[*:hit:8]]:20]]:
+          [Seq:
+            [=:off:[C:spa_editor_offset_at:ap:px:py]]
+            [I:[>=:off:0]:
+              [Seq:
+                [=:bp:[C:ptr_load64:ap:128]]
+                [I:[!=:bp:0]:
+                  [Seq:
+                    [C:ed_set_caret:bp:off]
+                    [=:ok:1]
+                    [C:ptr_store32:ap:280:1]]
+                  [N:]]]
+              [N:]]]
+          [N:]]]
+      [N:]]
+    [X:ok]]]
+
+; Extend an active drag selection to the pointer position, preserving the
+; anchor via ed_set_caret_keep. Returns 1 when the caret offset changed.
+[F:spa_editor_drag_move@18:ap:i64:px:f64:py:f64:i32:
+  [Seq:
+    [I:[==:[C:ptr_load32:ap:280]:0]:[X:0]:[N:]]
+    [=:bp:[C:ptr_load64:ap:128]]
+    [I:[==:bp:0]:[Seq:[C:ptr_store32:ap:280:0][X:0]]:[N:]]
+    [=:off:[C:spa_editor_offset_at:ap:px:py]]
+    [I:[<:off:0]:[X:0]:[N:]]
+    [=:r:0]
+    [I:[!=:[C:ed_caret:bp]:off]:
+      [Seq:
+        [C:ed_set_caret_keep:bp:off]
+        [=:r:1]]
+      [N:]]
+    [X:r]]]
+
+; Finish an active drag: apply the final pointer offset, clear drag_active,
+; and return 1 if a drag was active (caller suppresses the click action and
+; rebuilds so the selection overlay matches the final caret/anchor pair).
+[F:spa_editor_drag_end@18:ap:i64:px:f64:py:f64:i32:
+  [Seq:
+    [I:[==:[C:ptr_load32:ap:280]:0]:[X:0]:[N:]]
+    [C:ptr_store32:ap:280:0]
+    [=:bp:[C:ptr_load64:ap:128]]
+    [I:[!=:bp:0]:
+      [Seq:
+        [=:off:[C:spa_editor_offset_at:ap:px:py]]
+        [I:[&:[>=:off:0]:[!=:[C:ed_caret:bp]:off]]:
+          [C:ed_set_caret_keep:bp:off]
+          [N:]]
+        [N:]]
+      [N:]]
+    [X:1]]]
 
 [F:spa_modal_new_tab@21:ap:i64:parent:i32:void:
   [Seq:
@@ -4842,21 +4985,38 @@
         [=:px:[C:nrt_wl_ptr_x:wl]]
         [=:py:[C:nrt_wl_ptr_y:wl]]
         [I:[!=:[C:nrt_wl_ptr_moved:wl]:0]:
-          [C:acc_on_pointer_move:ui:px:py]
+          [Seq:
+            [C:acc_on_pointer_move:ui:px:py]
+            [I:[==:[C:spa_editor_drag_move:ap:px:py]:1]:
+              [Seq:
+                [C:spa_build:ap]
+                [=:ui:[C:ptr_load64:ap:24]]]
+              [N:]]]
           [N:]]
         [I:[==:[C:nrt_wl_btn_edge:wl]:1]:
-          [C:acc_on_pointer_down:ui:px:py]
+          [Seq:
+            [=:dhit:[C:acc_on_pointer_down:ui:px:py]]
+            [I:[==:[C:spa_editor_drag_begin:ap:dhit:px:py]:1]:
+              [Seq:
+                [C:spa_build:ap]
+                [=:ui:[C:ptr_load64:ap:24]]]
+              [N:]]]
           [N:]]
         [I:[==:[C:nrt_wl_btn_up_edge:wl]:1]:
           [Seq:
             [=:cl:[C:acc_on_pointer_up:ui:px:py]]
-            [I:[>=:cl:0]:
+            [I:[==:[C:spa_editor_drag_end:ap:px:py]:1]:
               [Seq:
-                [=:mn:[C:ptr_load64:ap:88]]
-                [=:act:[C:ptr_load32:mn:[*:cl:8]]]
-                [I:[>:act:0]:[C:spa_handle_click:ap:cl]:[N:]]]
-              [N:]]]
-          [N:]]
+                [C:spa_build:ap]
+                [=:ui:[C:ptr_load64:ap:24]]]
+              [Seq:
+                [I:[>=:cl:0]:
+                  [Seq:
+                    [=:mn:[C:ptr_load64:ap:88]]
+                    [=:act:[C:ptr_load32:mn:[*:cl:8]]]
+                    [I:[>:act:0]:[C:spa_handle_click:ap:cl]:[N:]]]
+                  [N:]]]]
+          [N:]]]
 
         [=:dy:[C:nrt_wl_scroll_dy:wl]]
         [I:[!=:dy:0.0]:
@@ -4892,7 +5052,7 @@
     [X:[C:spa_cleanup:ap]]]]
 
 ; Offscreen render to a PPM for visual QA and deterministic smoke checks.
-[F:spa_shot@25:spv:s:nref:s:theme:s:workspace:s:mode:i32:doc:i32:tab:i32:query:s:out:s:i32:
+[F:spa_shot@26:spv:s:nref:s:theme:s:workspace:s:mode:i32:doc:i32:tab:i32:query:s:out:s:i32:
   [Seq:
     [C:sp_reset]
     [=:nd:[C:sp_load_workspace:workspace]]
@@ -4980,6 +5140,7 @@
     [I:[==:mode:5]:[C:spa_editor_load:ap]:[N:]]
     [I:[==:mode:13]:[C:spa_editor_load:ap]:[N:]]
     [I:[==:mode:14]:[C:spa_editor_load:ap]:[N:]]
+    [I:[==:mode:15]:[C:spa_editor_load:ap]:[N:]]
     [I:[==:mode:13]:
       [Seq:
         [=:[.:find:[M:spa_strings:0]]:query]
@@ -5004,6 +5165,21 @@
         [N:]]
       [N:]]
     [C:spa_build:ap]
+    [I:[==:mode:15]:
+      [Seq:
+        [=:sui:[C:ptr_load64:ap:24]]
+        [=:slb:[C:spa_find_node:ap:sui:20:14:0]]
+        [I:[>=:slb:0]:
+          [Seq:
+            [=:snd:[C:acc_node_ptr:sui:slb]]
+            [=:slx:[C:acc_f32_to_f64:[C:acc_load_f32:snd:72]]]
+            [=:sly:[C:acc_f32_to_f64:[C:acc_load_f32:snd:76]]]
+            [=:slh:[C:acc_f32_to_f64:[C:acc_load_f32:snd:84]]]
+            [=:sgx:[+:[+:slx:10.0]:63.7]]
+            [=:scy:[+:sly:[*:slh:0.5]]]
+            [C:spa_ui_drag:ap:sui:[+:sgx:1.0]:scy:[+:sgx:115.0]:scy]]
+          [N:]]]
+      [N:]]
     [C:acc_gpu_upload:gpu:[C:ptr_load64:ap:24]]
     [=:cb:[C:nrt_cmd_begin:vk]]
     [C:nrt_cmd_img_barrier:vk:[C:ptr_load64:img:0]:0:1:1:0:2048:64]
@@ -5058,6 +5234,29 @@
     [I:[!=:cl:nid]:[=:bad:1]:[N:]]
     [C:spa_handle_click:ap:cl]
     [X:bad]]]
+
+; Simulate a pointer drag (down at x0,y0, one move to x1,y1, up) through the
+; same app drag helpers used by the live loop. Returns 0 when drag began and
+; ended cleanly.
+[F:spa_ui_drag@25:ap:i64:ui:i64:x0:f64:y0:f64:x1:f64:y1:f64:i32:
+  [Seq:
+    [=:hit:[C:acc_on_pointer_down:ui:x0:y0]]
+    [=:beg:[C:spa_editor_drag_begin:ap:hit:x0:y0]]
+    [=:en:0]
+    [I:[==:beg:1]:
+      [Seq:
+        [C:spa_build:ap]
+        [=:u2:[C:ptr_load64:ap:24]]
+        [C:acc_on_pointer_move:u2:x1:y1]
+        [I:[==:[C:spa_editor_drag_move:ap:x1:y1]:1]:
+          [C:spa_build:ap]
+          [N:]]
+        [=:u3:[C:ptr_load64:ap:24]]
+        [C:acc_on_pointer_up:u3:x1:y1]
+        [=:en:[C:spa_editor_drag_end:ap:x1:y1]]
+        [I:[==:en:1]:[C:spa_build:ap]:[N:]]]
+      [N:]]
+    [X:[I:[&:[==:beg:1]:[==:en:1]]:0:1]]]]
 
 [F:spa_ui_test@28:theme:s:workspace:s:i32:
   [Seq:
@@ -5152,6 +5351,26 @@
     [I:[==:[C:ptr_load32:ap:124]:1]:[N:]:[=:bad:[+:bad:1]]]
     [=:etab:[C:ptr_load32:ap:4]]
     [=:orig:[C:sp_tab_body:etab]]
+    ; Mouse drag selection: drag across "Sparta" on line 3 (buffer 14..20).
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:lb3:[C:spa_find_node:ap:ui:20:14:0]]
+    [I:[>=:lb3:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:ln3:[C:acc_node_ptr:ui:lb3]]
+    [=:dlx:[C:acc_f32_to_f64:[C:acc_load_f32:ln3:72]]]
+    [=:dly:[C:acc_f32_to_f64:[C:acc_load_f32:ln3:76]]]
+    [=:dlh:[C:acc_f32_to_f64:[C:acc_load_f32:ln3:84]]]
+    [=:dgx:[+:[+:dlx:10.0]:63.7]]
+    [=:dcy:[+:dly:[*:dlh:0.5]]]
+    [=:dres:[C:spa_ui_drag:ap:ui:[+:dgx:1.0]:dcy:[+:dgx:63.7]:dcy]]
+    [I:[==:dres:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:dbp:[C:ptr_load64:ap:128]]
+    [I:[==:[C:ed_has_sel:dbp]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ed_sel_start:dbp]:14]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ed_sel_end:dbp]:20]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[C:streq:[C:ed_range_text:dbp:14:20]:[Ch:\83\112\97\114\116\97]]:[N:]:[=:bad:[+:bad:1]]]
+    ; Collapse selection back to offset 0 for the following keyboard checks.
+    [C:ed_set_caret:dbp:0]
+    [C:spa_build:ap]
     [C:spa_process_key:ap:45:2]
     [=:b1:[C:sp_tab_body:etab]]
     [I:[==:[C:byte:b1:0]:88]:[N:]:[=:bad:[+:bad:1]]]
@@ -5555,7 +5774,7 @@
     [C:ptr_free:ap:512]
     [I:[==:bad:0]:
       [Seq:
-        [C:put:[Ch:\111\107\32\115\112\97\114\116\97\95\117\105\95\116\101\115\116\32\99\97\114\100\115\61\49\32\115\101\97\114\99\104\61\50\32\101\100\105\116\111\114\61\49\32\110\101\119\116\97\98\61\49\32\110\101\119\100\111\99\61\49\32\112\97\103\101\61\49\32\99\111\109\112\105\108\101\114\61\49\32\97\115\121\110\99\61\49\32\116\104\101\109\101\61\49\32\115\99\114\111\108\108\61\49\32\119\97\116\99\104\61\49\32\119\115\119\97\116\99\104\61\49\32\114\101\112\111\61\49\32\115\113\117\105\103\103\108\101\61\49\10]]
+        [C:put:[Ch:\111\107\32\115\112\97\114\116\97\95\117\105\95\116\101\115\116\32\99\97\114\100\115\61\49\32\115\101\97\114\99\104\61\50\32\101\100\105\116\111\114\61\49\32\110\101\119\116\97\98\61\49\32\110\101\119\100\111\99\61\49\32\112\97\103\101\61\49\32\99\111\109\112\105\108\101\114\61\49\32\97\115\121\110\99\61\49\32\116\104\101\109\101\61\49\32\115\99\114\111\108\108\61\49\32\119\97\116\99\104\61\49\32\119\115\119\97\116\99\104\61\49\32\114\101\112\111\61\49\32\115\113\117\105\103\103\108\101\61\49\32\100\114\97\103\61\49\10]]
         [X:0]]
       [Seq:
         [C:put:[Ch:\70\65\73\76\32\115\112\97\114\116\97\95\117\105\95\116\101\115\116\32\98\97\100\61]]

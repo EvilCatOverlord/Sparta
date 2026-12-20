@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 4i is implemented and runnable (2026-12-19).
+> **Status:** slice 4j is implemented and runnable (2026-12-19).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, internal clipboard + auto-indent, fast
@@ -22,8 +22,9 @@ until the app itself is largely complete.
 > tree view** with **deep recursive watching**, **live case-insensitive
 > repository filter**, **Show/Hide Hidden** dot entries, **find-in-page with
 > match navigation**, **Ctrl+Backspace/Ctrl+Delete word deletion**, and
-> **inline diagnostic squiggles with exact-column jumps** all work in the
-> native Accretion/Vulkan window. Saves, deletes, renames and
+> **inline diagnostic squiggles with exact-column jumps** and **exact-column
+> mouse caret + drag selection** all work in the native Accretion/Vulkan
+> window. Saves, deletes, renames and
 > empty-folder removal use upstream native Asterism filesystem builtins with
 > fsync-backed durable writes; only compiler `/bin/sh` checks and test
 > `/bin/sleep` waits remain as host commands. A CosmOS portability boundary
@@ -57,6 +58,11 @@ Structural diagnostic squiggle + clickable `LINE r:c` row (document and
 repository `.ast` editors):
 
 ![Diagnostic squiggle](docs/screenshots/squiggle.png)
+
+Mouse drag selection across `Sparta keeps` (exact-column caret mapping over
+the rendered chunk layout):
+
+![Mouse drag selection](docs/screenshots/drag-select.png)
 
 | Repository folder browser | Repository code editor (compiler OK) |
 |---|---|
@@ -93,7 +99,7 @@ Accretion, Nebula). No vendored source, no C glue, no network at runtime.
 ```bash
 tools/build.sh          # compile build/sparta + 4 headless test binaries
 tools/check.sh          # all core suites + app probe + both UI tests + portability audit
-tools/check.sh --gpu    # also render 22 offscreen Vulkan frames (dark + light + repo + find + squiggle)
+tools/check.sh --gpu    # also render 23 offscreen Vulkan frames (dark + light + repo + find + squiggle + drag)
 tools/run.sh            # launch the live Wayland window (Esc closes)
 tools/run.sh 3          # render three frames and exit (smoke run)
 tools/run.sh 3 workspace deps/accretion/bin/themes/dark.m10theme .   # open repo mode on launch
@@ -140,7 +146,7 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   index; status is shown in the page meta line and sidebar.
 - **Line-numbered editor view** with active-line marker (`>`), visible caret
   (`|`), **translucent highlight behind selected text**, wrapped long lines,
-  click-to-place-caret at chunk starts, and caret-following scroll.
+  exact-column click-to-place-caret, and caret-following scroll.
 - **Colored source and preview.** Editor and preview lines use semantic text
   roles: Markdown headings render in accent/accent-2, list lines in accent-2,
   blockquotes secondary, code-fence lines teal; Asterism comment lines are
@@ -188,6 +194,21 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   whitespace) before the caret; `Ctrl+Delete` deletes the word run after it.
   With an active selection both delete the selection; each deletion takes
   one undo checkpoint.
+- **Exact-column mouse caret + drag selection.** Editor chunk records in
+  `ap+192` now cover every rendered chunk (label id, buffer chunk range,
+  caret display offset). `spa_editor_offset_at` maps a pointer position to a
+  buffer offset: nearest chunk row with pointer Y clamped to the scroll clip,
+  nearest 9.1 px glyph boundary after the 7-glyph gutter, with adjustment for
+  the inserted caret `|`. Pointer-down on an action-20 editor chunk starts a
+  drag (`ap+280`), sets anchor=caret at the exact column, pointer motion
+  extends the caret with `ed_set_caret_keep` (anchor preserved, rebuilding
+  the scene/selection overlay only when the offset changes), and button-up
+  finishes and suppresses the legacy chunk-start click. Clicking without
+  dragging places the caret at the exact column; dragging across text selects
+  it in either direction. `spa_ui_drag` mirrors the live sequence for tests;
+  dragging outside the viewport clamps to the edge visible row (no drag
+  auto-scroll yet). `tools/check.sh --gpu` adds `drag.ppm` ->
+  `docs/screenshots/drag-select.png` (23 frames).
 - **Diagnostic squiggles + exact-column jumps.** Structural checker errors
   in document code pages and repository `.ast` editors draw a red
   three-segment zigzag under the offending glyph (clamped to the scroll clip,
@@ -346,8 +367,8 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   brackets, `[Ch:]`/`{{S:}}` payloads, and declaration heads use token spans;
   structural diagnostic lines turn red and carry a red squiggle under the
   offending glyph until fixed.
-- Still planned: MSDF typography for code, system clipboard + IME, and mouse
-  drag selection.
+- Still planned: MSDF typography for code, system clipboard + IME, and drag
+  auto-scroll/fine-grained mouse selection beyond the visible rows.
 
 ### Core store & UI foundation
 - Schema-aware bounded manifest parser, path traversal/extension rejection,
@@ -460,9 +481,14 @@ deps/                        tracked symlinks to sibling repos
    `.ast` editors, repository instant structural checker rows, exact-column
    diagnostic row jumps (`line<<16|col`), fixed caret-glyph insertion branch
    for selection/squiggle offsets, UI/repo assertions and squiggle GPU frame.
-4j. **Next:** CosmOS Ring-3 backend implementation (RDFS file/job/input
+4j. **Slice 4j (done):** exact-column mouse caret + drag selection — all
+   rendered chunks recorded for layout/hit-testing, pointer position mapped
+   over rows/glyphs/caret/scroll-clip, live pointer down/move/up drag
+   integration with click suppression, `spa_ui_drag` test helper and
+   drag-selection UI test, drag GPU frame (`drag-select.png`), docs.
+4k. **Next:** CosmOS Ring-3 backend implementation (RDFS file/job/input
    adapters) and remaining editor polish: system clipboard/IME, true MSDF
-   typography.
+   typography, drag auto-scroll.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

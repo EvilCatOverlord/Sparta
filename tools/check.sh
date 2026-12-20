@@ -59,10 +59,11 @@ if [ "$want_gpu" = "1" ]; then
   ./build/sparta --shot "$OUT/repo-filter.ppm" "$SPV" "$NREF" "$THEME" workspace 12 0 0 "workspace"
   ./build/sparta --shot "$OUT/find.ppm" "$SPV" "$NREF" "$THEME" workspace 13 0 0 "tab"
   ./build/sparta --shot "$OUT/squiggle.ppm" "$SPV" "$NREF" "$THEME" build/test_tmp/shot_ws 14 0 3 ""
-  for f in hub search document asterism editor selection code modal-tab modal-doc hub-light document-light selection-light modal-tab-light repo-list repo-file repo-preview repo-new repo-folder repo-tree repo-filter find squiggle; do
+  ./build/sparta --shot "$OUT/drag.ppm" "$SPV" "$NREF" "$THEME" workspace 15 0 0 ""
+  for f in hub search document asterism editor selection code modal-tab modal-doc hub-light document-light selection-light modal-tab-light repo-list repo-file repo-preview repo-new repo-folder repo-tree repo-filter find squiggle drag; do
     test "$(wc -c < "$OUT/$f.ppm")" -ge 3000000
   done
-  echo "ok sparta_gpu_shots (22 offscreen frames)"
+  echo "ok sparta_gpu_shots (23 offscreen frames)"
 fi
 
 echo "ok sparta_checks"
