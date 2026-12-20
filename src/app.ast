@@ -52,7 +52,9 @@
 ;   +256 find match count i32 +260 current match index i32 (-1 none)
 ;   +264 repo hidden entries toggle i32 (0 hide dot entries, 1 show them)
 ;   +272 diag_recs ptr (structural squiggle label records, 16 marks max)
-;   +280 editor drag selection active i32 (1 while pointer drag owns caret)
+;   +280 editor drag state i32 (0 none, 1 dragging, 2 word selected awaiting up)
+;   +284 last_click_ms i32 +288 drag_scroll_ns i64 (40 ms drag autoscroll gate)
+;   +296 last_click_x f32 +300 last_click_y f32 (double-click proximity)
 
 ; ---------------------------------------------------------------------------
 ; Small shared helpers
@@ -1574,10 +1576,28 @@
         [Seq:[=:rem:[-:rem:cols]][=:ncc:[+:ncc:1]]]
         [N:]]]
     [=:vis:[+:vis:[-:ncc:1]]]
-    [=:target:[*:22:[C:spa_imax:0:[-:vis:3]]]]
-    [I:[>:target:0]:
+    ; Minimal caret-follow scroll: preserve the current scroll offset when the
+    ; caret row is already comfortably visible; otherwise move just enough to
+    ; keep a one-row (26 px = 22 px row + 4 px gap) margin at the top/bottom edge.
+    [=:sn:[C:acc_node_ptr:ui:sv]]
+    [=:cur:[C:acc_f32_to_f64:[C:acc_load_f32:sn:204]]]
+    [=:vh:[C:acc_f32_to_f64:[C:acc_load_f32:sn:84]]]
+    [I:[<=:vh:0.0]:[X:]:[N:]]
+    [=:row:[*:26.0:vis]]
+    [=:rowbot:[+:row:26.0]]
+    [=:toplim:[+:cur:26.0]]
+    [=:botlim:[-:[+:cur:vh]:26.0]]
+    [=:target:cur]
+    [I:[<:row:toplim]:
       [Seq:
-        [C:acc_scroll_set:ui:sv:[*:1.0:target]]
+        [=:target:[-:row:26.0]]
+        [I:[<:target:0.0]:[=:target:0.0]:[N:]]]
+      [I:[>:rowbot:botlim]:
+        [=:target:[-:rowbot:[-:vh:26.0]]]
+        [N:]]]
+    [I:[!=:target:cur]:
+      [Seq:
+        [C:acc_scroll_set:ui:sv:target]
         [C:acc_layout_solve:ui]]
       [N:]]
     [X:]]]
@@ -1900,7 +1920,8 @@
                   [Seq:
                     [C:ed_set_caret:bp:off]
                     [=:ok:1]
-                    [C:ptr_store32:ap:280:1]]
+                    [C:ptr_store32:ap:280:1]
+                    [C:ptr_store64:ap:288:0]]
                   [N:]]]
               [N:]]]
           [N:]]]
@@ -1911,7 +1932,7 @@
 ; anchor via ed_set_caret_keep. Returns 1 when the caret offset changed.
 [F:spa_editor_drag_move@18:ap:i64:px:f64:py:f64:i32:
   [Seq:
-    [I:[==:[C:ptr_load32:ap:280]:0]:[X:0]:[N:]]
+    [I:[!=:[C:ptr_load32:ap:280]:1]:[X:0]:[N:]]
     [=:bp:[C:ptr_load64:ap:128]]
     [I:[==:bp:0]:[Seq:[C:ptr_store32:ap:280:0][X:0]]:[N:]]
     [=:off:[C:spa_editor_offset_at:ap:px:py]]
@@ -1929,18 +1950,146 @@
 ; rebuilds so the selection overlay matches the final caret/anchor pair).
 [F:spa_editor_drag_end@18:ap:i64:px:f64:py:f64:i32:
   [Seq:
-    [I:[==:[C:ptr_load32:ap:280]:0]:[X:0]:[N:]]
+    [=:st:[C:ptr_load32:ap:280]]
+    [I:[==:st:0]:[X:0]:[N:]]
     [C:ptr_store32:ap:280:0]
-    [=:bp:[C:ptr_load64:ap:128]]
-    [I:[!=:bp:0]:
+    [I:[==:st:1]:
       [Seq:
-        [=:off:[C:spa_editor_offset_at:ap:px:py]]
-        [I:[&:[>=:off:0]:[!=:[C:ed_caret:bp]:off]]:
-          [C:ed_set_caret_keep:bp:off]
-          [N:]]
-        [N:]]
+        [=:bp:[C:ptr_load64:ap:128]]
+        [I:[!=:bp:0]:
+          [Seq:
+            [=:off:[C:spa_editor_offset_at:ap:px:py]]
+            [I:[&:[>=:off:0]:[!=:[C:ed_caret:bp]:off]]:
+              [C:ed_set_caret_keep:bp:off]
+              [N:]]]
+          [N:]]]
       [N:]]
     [X:1]]]
+
+; Expand a buffer offset to its ASCII word run (editor word chars: alnum, _
+; and -) and select start..end. Returns 0 when the offset is on a non-word
+; byte/empty buffer.
+[F:spa_editor_select_word@16:ap:i64:off:i32:i32:
+  [Seq:
+    [=:bp:[C:ptr_load64:ap:128]]
+    [I:[==:bp:0]:[X:0]:[N:]]
+    [=:txt:[C:ed_text:bp]]
+    [=:n:[C:len:txt]]
+    [I:[<=:n:0]:[X:0]:[N:]]
+    [=:p:off]
+    [I:[<:p:0]:[=:p:0]:[N:]]
+    [I:[>=:p:n]:[=:p:[-:n:1]]:[N:]]
+    [I:[==:[C:ed_is_word:[C:byte:txt:p]]:0]:[X:0]:[N:]]
+    [=:ws:p]
+    [=:go:1]
+    [L:k:i32:0:16384:
+      [I:[&:[==:go:1]:[>:ws:0]]:
+        [I:[==:[C:ed_is_word:[C:byte:txt:[-:ws:1]]]:1]:
+          [=:ws:[-:ws:1]]
+          [=:go:0]]]]
+    [=:we:p]
+    [=:go2:1]
+    [L:k:i32:0:16384:
+      [I:[&:[==:go2:1]:[<:we:n]]:
+        [I:[==:[C:ed_is_word:[C:byte:txt:we]]:1]:
+          [=:we:[+:we:1]]
+          [=:go2:0]]]]
+    [C:ed_select_range:bp:ws:we]
+    [X:1]]]
+
+; Pointer-down entry used by the live loop: starts a normal drag, or when a
+; second press lands within 420 ms and 6 px of the previous editor press,
+; selects the word under the pointer and marks drag state 2 so the following
+; button-up is consumed without clicking. Returns 1 when state changed.
+[F:spa_editor_pointer_down@19:ap:i64:hit:i32:px:f64:py:f64:now_ms:i32:i32:
+  [Seq:
+    [=:ok:0]
+    [=:m:[C:ptr_load32:ap:8]]
+    [=:edit:[C:ptr_load32:ap:124]]
+    [=:modal:[C:ptr_load32:ap:136]]
+    [I:[&:[|:[==:m:1]:[==:m:2]]:[&:[!=:edit:0]:[&:[==:modal:0]:[>=:hit:0]]]]:
+      [Seq:
+        [=:cm:[C:ptr_load64:ap:88]]
+        [I:[&:[!=:cm:0]:[==:[C:ptr_load32:cm:[*:hit:8]]:20]]:
+          [Seq:
+            [=:off:[C:spa_editor_offset_at:ap:px:py]]
+            [I:[>=:off:0]:
+              [Seq:
+                [=:last:[C:ptr_load32:ap:284]]
+                [=:dbl:0]
+                [I:[&:[>=:last:0]:[>=:now_ms:0]]:
+                  [Seq:
+                    [=:dt:[-:now_ms:last]]
+                    [=:lx:[C:acc_f32_to_f64:[C:acc_load_f32:ap:296]]]
+                    [=:ly:[C:acc_f32_to_f64:[C:acc_load_f32:ap:300]]]
+                    [=:ddx:[-:px:lx]]
+                    [I:[<:ddx:0.0]:[=:ddx:[-:0.0:ddx]]:[N:]]
+                    [=:ddy:[-:py:ly]]
+                    [I:[<:ddy:0.0]:[=:ddy:[-:0.0:ddy]]:[N:]]
+                    [I:[&:[&:[>=:dt:0]:[&:[<=:dt:420]:[&:[<=:ddx:6.0]:[<=:ddy:6.0]]]]:[!=:now_ms:0]]:
+                      [=:dbl:1]
+                      [N:]]]
+                  [N:]]
+                [I:[==:dbl:1]:
+                  [Seq:
+                    [=:sel:[C:spa_editor_select_word:ap:off]]
+                    [I:[==:sel:1]:
+                      [Seq:
+                        [C:ptr_store32:ap:280:2]
+                        [C:ptr_store32:ap:284:-1]
+                        [=:ok:1]]
+                      [Seq:
+                        [=:ok:[C:spa_editor_drag_begin:ap:hit:px:py]]
+                        [I:[==:ok:1]:
+                          [Seq:
+                            [C:ptr_store32:ap:284:now_ms]
+                            [C:acc_store_f32:ap:296:px]
+                            [C:acc_store_f32:ap:300:py]]
+                          [N:]]]]]
+                  [Seq:
+                    [=:ok:[C:spa_editor_drag_begin:ap:hit:px:py]]
+                    [I:[==:ok:1]:
+                      [Seq:
+                        [C:ptr_store32:ap:284:now_ms]
+                        [C:acc_store_f32:ap:296:px]
+                        [C:acc_store_f32:ap:300:py]]
+                      [N:]]]]]
+              [N:]]]
+          [N:]]]
+      [N:]]
+    [X:ok]]]
+
+; Called once per live frame while dragging: when the pointer is outside the
+; editor scroll-clip vertically, scroll the scroll view by one 26 px row (22 px + 4 px gap)
+; (40 ms throttle), extend the selection to the edge row, and report 1 when a
+; rebuild is needed (scroll or caret changed).
+[F:spa_editor_autoscroll@19:ap:i64:ui:i64:px:f64:py:f64:now_ns:i64:i32:
+  [Seq:
+    [I:[!=:[C:ptr_load32:ap:280]:1]:[X:0]:[N:]]
+    [=:recs:[C:ptr_load64:ap:192]]
+    [I:[==:recs:0]:[X:0]:[N:]]
+    [=:cnt:[C:ptr_load32:recs:0]]
+    [I:[<=:cnt:0]:[X:0]:[N:]]
+    [=:lid:[C:ptr_load32:recs:16]]
+    [I:[<:lid:0]:[X:0]:[N:]]
+    [=:nd:[C:acc_node_ptr:ui:lid]]
+    [=:cly:[C:acc_f32_to_f64:[C:acc_load_f32:nd:108]]]
+    [=:clh:[C:acc_f32_to_f64:[C:acc_load_f32:nd:116]]]
+    [I:[<=:clh:0.01]:[X:0]:[N:]]
+    [=:cbot:[+:cly:clh]]
+    [I:[&:[>=:py:cly]:[<=:py:cbot]]:[X:0]:[N:]]
+    [=:sv:[C:ptr_load32:ap:100]]
+    [I:[<:sv:0]:[X:0]:[N:]]
+    [=:last:[C:ptr_load64:ap:288]]
+    [I:[&:[>:last:0]:[<:now_ns:[+:last:40000000]]]:[X:0]:[N:]]
+    [C:ptr_store64:ap:288:now_ns]
+    [=:dy:[I:[<:py:cly]:-26.0:26.0]]
+    [=:sn:[C:acc_node_ptr:ui:sv]]
+    [=:before:[C:acc_f32_to_f64:[C:acc_load_f32:sn:204]]]
+    [C:acc_on_scroll:ui:sv:dy]
+    [=:after:[C:acc_f32_to_f64:[C:acc_load_f32:sn:204]]]
+    [=:chg:[C:spa_editor_drag_move:ap:px:py]]
+    [I:[|:[!=:before:after]:[!=:chg:0]]:[X:1]:[X:0]]]]
 
 [F:spa_modal_new_tab@21:ap:i64:parent:i32:void:
   [Seq:
@@ -4996,7 +5145,7 @@
         [I:[==:[C:nrt_wl_btn_edge:wl]:1]:
           [Seq:
             [=:dhit:[C:acc_on_pointer_down:ui:px:py]]
-            [I:[==:[C:spa_editor_drag_begin:ap:dhit:px:py]:1]:
+            [I:[==:[C:spa_editor_pointer_down:ap:dhit:px:py:[C:nrt_wl_btn_time:wl]]:1]:
               [Seq:
                 [C:spa_build:ap]
                 [=:ui:[C:ptr_load64:ap:24]]]
@@ -5017,6 +5166,11 @@
                     [I:[>:act:0]:[C:spa_handle_click:ap:cl]:[N:]]]
                   [N:]]]]
           [N:]]]
+        [I:[==:[C:spa_editor_autoscroll:ap:ui:px:py:[C:clock_ns]]:1]:
+          [Seq:
+            [C:spa_build:ap]
+            [=:ui:[C:ptr_load64:ap:24]]]
+          [N:]]
 
         [=:dy:[C:nrt_wl_scroll_dy:wl]]
         [I:[!=:dy:0.0]:
@@ -5368,8 +5522,40 @@
     [I:[==:[C:ed_sel_start:dbp]:14]:[N:]:[=:bad:[+:bad:1]]]
     [I:[==:[C:ed_sel_end:dbp]:20]:[N:]:[=:bad:[+:bad:1]]]
     [I:[C:streq:[C:ed_range_text:dbp:14:20]:[Ch:\83\112\97\114\116\97]]:[N:]:[=:bad:[+:bad:1]]]
-    ; Collapse selection back to offset 0 for the following keyboard checks.
+    ; Double-click word selection: two presses within 420 ms at one point.
     [C:ed_set_caret:dbp:0]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:dlb:[C:spa_find_node:ap:ui:20:14:0]]
+    [I:[>=:dlb:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:dnd:[C:acc_node_ptr:ui:dlb]]
+    [=:dlx2:[C:acc_f32_to_f64:[C:acc_load_f32:dnd:72]]]
+    [=:dly2:[C:acc_f32_to_f64:[C:acc_load_f32:dnd:76]]]
+    [=:dlh2:[C:acc_f32_to_f64:[C:acc_load_f32:dnd:84]]]
+    [=:dclickx:[+:[+:dlx2:73.7]:27.3]]
+    [=:dclicky:[+:dly2:[*:dlh2:0.5]]]
+    [=:dap:[C:spa_editor_pointer_down:ap:dlb:dclickx:dclicky:1000]]
+    [I:[==:dap:1]:[N:]:[=:bad:[+:bad:1]]]
+    [=:dad:[C:spa_editor_drag_end:ap:dclickx:dclicky]]
+    [I:[==:dad:1]:[N:]:[=:bad:[+:bad:1]]]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:dlb2:[C:spa_find_node:ap:ui:20:14:0]]
+    [I:[>=:dlb2:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:dap2:[C:spa_editor_pointer_down:ap:dlb2:dclickx:dclicky:1300]]
+    [I:[==:dap2:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load32:ap:280]:2]:[N:]:[=:bad:[+:bad:1]]]
+    [=:dad2:[C:spa_editor_drag_end:ap:dclickx:dclicky]]
+    [I:[==:dad2:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load32:ap:280]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [C:spa_build:ap]
+    [=:dbb:[C:ptr_load64:ap:128]]
+    [I:[==:[C:ed_has_sel:dbb]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ed_sel_start:dbb]:14]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ed_sel_end:dbb]:20]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[C:streq:[C:ed_range_text:dbb:14:20]:[Ch:\83\112\97\114\116\97]]:[N:]:[=:bad:[+:bad:1]]]
+    ; Collapse selection back to offset 0 for the following keyboard checks.
+    [C:ed_set_caret:dbb:0]
     [C:spa_build:ap]
     [C:spa_process_key:ap:45:2]
     [=:b1:[C:sp_tab_body:etab]]
@@ -5774,7 +5960,7 @@
     [C:ptr_free:ap:512]
     [I:[==:bad:0]:
       [Seq:
-        [C:put:[Ch:\111\107\32\115\112\97\114\116\97\95\117\105\95\116\101\115\116\32\99\97\114\100\115\61\49\32\115\101\97\114\99\104\61\50\32\101\100\105\116\111\114\61\49\32\110\101\119\116\97\98\61\49\32\110\101\119\100\111\99\61\49\32\112\97\103\101\61\49\32\99\111\109\112\105\108\101\114\61\49\32\97\115\121\110\99\61\49\32\116\104\101\109\101\61\49\32\115\99\114\111\108\108\61\49\32\119\97\116\99\104\61\49\32\119\115\119\97\116\99\104\61\49\32\114\101\112\111\61\49\32\115\113\117\105\103\103\108\101\61\49\32\100\114\97\103\61\49\10]]
+        [C:put:[Ch:\111\107\32\115\112\97\114\116\97\95\117\105\95\116\101\115\116\32\99\97\114\100\115\61\49\32\115\101\97\114\99\104\61\50\32\101\100\105\116\111\114\61\49\32\110\101\119\116\97\98\61\49\32\110\101\119\100\111\99\61\49\32\112\97\103\101\61\49\32\99\111\109\112\105\108\101\114\61\49\32\97\115\121\110\99\61\49\32\116\104\101\109\101\61\49\32\115\99\114\111\108\108\61\49\32\119\97\116\99\104\61\49\32\119\115\119\97\116\99\104\61\49\32\114\101\112\111\61\49\32\115\113\117\105\103\103\108\101\61\49\32\100\114\97\103\61\49\32\100\98\108\99\108\105\99\107\61\49\10]]
         [X:0]]
       [Seq:
         [C:put:[Ch:\70\65\73\76\32\115\112\97\114\116\97\95\117\105\95\116\101\115\116\32\98\97\100\61]]
@@ -6433,6 +6619,58 @@
     [=:ftdel:[C:spa_repo_delete_file:ap]]
     [I:[==:ftdel:1]:[N:]:[=:bad:[+:bad:1]]]
     [I:[<:[C:stat_mode:ftpath:0]:0]:[N:]:[=:bad:[+:bad:1]]]
+    ; 11b. Drag auto-scroll in a long repository file, then scroll retention.
+    [=:longpath:[C:spa_path_join:[.:ws:[M:spa_strings:0]]:[Ch:\108\111\110\103\116\101\115\116\46\109\100]]]
+    [=:lchunk:[Ch:\108\105\110\101\32\111\102\32\108\111\110\103\32\114\101\112\111\115\105\116\111\114\121\32\100\111\99\117\109\101\110\116\32\102\111\114\32\100\114\97\103\32\97\117\116\111\45\115\99\114\111\108\108\46\10]]
+    [=:longbody:[Ch:]]
+    [L:lb:i32:0:90:
+      [=:longbody:[C:cat:longbody:lchunk]]]
+    [=:lwr:[C:sp_write_file:longpath:longbody]]
+    [I:[==:lwr:1]:[N:]:[=:bad:[+:bad:1]]]
+    [=:lop:[C:spa_repo_open_file:ap:longpath]]
+    [I:[==:lop:1]:[N:]:[=:bad:[+:bad:1]]]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:l0:[C:spa_find_node:ap:ui:20:0:0]]
+    [I:[>=:l0:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:ln0:[C:acc_node_ptr:ui:l0]]
+    [=:llx:[C:acc_f32_to_f64:[C:acc_load_f32:ln0:72]]]
+    [=:lly:[C:acc_f32_to_f64:[C:acc_load_f32:ln0:76]]]
+    [=:llh:[C:acc_f32_to_f64:[C:acc_load_f32:ln0:84]]]
+    [=:lcly:[C:acc_f32_to_f64:[C:acc_load_f32:ln0:108]]]
+    [=:lclh:[C:acc_f32_to_f64:[C:acc_load_f32:ln0:116]]]
+    [=:lgx:[+:[+:llx:10.0]:63.7]]
+    [=:lcy:[+:lly:[*:llh:0.5]]]
+    [=:ldown:[C:spa_editor_pointer_down:ap:l0:[+:lgx:1.0]:lcy:500]]
+    [I:[==:ldown:1]:[N:]:[=:bad:[+:bad:1]]]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:lbelow:[+:[+:lcly:lclh]:40.0]]
+    [=:lpx:[+:lgx:30.0]]
+    [=:lscroll:0]
+    [L:ls:i32:0:6:
+      [I:[==:[C:spa_editor_autoscroll:ap:ui:lpx:lbelow:[+:1000000:[*:ls:50000000]]]:1]:
+        [Seq:
+          [=:lscroll:[+:lscroll:1]]
+          [C:spa_build:ap]
+          [=:ui:[C:ptr_load64:ap:24]]]
+        [N:]]]
+    [I:[>=:lscroll:1]:[N:]:[=:bad:[+:bad:1]]]
+    [=:lsv:[C:acc_node_ptr:ui:[C:ptr_load32:ap:100]]]
+    [=:lsc:[C:acc_f32_to_f64:[C:acc_load_f32:lsv:204]]]
+    [I:[>:lsc:0.0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:lend:[C:spa_editor_drag_end:ap:lpx:lbelow]]
+    [I:[==:lend:1]:[N:]:[=:bad:[+:bad:1]]]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:lsv2:[C:acc_node_ptr:ui:[C:ptr_load32:ap:100]]]
+    [=:lsc2:[C:acc_f32_to_f64:[C:acc_load_f32:lsv2:204]]]
+    [I:[>:lsc2:0.0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:lbp:[C:ptr_load64:ap:128]]
+    [I:[==:[C:ed_has_sel:lbp]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>:[C:ed_sel_end:lbp]:60]:[N:]:[=:bad:[+:bad:1]]]
+    [=:ldel:[C:spa_repo_delete_file:ap]]
+    [I:[==:ldel:1]:[N:]:[=:bad:[+:bad:1]]]
     ; Document mode exposes the same Find button and find bar.
     [C:spa_find_reset:ap]
     [=:[.:find:[M:spa_strings:0]]:[Ch:]]
@@ -6461,7 +6699,7 @@
     [C:ptr_free:ap:512]
     [I:[==:bad:0]:
       [Seq:
-        [C:put:[Ch:\111\107\32\115\112\97\114\116\97\95\114\101\112\111\95\117\105\95\116\101\115\116\32\114\101\112\111\99\104\101\99\107\61\49\32\114\101\112\111\119\97\116\99\104\61\49\32\114\101\112\111\108\105\115\116\61\49\32\114\101\112\111\115\105\122\101\61\49\32\114\101\112\111\102\105\108\101\115\61\49\32\114\101\112\111\100\105\114\115\61\49\32\114\101\112\111\116\114\101\101\61\49\32\114\101\112\111\102\105\108\116\101\114\61\49\32\102\105\110\100\61\49\32\119\111\114\100\61\49\32\100\101\101\112\119\97\116\99\104\61\49\32\104\105\100\100\101\110\61\49\32\115\113\117\105\103\103\108\101\61\49\10]]
+        [C:put:[Ch:\111\107\32\115\112\97\114\116\97\95\114\101\112\111\95\117\105\95\116\101\115\116\32\114\101\112\111\99\104\101\99\107\61\49\32\114\101\112\111\119\97\116\99\104\61\49\32\114\101\112\111\108\105\115\116\61\49\32\114\101\112\111\115\105\122\101\61\49\32\114\101\112\111\102\105\108\101\115\61\49\32\114\101\112\111\100\105\114\115\61\49\32\114\101\112\111\116\114\101\101\61\49\32\114\101\112\111\102\105\108\116\101\114\61\49\32\102\105\110\100\61\49\32\119\111\114\100\61\49\32\100\101\101\112\119\97\116\99\104\61\49\32\104\105\100\100\101\110\61\49\32\115\113\117\105\103\103\108\101\61\49\32\97\117\116\111\115\99\114\111\108\108\61\49\10]]
         [X:0]]
       [Seq:
         [C:put:[Ch:\70\65\73\76\32\115\112\97\114\116\97\95\114\101\112\111\95\117\105\95\116\101\115\116\32\98\97\100\61]]

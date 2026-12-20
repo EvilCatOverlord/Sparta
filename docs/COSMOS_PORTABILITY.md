@@ -1,6 +1,6 @@
 # Sparta → CosmOS portability pass
 
-Status: **slice 4h boundary audit (2026-12-19)**. Sparta still ships as a Linux
+Status: **slice 4k boundary audit (2026-12-19)**. Sparta still ships as a Linux
 Wayland + Vulkan executable; this pass names and guards the OS boundaries so a
 CosmOS Ring-3 target can replace them without forking the document/editor/UI
 logic. `tools/portability_check.py` enforces the boundaries during
@@ -35,7 +35,7 @@ checks and test sleeps.
 
 | Linux dependency | Where | CosmOS replacement |
 |---|---|---|
-| Wayland client (`nrt_wl_*`: poll, size, pointer, buttons, scroll, keys, modifiers, destroy) | `spa_run_live`, `spa_cleanup`, `spa_shot`, `spa_process_key` key producers | CosmOS session/input service or Accretion-B window host; keep the same event struct that `spa_process_key`/`spa_handle_click` consume |
+| Wayland client (`nrt_wl_*`: poll, size, pointer, buttons/button timestamp, scroll, keys, modifiers, destroy) | `spa_run_live`, `spa_cleanup`, `spa_shot`, `spa_process_key` key producers, editor drag/double-click | CosmOS session/input service or Accretion-B window host; keep the same event struct that `spa_process_key`/`spa_handle_click` consume and include pointer button timestamps for double-click detection |
 | Vulkan + Nebula window/GPU (`nrt_ctx_*`, `nrt_image_*`, `nrt_buf_*`, `nrt_cmd_*`, `nrt_wl_present_img`, `nrt_write_ppm_rgba8`) | `spa_run_live` frame loop, `spa_draw`, `spa_shot`, `spa_cleanup` | CosmOS Nebula/Accretion-B ring presentations; the app only requires "record scene → present" and an offscreen readback for tests |
 | Accretion renderer imports | top of `src/app.ast`: `renderer_nebula.ast`, `theme.ast`, `wl_surface.ast` | Accretion-B compatible renderer/theme backend; `spa_theme_text`, role tables, and all `spa_build*` should stay unchanged |
 | Linux evdev keycodes and US shift table (`spa_evdev_to_ascii`, `spa_ascii_shift`, raw key numbers in `spa_editor_key`/`spa_modal_key`/`spa_process_key`) | key handling in `src/app.ast` | feed translated ASCII + named actions (left/right/up/down/home/end/page/backspace/delete/enter/tab/escape, Ctrl/Shift bits) from the CosmOS input bridge, or keep evdev translation in a thin backend |
@@ -112,10 +112,11 @@ Current report (`python3 tools/portability_check.py --report`):
   is not confirmed.
 - Wayland key repeat, IME, and system clipboard are not implemented on Linux
   either; they should be designed against the CosmOS input service rather
-  than adding more Wayland-only code. Pointer drag selection and exact-column
-  mouse caret placement are app-level logic over the existing pointer
-  move/down/up events (no new Wayland protocol), so CosmOS only needs to feed
-  the same pointer coordinates/edges.
+  than adding more Wayland-only code. Pointer drag selection, exact-column
+  mouse caret, double-click word selection, and drag auto-scroll are
+  app-level logic over the existing pointer move/down/up events plus the
+  button event timestamp (`nrt_wl_btn_time`; no new Wayland protocol), so
+  CosmOS only needs to feed the same pointer coordinates/edges/timestamps.
 - The static audit is intentionally conservative; `--report` prints the live
   boundary inventory used when wiring a CosmOS backend.
 

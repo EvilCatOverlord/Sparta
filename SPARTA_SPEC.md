@@ -1,6 +1,6 @@
 # Sparta Specification
 
-**Status:** living specification — slice 4j (exact-column mouse caret + drag selection over rendered chunk layout) implemented 2026-12-19
+**Status:** living specification — slice 4k (double-click word selection, drag auto-scroll, minimal caret-follow scroll) implemented 2026-12-19
 **Repo:** `Sparta` (private; no license chosen yet)
 **Siblings used as dependencies:** `AsterismLang`, `Accretion`, `Nebula (Graphics API)`
 
@@ -350,10 +350,48 @@ the live loop rebuilds and suppresses the legacy action-20 click; normal
 non-editor clicks still dispatch through `spa_handle_click`. A click without
 motion now places the caret at the exact column because begin/end use the
 same mapping. `spa_ui_drag(ap, ui, x0, y0, x1, y1)` mirrors this sequence for
-tests. Dragging outside the viewport clamps Y to the scroll clip (selects to
-the edge visible row) but does not auto-scroll. `spa_shot` mode 15 opens
+tests. (Slice 4k adds drag auto-scroll when the pointer leaves the scroll
+clip; see the next paragraph.) `spa_shot` mode 15 opens
 `Start Here`, drags across `Sparta keeps` on line 3 using computed label
 geometry, and renders `drag.ppm` -> `docs/screenshots/drag-select.png`.
+
+**Double-click word selection, drag auto-scroll and minimal scroll (slice
+4k).** Upstream Nebula exposes `nrt_wl_btn_time(wl)` (left-button Wayland
+client timestamp stored at NrtWl `+844`, cleared with input edges). The live
+pointer-down path now calls `spa_editor_pointer_down(ap, hit, px, py, now_ms)`
+instead of `spa_editor_drag_begin` directly. It applies the same editor hit
+gating as a drag, maps the exact offset, then checks the previous editor
+click (`ap+284` ms, f32 coordinates at `+296/+300`): if `last >= 0`, the time
+delta is 0..420 ms, `now_ms != 0`, both axis deltas are ≤6 px, and
+`spa_editor_select_word(ap, off)` finds a word, it sets `ap+280 = 2`
+(word-selected-awaiting-up), resets `last_click_ms = -1`, and returns 1.
+Otherwise it calls `spa_editor_drag_begin` (state 1, resets `ap+288` scroll
+gate) and stores the new click time/position. `spa_editor_select_word`
+materializes `ed_text`, requires `ed_is_word` (ASCII alnum plus `_`/`-`) at
+the offset, scans backward/forward with stop flags up to 16384 bytes, calls
+`ed_select_range(start,end)` and returns 1. Live button-up calls
+`spa_editor_drag_end`: state 2 clears without remapping (preserving the word
+selection) and returns 1 so the click is suppressed and the overlay rebuilt;
+state 1 applies the final pointer offset and clears; state 0 returns 0.
+`spa_editor_drag_move` and `spa_editor_autoscroll` act only in state 1.
+
+**Drag auto-scroll.** `spa_editor_autoscroll(ap, ui, px, py, now_ns)` runs
+once per live frame while dragging. It reads the first chunk label's scroll
+clip (`cly/clh`); returns 0 when the pointer Y is inside the clip; enforces a
+40 ms gate via `ap+288`; scrolls the editor scroll view by ±26 px (22 px row
++ 4 px panel gap) with `acc_on_scroll` (which re-solves layout); extends the
+selection through `spa_editor_drag_move` using the clamped pointer (edge
+visible row); and returns 1 when the scroll offset or caret changed. The
+live loop rebuilds and refreshes `ui` when it returns 1. **Minimal
+caret-follow scroll:** `spa_edit_scroll` still counts the caret row `vis`,
+but now reads current scroll offset `cur` and viewport height `vh` from the
+scroll view node; `row = 26*vis`, `rowbot = row+26`. If `row < cur+26` it
+targets `max(0,row-26)`; else if `rowbot > cur+vh-26` it targets
+`rowbot-(vh-26)`; otherwise it keeps `cur` unchanged. It calls
+`acc_scroll_set` + `acc_layout_solve` only when the target differs, so
+wheel-scrolled/auto-scrolled views no longer snap back to a caret-3-rows-from-
+top position while the caret stays visible. Wheel scrolling still
+repositions selection/squiggle overlays via `spa_sel_overlay`.
 
 `ed_text` materializes the whole buffer as an Asterism string; UI rendering
 uses per-line extraction with width-aware chunks. The chunk width comes from
@@ -846,9 +884,10 @@ at +244 (`-1` when absent), find input node at +248 (`-1` when closed/absent),
 find open flag at +252, find match count at +256, find current match index
 at +260 (`-1` none), repository hidden entries toggle at +264 (`0` hide
 dot entries, `1` show them), diagnostic-mark record pointer at +272
-(`diag_recs`, 16-byte records ×16) and editor drag-selection active flag at
-+280 (`drag_active`). `ap+192` selection records now describe every rendered
-chunk. Compiler checked/job targets use `-2` for a repository
+(`diag_recs`, 16-byte records ×16), editor drag/word state at +280 (`0` none,
+`1` dragging, `2` word selected awaiting button-up), last editor click time
+at +284, drag autoscroll time gate i64 at +288..295, and last click x/y f32
+at +296/+300. `ap+192` selection records now describe every rendered chunk. Compiler checked/job targets use `-2` for a repository
 file (`-1` none). Typed `SpaStrings` holds query, modal, workspace, `tpath`
 (current theme path), `wssig` (workspace watch signature), repository
 path/entries/open-file, `rroot` (repository root path for root guards),
@@ -974,9 +1013,11 @@ boundaries documented in `docs/COSMOS_PORTABILITY.md`:
    `nrt_image_*` / `nrt_buf_*` / `nrt_cmd_*` calls confined to `spa_run_live`,
    `spa_draw`, `spa_cleanup` and `spa_shot`, plus the Accretion renderer/theme
    and Wayland surface imports; Linux evdev key translation lives in
-   `spa_evdev_to_ascii`/`spa_ascii_shift` and the key handlers. CosmOS targets
-   replace these with the Accretion-B ring window/GPU and input service while
-   keeping every `spa_build*`/`spa_handle_click`/editor/repository function.
+   `spa_evdev_to_ascii`/`spa_ascii_shift` and the key handlers, and
+   `nrt_wl_btn_time` supplies the button timestamp used for double-click
+   detection. CosmOS targets replace these with the Accretion-B ring
+   window/GPU and input service (including button timestamps) while keeping
+   every `spa_build*`/`spa_handle_click`/editor/repository function.
 2. **Filesystem/directory builtins** (`readfile`, `bopen`/`bwrite_buf`/`bclose`,
    `stat_mode`/`stat_size`/`stat_mtime`, `dirent`, `mkdir`, `unlink`,
    `rename`, `rmdir`, `fsync_path`, `proc_spawn`/`wait_status`,
@@ -1067,9 +1108,11 @@ compiler job service → Accretion-B presentation/input → RDFS theme assets.
   theme switch, undo/redo, autosave, Ctrl+Backspace/Ctrl+Delete word delete,
   find-in-page with match count, wrap-around Enter/Shift+Enter, Escape close,
   highlight selection and retained input focus, exact-column mouse caret
-  placement, and mouse drag selection in either direction with click
-  suppression over the rendered chunk layout (no drag auto-scroll beyond the
-  viewport edge yet).
+  placement, mouse drag selection in either direction with click suppression
+  over the rendered chunk layout, drag auto-scroll beyond the scroll clip
+  (discrete 26 px rows, 40 ms gate), double-click word selection (420 ms /
+  6 px, alnum + `_`/`-`), and minimal caret-follow scroll that preserves the
+  current viewport while the caret stays visible.
 
 **Planned (editor depth):**
 - MSDF typography and inline error line/column jumps from compiler
@@ -1077,9 +1120,10 @@ compiler job service → Accretion-B presentation/input → RDFS theme assets.
   exact-column jumps are done).
 - Tolerant incremental parse tree with form/call awareness, bracket matching,
   folds.
-- System clipboard and IME; drag auto-scroll when the pointer leaves the
-  viewport (word delete, search-in-page, drag selection, exact-column mouse
-  caret, atomic temp+rename writes and manifest/workspace watching are done).
+- System clipboard and IME; triple-click line selection and word-drag
+  granularity (word delete, search-in-page, drag selection, auto-scroll,
+  double-click word selection, exact-column mouse caret, atomic temp+rename
+  writes and manifest/workspace watching are done).
 
 ---
 
@@ -1115,7 +1159,7 @@ By explicit user direction AI waits until the app is largely complete.
 | 3c | Per-node colored glyphs upstream, 1024-glyph budget, semantic text roles, colored diagnostics/facets, live dark/light theme switch, responsive hub card reflow | **done** (2026-12-19) |
 | 3d | Colored text spans upstream (32/label), token-level source syntax highlighting, structural error-line color, scrollable hub, external file-change watcher/reload, store body adoption | **done** (2026-12-19) |
 | 3e | Atomic sibling-temp + rename writes, workspace listing/manifest watcher with hub reload | **done** (2026-12-19) |
-| 3f | Editor polish deferred (system clipboard/IME, true MSDF typography; error squiggles completed in 4i, native rename/fsync in 4h) | carried into 4k |
+| 3f | Editor polish deferred (system clipboard/IME, true MSDF typography; error squiggles completed in 4i, native rename/fsync in 4h) | carried into 4l |
 | 4 | Repository/code workspace: Open Repository sheet + optional CLI repo arg, sorted folder browsing, in-place edit/autosave/preview with token spans, 16 KiB edit / 64 KiB preview size guards, error rows | **first pass done** (2026-12-19) |
 | 4b | Repository compiler checks (sync/Preview/Check/debounced, diagnostics), folders-first listing, live folder/file watcher with caret adoption and read-only preview refresh, stop-flag directory scans | **done** (2026-12-19) |
 | 4c | Repository New File / Rename / Delete sheets with name validation and boilerplate bodies, `.ast`-only compiler gating, real-button repo test flows, New File screenshot | **done** (2026-12-19) |
@@ -1126,29 +1170,33 @@ By explicit user direction AI waits until the app is largely complete.
 | 4h | Durable native persistence: upstream AsterismLang `rename`/`rmdir`/`fsync_path` builtins + zero-flags `unlink` fix, fsynced atomic saves, native repo rename/delete/rmdir and compiler cleanup, core persistence tests, narrowed shell boundary | **done** (2026-12-19) |
 | 4i | Editor diagnostics polish: red three-segment squiggles under structural error glyphs in document and repo `.ast` editors, repo instant checker rows, exact-column diagnostic jumps (`line<<16\|col`), shared overlay pool allocator, caret-branch fix, tests + squiggle GPU frame | **done** (2026-12-19) |
 | 4j | Exact-column mouse caret + drag selection: every rendered chunk recorded for hit-testing, pointer-to-offset mapping over rows/glyphs/caret/scroll clip, live pointer down/move/up drag with click suppression, `spa_ui_drag` helper + UI test, drag GPU frame | **done** (2026-12-19) |
-| 4k | CosmOS Ring-3 backend implementation (RDFS file/job/input adapters); remaining editor polish: system clipboard/IME, MSDF typography, drag auto-scroll | next |
+| 4k | Editor mouse polish II: double-click word selection via Nebula button timestamps, drag auto-scroll (26 px / 40 ms), minimal caret-follow scroll preserving viewport, UI/repo tests (`dblclick=1 autoscroll=1`) | **done** (2026-12-19) |
+| 4l | CosmOS Ring-3 backend implementation (RDFS file/job/input adapters); remaining editor polish: system clipboard/IME, MSDF typography, triple-click/word-drag | next |
 | 5 | AI panel (deferred want): GUI provider/model settings, effort levels, transport, streaming | after app largely complete |
 
-### Slice 4j acceptance (current)
+### Slice 4k acceptance (current)
 
+- Upstream Nebula adds `nrt_wl_btn_time(wl)` (Wayland left-button timestamp
+  at NrtWl `+844`, cleared with edges); Accretion's local Nebula clone was
+  refreshed and Sparta compiles against it.
 - `tools/build.sh` compiles app + 4 headless test binaries.
 - `tools/check.sh` passes:
   - `test_core`, `test_editor`, `test_store_tabs`, `test_asterism`, `--probe`
     remain passing.
-  - `--ui-test` (`cards=1 search=2 editor=1 newtab=1 newdoc=1 page=1
-    compiler=1 async=1 theme=1 scroll=1 watch=1 wswatch=1 repo=1 squiggle=1
-    drag=1`): after opening `Start Here` in edit mode, the rendered line-3
-    chunk (`arg=14`) bounds drive `spa_ui_drag` across `Sparta`; the selection
-    is non-empty, `sel_start=14`, `sel_end=20`, range text is `Sparta`, and
-    the selection is collapsed back to offset 0 for the existing keyboard
-    checks.
-  - `--ui-test-repo` remains fully passing with all 4i/4g coverage.
+  - `--ui-test` (`... squiggle=1 drag=1 dblclick=1`): two editor presses at
+    the same point on `Sparta` 300 ms apart (after a prior single press and
+    release) select bytes 14..20 with text `Sparta`, leave state 2 until
+    button-up, then clear to 0; selection is collapsed for later checks.
+  - `--ui-test-repo` (`... squiggle=1 autoscroll=1`): opens a generated
+    90-line `longtest.md`, starts a drag on line 1, calls
+    `spa_editor_autoscroll` six times at 50 ms spacing with the pointer below
+    the scroll clip, verifies at least one scroll step, positive scroll
+    offset, selection end > 60, and that the scroll offset remains positive
+    after drag-end + rebuild (minimal scroll retention); deletes the file.
   - `tools/portability_check.py` — `ok sparta_portability core_pure=1
     shell_confined=1 wayland_confined=1`.
-- `tools/check.sh --gpu` renders 23 offscreen Vulkan frames; the new
-  `drag.ppm` -> `docs/screenshots/drag-select.png` shows `Sparta keeps`
-  highlighted in `Start Here` with the caret after `keeps`; all 22 prior
-  screenshots are pixel-identical to slice 4i.
+- `tools/check.sh --gpu` renders 23 offscreen Vulkan frames; all prior
+  screenshots remain pixel-identical to slice 4j.
 - Live Wayland smoke runs exit 0 for dark document mode, light theme, and
   repository mode (`tools/run.sh 3 workspace "" .`).
 
@@ -1171,10 +1219,11 @@ By explicit user direction AI waits until the app is largely complete.
    budget is now 1024 entries in Accretion.
 3. **Editor depth:** internal clipboard only (not system clipboard), no
    input method (IME), Tab inserts spaces instead of moving focus in edit
-   mode, drag selection has no auto-scroll when the pointer leaves the
-   viewport (Y clamps to the scroll clip so it selects to the edge visible
-   row), and pointer mapping assumes the 7-glyph gutter + 9.1 px monospace
-   advance (will need rework for MSDF). Selection highlights and structural
+   mode, drag auto-scroll is discrete (one 26 px row per 40 ms frame while
+   outside the scroll clip, no momentum), double-click selects words only
+   (alnum + `_`/`-`; no triple-click line select or word-drag granularity),
+   and pointer mapping assumes the 7-glyph gutter + 9.1 px monospace advance
+   (will need rework for MSDF). Selection highlights and structural
    squiggles share a 64-node overlay pool (selection capped at 64 visible
    chunks, squiggles at 16 marks), buffer capped at 16 KiB, undo snapshots
    full-buffer. Auto-indent matches leading spaces only (no bracket-aware

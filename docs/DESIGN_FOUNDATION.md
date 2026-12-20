@@ -816,9 +816,58 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   `Sparta` before collapsing the caret back to 0. `spa_shot` mode 15 repeats
   a similar drag across `Sparta keeps` on the real workspace for
   `docs/screenshots/drag-select.png` (23 GPU frames total).
-- **Debt:** no drag auto-scroll: pointer Y is clamped to the scroll clip, so
-  dragging past the viewport stops at the edge visible row; pointer mapping
-  assumes the 7-glyph gutter and monospace 9.1 px advance (must be revisited
-  for true MSDF text); selection highlights and squiggles share the 64-node
-  overlay pool; system clipboard/IME, MSDF typography and the CosmOS Ring-3
-  backend remain.
+- **Debt:** pointer mapping assumes the 7-glyph gutter and monospace 9.1 px
+  advance (must be revisited for true MSDF text); selection highlights and
+  squiggles share the 64-node overlay pool; system clipboard/IME, MSDF
+  typography and the CosmOS Ring-3 backend remain. (Drag auto-scroll and
+  double-click word selection landed in slice 4k; see section 26.)
+
+
+---
+
+## 26. Slice-4k double-click word selection, drag auto-scroll and minimal scroll
+
+- **Upstream button timestamp:** Nebula now stores the Wayland left-button
+  `time` argument in NrtWl `+844` and exposes `nrt_wl_btn_time(wl)` (cleared
+  with the other input edges). Double-click timing therefore uses the
+  compositor's millisecond event timestamp instead of a host clock; the
+  CosmOS input bridge only needs to supply the same timestamp on pointer
+  button events.
+- **Double-click word selection:** `spa_editor_pointer_down(ap, hit, px, py,
+  now_ms)` replaces the direct drag-begin call from the live loop. It gates
+  on the same editor conditions, maps the exact offset, and compares against
+  the last editor click (`ap+284` ms, f32 coordinates at `+296/+300`). A
+  second press within 420 ms and 6 px axis distance calls
+  `spa_editor_select_word(ap, off)`: it materializes the buffer text, requires
+  an `ed_is_word` byte (ASCII alnum, `_` or `-`), scans to the word boundaries
+  with stop flags, and calls `ed_select_range`. Success sets drag state 2
+  (awaiting button-up); `spa_editor_drag_end` clears state 2 without
+  remapping and returns 1 so the up click is suppressed and the selection
+  stays. Normal presses still enter state 1 and store the click sample.
+- **Drag auto-scroll:** `spa_editor_autoscroll(ap, ui, px, py, now_ns)` runs
+  once per live frame. It only acts in drag state 1, takes the scroll clip
+  from the first chunk label, ignores pointers inside the clip, throttles to
+  40 ms via `ap+288`, scrolls ±26 px (22 px row + 4 px panel gap) with
+  `acc_on_scroll` (layout re-solve), and maps the clamped pointer to the edge
+  visible row through `spa_editor_drag_move`; it reports 1 when scroll or
+  caret changed so the loop rebuilds and refreshes `ui`. This replaces the
+  4j limitation where dragging past the viewport simply clamped to the edge.
+- **Minimal caret-follow scroll:** `spa_edit_scroll` previously always set
+  `target = 22 * max(0, vis-3)`, which snapped wheel-scrolled/auto-scrolled
+  views back and ignored the 4 px gap between 22 px label rows. It now reads
+  the scroll view's current offset and height, uses the true 26 px pitch, and
+  only moves when the caret row leaves a one-row margin: upward to
+  `max(0,row-26)` or downward to `rowbot-(vh-26)`, otherwise preserving the
+  current scroll. This keeps drag auto-scroll and wheel scrolling stable
+  across rebuilds.
+- **Verification:** `--ui-test` simulates a single click followed 300 ms
+  later by a second same-point click on `Sparta` (state 2 then 0, selected
+  bytes 14..20, text `Sparta`, `dblclick=1`). `--ui-test-repo` writes a
+  generated 90-line `longtest.md`, begins a drag on line 1, calls autoscroll
+  six times at 50 ms intervals with the pointer below the scroll clip,
+  asserts a positive scroll offset, selection beyond byte 60, and positive
+  scroll offset retained after drag-end + rebuild (`autoscroll=1`), then
+  deletes the file. All 23 GPU frames remain pixel-identical to slice 4j.
+- **Debt:** double-click selects words only (no triple-click line selection
+  or word-drag); auto-scroll is discrete per 40 ms frame with no inertia;
+  system clipboard/IME, MSDF typography and the CosmOS Ring-3 backend remain.

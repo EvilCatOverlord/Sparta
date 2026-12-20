@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 4j is implemented and runnable (2026-12-19).
+> **Status:** slice 4k is implemented and runnable (2026-12-19).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, internal clipboard + auto-indent, fast
@@ -22,9 +22,10 @@ until the app itself is largely complete.
 > tree view** with **deep recursive watching**, **live case-insensitive
 > repository filter**, **Show/Hide Hidden** dot entries, **find-in-page with
 > match navigation**, **Ctrl+Backspace/Ctrl+Delete word deletion**, and
-> **inline diagnostic squiggles with exact-column jumps** and **exact-column
-> mouse caret + drag selection** all work in the native Accretion/Vulkan
-> window. Saves, deletes, renames and
+> **inline diagnostic squiggles with exact-column jumps**, **exact-column
+> mouse caret + drag selection**, **double-click word selection**, and
+> **drag auto-scroll** all work in the native Accretion/Vulkan window. Saves,
+> deletes, renames and
 > empty-folder removal use upstream native Asterism filesystem builtins with
 > fsync-backed durable writes; only compiler `/bin/sh` checks and test
 > `/bin/sleep` waits remain as host commands. A CosmOS portability boundary
@@ -194,20 +195,28 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   whitespace) before the caret; `Ctrl+Delete` deletes the word run after it.
   With an active selection both delete the selection; each deletion takes
   one undo checkpoint.
-- **Exact-column mouse caret + drag selection.** Editor chunk records in
-  `ap+192` now cover every rendered chunk (label id, buffer chunk range,
-  caret display offset). `spa_editor_offset_at` maps a pointer position to a
-  buffer offset: nearest chunk row with pointer Y clamped to the scroll clip,
-  nearest 9.1 px glyph boundary after the 7-glyph gutter, with adjustment for
-  the inserted caret `|`. Pointer-down on an action-20 editor chunk starts a
-  drag (`ap+280`), sets anchor=caret at the exact column, pointer motion
-  extends the caret with `ed_set_caret_keep` (anchor preserved, rebuilding
-  the scene/selection overlay only when the offset changes), and button-up
-  finishes and suppresses the legacy chunk-start click. Clicking without
-  dragging places the caret at the exact column; dragging across text selects
-  it in either direction. `spa_ui_drag` mirrors the live sequence for tests;
-  dragging outside the viewport clamps to the edge visible row (no drag
-  auto-scroll yet). `tools/check.sh --gpu` adds `drag.ppm` ->
+- **Exact-column mouse caret, drag selection, double-click, auto-scroll.**
+  Editor chunk records in `ap+192` cover every rendered chunk (label id,
+  buffer chunk range, caret display offset). `spa_editor_offset_at` maps a
+  pointer position to a buffer offset: nearest chunk row with pointer Y
+  clamped to the scroll clip, nearest 9.1 px glyph boundary after the
+  7-glyph gutter, with adjustment for the inserted caret `|`. Pointer-down
+  on an action-20 editor chunk enters `ap+280` state 1 (drag), sets
+  anchor=caret at the exact column, pointer motion extends the caret with
+  `ed_set_caret_keep` (anchor preserved, rebuilding only when the offset
+  changes), and button-up finishes and suppresses the legacy chunk-start
+  click. A second press within 420 ms and 6 px (using the new Nebula
+  `nrt_wl_btn_time` button timestamp) selects the ASCII word run
+  (alnum/`_`/`-`) via state 2 and consumes the following button-up. While
+  dragging with the pointer above/below the editor scroll clip,
+  `spa_editor_autoscroll` scrolls one row (26 px = 22 px row + 4 px gap) per
+  40 ms, extends selection to the edge row, and rebuilds. Caret-follow scroll
+  is now minimal: it preserves the current offset when the caret row is
+  comfortably visible and otherwise moves just enough to keep a one-row
+  margin, so autoscroll and wheel-scrolled views do not snap back.
+  `spa_ui_drag` mirrors drag for tests; UI/repo tests assert drag selection,
+  double-click word selection and long-file auto-scroll with scroll
+  retention. `tools/check.sh --gpu` adds `drag.ppm` ->
   `docs/screenshots/drag-select.png` (23 frames).
 - **Diagnostic squiggles + exact-column jumps.** Structural checker errors
   in document code pages and repository `.ast` editors draw a red
@@ -367,8 +376,8 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   brackets, `[Ch:]`/`{{S:}}` payloads, and declaration heads use token spans;
   structural diagnostic lines turn red and carry a red squiggle under the
   offending glyph until fixed.
-- Still planned: MSDF typography for code, system clipboard + IME, and drag
-  auto-scroll/fine-grained mouse selection beyond the visible rows.
+- Still planned: MSDF typography for code, system clipboard + IME, and
+  fine-grained mouse selection (triple-click line select, word-drag).
 
 ### Core store & UI foundation
 - Schema-aware bounded manifest parser, path traversal/extension rejection,
@@ -486,9 +495,15 @@ deps/                        tracked symlinks to sibling repos
    over rows/glyphs/caret/scroll-clip, live pointer down/move/up drag
    integration with click suppression, `spa_ui_drag` test helper and
    drag-selection UI test, drag GPU frame (`drag-select.png`), docs.
-4k. **Next:** CosmOS Ring-3 backend implementation (RDFS file/job/input
+4k. **Slice 4k (done):** editor mouse polish II — double-click word
+   selection via Nebula button timestamps (420 ms / 6 px), drag auto-scroll
+   at 26 px per 40 ms while pointer is outside the scroll clip, minimal
+   caret-follow scroll preserving the viewport, `spa_editor_pointer_down` /
+   `spa_editor_autoscroll` / `spa_editor_select_word`, UI and repo tests
+   (`dblclick=1 autoscroll=1`).
+4l. **Next:** CosmOS Ring-3 backend implementation (RDFS file/job/input
    adapters) and remaining editor polish: system clipboard/IME, true MSDF
-   typography, drag auto-scroll.
+   typography.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.
