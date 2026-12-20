@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 4h is implemented and runnable (2026-12-19).
+> **Status:** slice 4i is implemented and runnable (2026-12-19).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, internal clipboard + auto-indent, fast
@@ -21,8 +21,9 @@ until the app itself is largely complete.
 > **New Folder / Rename Folder / Delete Folder** management, a **recursive
 > tree view** with **deep recursive watching**, **live case-insensitive
 > repository filter**, **Show/Hide Hidden** dot entries, **find-in-page with
-> match navigation** and **Ctrl+Backspace/Ctrl+Delete word deletion** all
-> work in the native Accretion/Vulkan window. Saves, deletes, renames and
+> match navigation**, **Ctrl+Backspace/Ctrl+Delete word deletion**, and
+> **inline diagnostic squiggles with exact-column jumps** all work in the
+> native Accretion/Vulkan window. Saves, deletes, renames and
 > empty-folder removal use upstream native Asterism filesystem builtins with
 > fsync-backed durable writes; only compiler `/bin/sh` checks and test
 > `/bin/sleep` waits remain as host commands. A CosmOS portability boundary
@@ -51,6 +52,11 @@ Offscreen 1280×800 frames from the current build:
 Find in page (`Ctrl+F`): match count, highlighted selection, Prev/Next/Close:
 
 ![Find in page](docs/screenshots/find.png)
+
+Structural diagnostic squiggle + clickable `LINE r:c` row (document and
+repository `.ast` editors):
+
+![Diagnostic squiggle](docs/screenshots/squiggle.png)
 
 | Repository folder browser | Repository code editor (compiler OK) |
 |---|---|
@@ -87,7 +93,7 @@ Accretion, Nebula). No vendored source, no C glue, no network at runtime.
 ```bash
 tools/build.sh          # compile build/sparta + 4 headless test binaries
 tools/check.sh          # all core suites + app probe + both UI tests + portability audit
-tools/check.sh --gpu    # also render 21 offscreen Vulkan frames (dark + light + repo + find)
+tools/check.sh --gpu    # also render 22 offscreen Vulkan frames (dark + light + repo + find + squiggle)
 tools/run.sh            # launch the live Wayland window (Esc closes)
 tools/run.sh 3          # render three frames and exit (smoke run)
 tools/run.sh 3 workspace deps/accretion/bin/themes/dark.m10theme .   # open repo mode on launch
@@ -182,6 +188,15 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   whitespace) before the caret; `Ctrl+Delete` deletes the word run after it.
   With an active selection both delete the selection; each deletion takes
   one undo checkpoint.
+- **Diagnostic squiggles + exact-column jumps.** Structural checker errors
+  in document code pages and repository `.ast` editors draw a red
+  three-segment zigzag under the offending glyph (clamped to the scroll clip,
+  following wrapped lines, theme role 8, and the inserted caret glyph; up to
+  16 marks share the overlay pool). Diagnostic rows `! LINE r:c - message`
+  encode line and column and click-jump to the exact error column in edit
+  mode. The repository code editor now runs the instant structural checker
+  alongside compiler diagnostics, so broken brackets show red rows, line
+  coloring and squiggles before any compiler invocation.
 - **Keyboard:**
   - Characters, `Enter`, `Backspace`, `Delete`, `Tab` (inserts 2 spaces)
   - Arrows, `Home`/`End`, `PageUp`/`PageDown`; `Ctrl+Left/Right` word jumps;
@@ -308,7 +323,9 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   Asterism page rebuild: bracket stack, `;` line comments, line/column
   diagnostics for unmatched closing and unclosed opening brackets. Page meta
   shows `SYNTAX OK` / `N ISSUES` while editing; diagnostics render as
-  `! LINE r:c - message` and clicking jumps to that line in edit mode.
+  `! LINE r:c - message` and clicking jumps to that exact line/column in edit
+  mode. The same instant rows, line coloring and red squiggles apply while
+  editing repository `.ast` files (ahead of/alongside compiler diagnostics).
 - **Debounced background compiler checks:** `Check`, toggling Edit → Preview
   on a code page, or opening a code tab runs `deps/asterism/bin/asterism-s2`
   immediately. Editing a code page invalidates the result, marks the meta as
@@ -327,9 +344,10 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   and pending/compiling amber, unavailable checker amber; compiler error
   rows are red and structural rows amber. In the source editor, comments,
   brackets, `[Ch:]`/`{{S:}}` payloads, and declaration heads use token spans;
-  structural diagnostic lines turn red until fixed.
-- Still planned: squiggle spans, MSDF typography for code, system clipboard
-  + IME, and mouse drag selection.
+  structural diagnostic lines turn red and carry a red squiggle under the
+  offending glyph until fixed.
+- Still planned: MSDF typography for code, system clipboard + IME, and mouse
+  drag selection.
 
 ### Core store & UI foundation
 - Schema-aware bounded manifest parser, path traversal/extension rejection,
@@ -437,9 +455,14 @@ deps/                        tracked symlinks to sibling repos
    + parent fsync in `sp_write_file`, native rename/unlink/rmdir for repo file
    and folder actions and compiler cleanup, new core persistence tests and
    narrowed portability shell boundary.
-4i. **Next:** CosmOS Ring-3 backend implementation (RDFS file/job/input
-   adapters) and remaining editor polish: system clipboard/IME, squiggle
-   spans, true MSDF typography.
+4i. **Slice 4i (done):** editor diagnostics polish — red three-segment
+   squiggle underlines for structural error glyphs in document and repository
+   `.ast` editors, repository instant structural checker rows, exact-column
+   diagnostic row jumps (`line<<16|col`), fixed caret-glyph insertion branch
+   for selection/squiggle offsets, UI/repo assertions and squiggle GPU frame.
+4j. **Next:** CosmOS Ring-3 backend implementation (RDFS file/job/input
+   adapters) and remaining editor polish: system clipboard/IME, true MSDF
+   typography.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

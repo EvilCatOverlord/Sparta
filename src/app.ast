@@ -6,7 +6,8 @@
 ;   - Repository workspace: folders-first browser, in-place code editor,
 ;     compiler checks, live folder/file watching, New/Rename/Delete file and
 ;     folder management sheets, recursive tree view and live substring filter,
-;     Show/Hide Hidden entries toggle, deep recursive tree watching
+;     Show/Hide Hidden entries toggle, deep recursive tree watching,
+;     structural diagnostic squiggles + exact-column diagnostic jumps
 ;
 ; Run modes:
 ;   sparta --probe
@@ -50,6 +51,7 @@
 ;   +248 find input node i32 (-1 closed) +252 find bar open i32
 ;   +256 find match count i32 +260 current match index i32 (-1 none)
 ;   +264 repo hidden entries toggle i32 (0 hide dot entries, 1 show them)
+;   +272 diag_recs ptr (structural squiggle label records, 16 marks max)
 
 ; ---------------------------------------------------------------------------
 ; Small shared helpers
@@ -1384,6 +1386,38 @@
         [C:ptr_store32:recs:0:[+:n:1]]]]
     [X:]]]
 
+; Diagnostic squiggle bookkeeping: one 16-byte record per visible error glyph:
+;   +0 lid i32 +4 glyph index in label text +8/+12 reserved.
+; Buffer layout: +0 count i32, +16 records[16]; up to 16 marks (48 overlay
+; nodes) are kept so the shared 64-node overlay pool cannot be exhausted.
+[F:spa_diag_ensure@16:ap:i64:i64:
+  [Seq:
+    [=:p:[C:ptr_load64:ap:272]]
+    [I:[==:p:0]:
+      [Seq:
+        [=:p:[C:ptr_alloc:512]]
+        [I:[!=:p:0]:
+          [Seq:
+            [C:ptr_store32:p:0:0]
+            [C:ptr_store64:ap:272:p]]
+          [N:]]]
+      [N:]]
+    [X:p]]]
+
+[F:spa_diag_add@16:drecs:i64:lid:i32:dc:i32:void:
+  [Seq:
+    [I:[==:drecs:0]:[X:]:[N:]]
+    [=:n:[C:ptr_load32:drecs:0]]
+    [I:[<:n:16]:
+      [Seq:
+        [=:o:[+:16:[*:n:16]]]
+        [C:ptr_store32:drecs:o:lid]
+        [C:ptr_store32:drecs:[+:o:4]:dc]
+        [C:ptr_store32:drecs:[+:o:8]:0]
+        [C:ptr_store32:drecs:[+:o:12]:0]
+        [C:ptr_store32:drecs:0:[+:n:1]]]]
+    [X:]]]
+
 [F:spa_edit_render@20:ap:i64:parent:i32:void:
   [Seq:
     [=:ui:[C:ptr_load64:ap:24]]
@@ -1396,11 +1430,17 @@
     [=:cols:[C:spa_edit_cols:ap]]
     [=:recs:[C:spa_sel_ensure:ap]]
     [I:[!=:recs:0]:[C:ptr_store32:recs:0:0]:[N:]]
+    [=:drecs:0]
+    [I:[==:kind:2]:
+      [Seq:
+        [=:drecs:[C:spa_diag_ensure:ap]]
+        [I:[!=:drecs:0]:[C:ptr_store32:drecs:0:0]:[N:]]]
+      [N:]]
     [=:hassel:[C:ed_has_sel:bp]]
     [=:ss:[C:ed_sel_start:bp]]
     [=:se:[C:ed_sel_end:bp]]
     [=:erp:0]
-    [I:[&:[==:kind:2]:[==:[C:ptr_load32:ap:8]:1]]:
+    [I:[==:kind:2]:
       [=:erp:[C:ptr_load64:ap:152]]
       [N:]]
     [=:nerr:0]
@@ -1463,8 +1503,9 @@
                     [=:seg:[C:cat:[C:cat:[C:sub:seg:0:off]:[Ch:\124]]:[C:sub:seg:off:sl]]]]
                   [N:]]
                 [I:[&:[==:ccol:e]:[==:e:ll]]:
-                  [=:seg:[C:cat:seg:[Ch:\124]]]
-                  [=:coff:[-:e:s]]
+                  [Seq:
+                    [=:seg:[C:cat:seg:[Ch:\124]]]
+                    [=:coff:[-:e:s]]]
                   [N:]]]
               [N:]]
             [=:pref:[Ch:\32\32\32\32\32\32\32]]
@@ -1487,6 +1528,28 @@
                 [C:spa_bind:ap:lid:20:[+:lstart:s]]
                 [I:[&:[!=:hassel:0]:[&:[<:[+:lstart:s]:se]:[&:[>:[:+:lstart:e]:ss]:[>:e:s]]]]:
                   [C:spa_sel_add:recs:lid:[+:lstart:s]:[+:lstart:e]:coff]
+                  [N:]]
+                [I:[&:[&:[==:kind:2]:[!=:drecs:0]]:[>:nerr:0]]:
+                  [Seq:
+                    [L:di:i32:0:nerr:
+                      [Seq:
+                        [I:[==:[C:ast_line:erp:di]:[+:i:1]]:
+                          [Seq:
+                            [=:ec:[-:[C:ast_col:erp:di]:1]]
+                            [I:[<:ec:0]:[=:ec:0]:[N:]]
+                            [I:[>=:ec:ll]:
+                              [=:ec:[I:[>:ll:0]:[-:ll:1]:0]]
+                              [N:]]
+                            [I:[&:[>=:ec:s]:[<:ec:e]]:
+                              [Seq:
+                                [=:dg2:[-:ec:s]]
+                                [I:[&:[>=:coff:0]:[>=:dg2:coff]]:
+                                  [=:dg2:[+:dg2:1]]
+                                  [N:]]
+                                [C:spa_diag_add:drecs:lid:[+:dg2:7]]]
+                              [N:]]]
+                          [N:]]]
+                      [N:]]]
                   [N:]]]
               [N:]]]]]]
     [X:]]]
@@ -1545,10 +1608,42 @@
     [C:acc_store_f32:on:108:0.0]
     [C:acc_store_f32:on:112:vw]
     [C:acc_store_f32:on:116:vh]
-    [C:spa_bind:ap:oid:20:cs]
+    [I:[>=:cs:0]:[C:spa_bind:ap:oid:20:cs]:[N:]]
     [X:]]]
 
 ; Place/reuse one overlay node for record `idx`. Returns 1 when placed.
+; Allocate/reuse the next shared overlay node (root, no hit semantics except
+; the binding supplied by spa_ov_place). Returns -1 when the 64-slot pool or
+; the 250-node scene budget is exhausted.
+[F:spa_ov_alloc@16:ap:i64:ui:i64:i64:
+  [Seq:
+    [=:used:[C:ptr_load32:ap:208]]
+    [=:ovn:[C:ptr_load32:ap:204]]
+    [=:base:[C:ptr_load32:ap:200]]
+    [=:oid:-1]
+    [I:[<:used:64]:
+      [Seq:
+        [I:[<:used:ovn]:
+          [Seq:
+            [=:oid:[+:base:used]]
+            [C:ptr_store32:ap:208:[+:used:1]]]
+          [I:[<:[C:ptr_load32:ui:8]:250]:
+            [Seq:
+              [=:nid:[C:acc_add_node:ui:-1:0:0]]
+              [I:[>=:nid:0]:
+                [Seq:
+                  [I:[==:ovn:0]:[=:base:nid]:[N:]]
+                  [=:ovn:[+:ovn:1]]
+                  [C:ptr_store32:ap:204:ovn]
+                  [C:ptr_store32:ap:200:base]
+                  [C:ptr_store32:ap:208:[+:used:1]]
+                  [=:oid:nid]]
+                [N:]]]
+            [N:]]]]
+      [N:]]
+    [X:oid]]]
+
+; Place/reuse one selection overlay node for record `idx`. Returns 1 when placed.
 [F:spa_ov_one@18:ap:i64:ui:i64:recs:i64:idx:i32:ss:i32:se:i32:hr:f64:hg:f64:hb:f64:vw:f64:vh:f64:i32:
   [Seq:
     [=:ok:0]
@@ -1585,60 +1680,102 @@
         [=:sh:[-:y1:y0]]
         [I:[&:[>:sw:0.01]:[>:sh:0.01]]:
           [Seq:
-            [=:used:[C:ptr_load32:ap:208]]
-            [I:[<:used:64]:
+            [=:oid:[C:spa_ov_alloc:ap:ui]]
+            [I:[>=:oid:0]:
               [Seq:
-                [=:ovn:[C:ptr_load32:ap:204]]
-                [=:base:[C:ptr_load32:ap:200]]
-                [=:oid:-1]
-                [I:[<:used:ovn]:
-                  [Seq:
-                    [=:oid:[+:base:used]]
-                    [C:ptr_store32:ap:208:[+:used:1]]]
-                  [Seq:
-                    [I:[<:[C:ptr_load32:ui:8]:250]:
-                      [Seq:
-                        [=:oid:[C:acc_add_node:ui:-1:0:0]]
-                        [I:[>=:oid:0]:
-                          [Seq:
-                            [I:[==:ovn:0]:
-                              [=:base:oid]
-                              [N:]]
-                            [=:ovn:[+:ovn:1]]
-                            [C:ptr_store32:ap:204:ovn]
-                            [C:spa_ov_style:ui:oid:hr:hg:hb]
-                            [C:ptr_store32:ap:208:[+:used:1]]]
-                          [N:]]]
-                      [N:]]]]
-                [I:[>=:oid:0]:
-                  [Seq:
-                    [C:spa_ov_place:ap:ui:oid:cs:x0:y0:sw:sh:vw:vh]
-                    [=:ok:1]]
-                  [N:]]]
+                [C:spa_ov_style:ui:oid:hr:hg:hb]
+                [C:spa_ov_place:ap:ui:oid:cs:x0:y0:sw:sh:vw:vh]
+                [=:ok:1]]
               [N:]]]
           [N:]]]
       [N:]]
     [X:ok]]]
 
-; Draw translucent rectangles behind selected glyph runs after layout solve.
-; Nodes are created as root overlays with bounds clamped to each label's scroll
-; clip rect; hit-test maps back to the chunk. Scroll-driven layout re-solves
-; reuse the same overlay nodes and reposition them from updated label bounds.
+; Squiggle underline styling: opaque error-color fill, zero radius corners.
+[F:spa_diag_style@16:ui:i64:oid:i32:r:f64:g:f64:b:f64:void:
+  [Seq:
+    [C:acc_set_fill:ui:oid:r:g:b:0.95]
+    [C:acc_set_stroke:ui:oid:0.0:0.0:0.0:0.0:0.0]
+    [C:acc_set_shadow:ui:oid:0.0:0.0]
+    [C:acc_set_radius:ui:oid:0.8]
+    [X:]]]
+
+; Draw a three-segment wave under each structural error glyph, skipping off-
+; screen/clipped positions. Each segment reuses the shared overlay pool and
+; binds the chunk caret action so clicking a squiggle does not swallow input.
+[F:spa_diag_overlay@18:ap:i64:ui:i64:vw:f64:vh:f64:void:
+  [Seq:
+    [=:drecs:[C:ptr_load64:ap:272]]
+    [I:[==:drecs:0]:[X:]:[N:]]
+    [=:cnt:[C:ptr_load32:drecs:0]]
+    [I:[==:cnt:0]:[X:]:[N:]]
+    [=:cr:[C:spa_role_r:ap:8]]
+    [=:cg:[C:spa_role_g:ap:8]]
+    [=:cb:[C:spa_role_b:ap:8]]
+    [=:cm:[C:ptr_load64:ap:88]]
+    [I:[==:cm:0]:[X:]:[N:]]
+    [L:i:i32:0:cnt:
+      [Seq:
+        [=:o:[+:16:[*:i:16]]]
+        [=:lid:[C:ptr_load32:drecs:o]]
+        [=:dc:[C:ptr_load32:drecs:[+:o:4]]]
+        [I:[>=:lid:0]:
+          [Seq:
+            [=:nd:[C:acc_node_ptr:ui:lid]]
+            [=:lx:[C:acc_f32_to_f64:[C:acc_load_f32:nd:72]]]
+            [=:ly:[C:acc_f32_to_f64:[C:acc_load_f32:nd:76]]]
+            [=:lh:[C:acc_f32_to_f64:[C:acc_load_f32:nd:84]]]
+            [=:clx:[C:acc_f32_to_f64:[C:acc_load_f32:nd:104]]]
+            [=:cly:[C:acc_f32_to_f64:[C:acc_load_f32:nd:108]]]
+            [=:clw:[C:acc_f32_to_f64:[C:acc_load_f32:nd:112]]]
+            [=:clh:[C:acc_f32_to_f64:[C:acc_load_f32:nd:116]]]
+            [=:cs:[C:ptr_load32:cm:[+:[*:lid:8]:4]]]
+            [=:gx:[+:[+:[:+:lx:10.0]:[*:9.1:dc]]:-0.1]]
+            [=:gy:[+:[+:ly:[-:lh:2.6]]:0.0]]
+            [=:gok:1]
+            [I:[&:[>:clw:0.01]:[>:clh:0.01]]:[N:]:[=:gok:0]]
+            [L:j:i32:0:3:
+              [I:[==:gok:1]:
+                [Seq:
+                  [=:jx0:[+:gx:[*:3.1:j]]]
+                  [=:jy0:[+:[+:gy:[I:[==:j:1]:-2.0:0.0]]:0.0]]
+                  [=:x0:[C:spa_fmax:jx0:clx]]
+                  [=:x1:[C:spa_fmin:[+:jx0:3.2]:[+:clx:clw]]]
+                  [=:y0:[C:spa_fmax:jy0:cly]]
+                  [=:y1:[C:spa_fmin:[+:jy0:2.0]:[+:cly:clh]]]
+                  [=:sw:[-:x1:x0]]
+                  [=:sh:[-:y1:y0]]
+                  [I:[&:[>:sw:0.05]:[>:sh:0.05]]:
+                    [Seq:
+                      [=:oid:[C:spa_ov_alloc:ap:ui]]
+                      [I:[>=:oid:0]:
+                        [Seq:
+                          [C:spa_diag_style:ui:oid:cr:cg:cb]
+                          [C:spa_ov_place:ap:ui:oid:cs:x0:y0:sw:sh:vw:vh]]
+                        [N:]]]
+                    [N:]]]
+                [N:]]]]
+          [N:]]]]
+    [X:]]]
+
+; Draw translucent rectangles over selected glyph runs and red squiggle
+; underlines under structural diagnostic glyphs after layout solve. Shared
+; pool nodes are root overlays clamped to each label's scroll clip rect and
+; repositioned on scroll-driven layout solves; unused nodes are hidden.
 [F:spa_sel_overlay@19:ap:i64:ui:i64:void:
   [Seq:
     [=:bp:[C:ptr_load64:ap:128]]
     [=:recs:[C:ptr_load64:ap:192]]
-    [=:cnt:0]
+    [C:ptr_store32:ap:208:0]
+    [=:vw:[*:1.0:[C:ptr_load32:ui:0]]]
+    [=:vh:[*:1.0:[C:ptr_load32:ui:4]]]
     [I:[&:[!=:bp:0]:[&:[!=:[C:ed_has_sel:bp]:0]:[!=:recs:0]]]:
       [Seq:
-        [C:ptr_store32:ap:208:0]
         [=:cnt:[C:ptr_load32:recs:0]]
         [I:[>:cnt:0]:
           [Seq:
             [=:ss:[C:ed_sel_start:bp]]
             [=:se:[C:ed_sel_end:bp]]
-            [=:vw:[*:1.0:[C:ptr_load32:ui:0]]]
-            [=:vh:[*:1.0:[C:ptr_load32:ui:4]]]
             [=:th:[C:ptr_load64:ap:64]]
             [=:lgt:[C:spa_light:ap]]
             [=:hr:[C:spa_clamp01:[I:[==:lgt:1]:[+:0.50:[*:0.25:[C:theme_color:th:0:0]]]:[+:0.16:[*:0.32:[C:theme_color:th:0:0]]]]]]
@@ -1648,6 +1785,7 @@
               [C:spa_ov_one:ap:ui:recs:i:ss:se:hr:hg:hb:vw:vh]]]
           [N:]]]
       [N:]]
+    [I:[!=:bp:0]:[C:spa_diag_overlay:ap:ui:vw:vh]:[N:]]
     [=:used:[C:ptr_load32:ap:208]]
     [=:ovn:[C:ptr_load32:ap:204]]
     [=:base:[C:ptr_load32:ap:200]]
@@ -1730,7 +1868,7 @@
         [I:[>=:lid:0]:
           [Seq:
             [C:spa_text_role:ap:lid:7]
-            [C:spa_bind:ap:lid:21:ln]]
+            [C:spa_bind:ap:lid:21:[|:[<<:ln:16]:cl]]]
           [N:]]]]
     [X:]]]
 
@@ -3429,7 +3567,18 @@
       [I:[==:hasf:1]:
         [Seq:
           [I:[!=:[C:ptr_load32:ap:124]:0]:
-            [C:spa_edit_render:ap:inside]
+            [Seq:
+              [=:rarp:0]
+              [=:rnerr:0]
+              [I:[==:kind:2]:
+                [Seq:
+                  [=:rarp:[C:spa_ast_ensure:ap]]
+                  [=:rnerr:[C:ast_check_into:rarp:[C:ed_text:[C:ptr_load64:ap:128]]]]]
+                [N:]]
+              [I:[&:[==:kind:2]:[>:rnerr:0]]:
+                [C:spa_diag_render:ap:inside:rarp:rnerr]
+                [N:]]
+              [C:spa_edit_render:ap:inside]]
             [Seq:
               [I:[==:kind:2]:
                 [C:spa_compile_render:ap:inside]
@@ -4056,7 +4205,17 @@
                     [I:[==:ed2:0]:[C:spa_editor_load:ap]:[N:]]
                     [=:bp2:[C:ptr_load64:ap:128]]
                     [I:[&:[!=:bp2:0]:[!=:[C:ptr_load32:ap:124]:0]]:
-                      [C:ed_set_caret:bp2:[C:ed_line_start:bp2:[-:arg:1]]]
+                      [Seq:
+                        [=:ln2:[>>:arg:16]]
+                        [=:cl2:[&:arg:65535]]
+                        [=:li2:[-:ln2:1]]
+                        [I:[<:li2:0]:[=:li2:0]:[N:]]
+                        [=:ls2:[C:ed_line_start:bp2:li2]]
+                        [=:ll2:[C:ed_line_len:bp2:li2]]
+                        [=:co2:[-:cl2:1]]
+                        [I:[<:co2:0]:[=:co2:0]:[N:]]
+                        [I:[>:co2:ll2]:[=:co2:ll2]:[N:]]
+                        [C:ed_set_caret:bp2:[+:ls2:co2]]]
                       [N:]]]
                   [N:]]
                 [C:spa_build:ap]]]
@@ -4581,11 +4740,13 @@
     [=:edp:[C:ptr_load64:ap:128]]
     [=:arp:[C:ptr_load64:ap:152]]
     [=:selp:[C:ptr_load64:ap:192]]
+    [=:drecp:[C:ptr_load64:ap:272]]
     [=:errs:0]
     [C:spa_compile_cleanup:ap]
     [I:[!=:edp:0]:[C:ed_destroy:edp]:[N:]]
     [I:[!=:arp:0]:[C:ast_destroy:arp]:[N:]]
     [I:[!=:selp:0]:[C:ptr_free:selp:8208]:[N:]]
+    [I:[!=:drecp:0]:[C:ptr_free:drecp:512]:[N:]]
     [I:[!=:img:0]:[C:nrt_image_destroy:vk:img]:[N:]]
     [I:[!=:gpu:0]:[Seq:[C:acc_gpu_destroy:vk:gpu][=:errs:[C:nrt_ctx_val_errors:vk]]]:[N:]]
     [I:[!=:wl:0]:[C:nrt_wl_destroy:vk:wl]:[N:]]
@@ -4815,13 +4976,24 @@
     [=:img:[C:nrt_image_create:vk:1280:800:37:9]]
     [=:rb:[C:nrt_buf_create:vk:4194304:2:1:0]]
     [I:[|:[==:img:0]:[==:rb:0]]:[X:6]:[N:]]
-    [I:[|:[==:mode:2]:[|:[==:mode:5]:[==:mode:13]]]:
-      [C:spa_editor_load:ap]
-      [N:]]
+    [I:[==:mode:2]:[C:spa_editor_load:ap]:[N:]]
+    [I:[==:mode:5]:[C:spa_editor_load:ap]:[N:]]
+    [I:[==:mode:13]:[C:spa_editor_load:ap]:[N:]]
+    [I:[==:mode:14]:[C:spa_editor_load:ap]:[N:]]
     [I:[==:mode:13]:
       [Seq:
         [=:[.:find:[M:spa_strings:0]]:query]
         [C:spa_find_open:ap]]
+      [N:]]
+    [I:[==:mode:14]:
+      [Seq:
+        [=:sbp:[C:ptr_load64:ap:128]]
+        [I:[!=:sbp:0]:
+          [Seq:
+            [C:ed_set_caret:sbp:[C:ed_line_start:sbp:1]]
+            [C:ed_insert_char:sbp:93]
+            [C:spa_editor_save:ap]]
+          [N:]]]
       [N:]]
     [I:[==:mode:5]:
       [C:ed_select_all:[C:ptr_load64:ap:128]]
@@ -5168,6 +5340,12 @@
     [I:[==:spl:1]:[N:]:[=:bad:[+:bad:1]]]
     [C:spa_process_key:ap:27:0]
     [I:[==:[C:ptr_load32:ap:160]:-1]:[N:]:[=:bad:[+:bad:1]]]
+    ; Instant structural checker: one squiggle mark (3 wave overlays).
+    [C:spa_build:ap]
+    [=:ddr:[C:ptr_load64:ap:272]]
+    [I:[>=:ddr:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>: [C:ptr_load32:ddr:0]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>=:[C:ptr_load32:ap:208]:3]:[N:]:[=:bad:[+:bad:1]]]
     ; Toggle Preview: compiler reports the unmatched bracket.
     [=:ui:[C:ptr_load64:ap:24]]
     [=:pvb:[C:spa_find_node:ap:ui:5:0:1]]
@@ -5180,6 +5358,10 @@
     [=:edb2:[C:spa_find_node:ap:ui:5:0:1]]
     [=:bad:[+:[C:spa_ui_click:ap:ui:edb2]:bad]]
     [C:spa_process_key:ap:111:0]
+    ; Deleting the bracket clears the structural squiggle record.
+    [C:spa_build:ap]
+    [=:ddr2:[C:ptr_load64:ap:272]]
+    [I:[==:[C:ptr_load32:ddr2:0]:0]:[N:]:[=:bad:[+:bad:1]]]
     [=:ui:[C:ptr_load64:ap:24]]
     [=:pvb2:[C:spa_find_node:ap:ui:5:0:1]]
     [=:bad:[+:[C:spa_ui_click:ap:ui:pvb2]:bad]]
@@ -5373,7 +5555,7 @@
     [C:ptr_free:ap:512]
     [I:[==:bad:0]:
       [Seq:
-        [C:put:[Ch:\111\107\32\115\112\97\114\116\97\95\117\105\95\116\101\115\116\32\99\97\114\100\115\61\49\32\115\101\97\114\99\104\61\50\32\101\100\105\116\111\114\61\49\32\110\101\119\116\97\98\61\49\32\110\101\119\100\111\99\61\49\32\112\97\103\101\61\49\32\99\111\109\112\105\108\101\114\61\49\32\97\115\121\110\99\61\49\32\116\104\101\109\101\61\49\32\115\99\114\111\108\108\61\49\32\119\97\116\99\104\61\49\32\119\115\119\97\116\99\104\61\49\32\114\101\112\111\61\49\10]]
+        [C:put:[Ch:\111\107\32\115\112\97\114\116\97\95\117\105\95\116\101\115\116\32\99\97\114\100\115\61\49\32\115\101\97\114\99\104\61\50\32\101\100\105\116\111\114\61\49\32\110\101\119\116\97\98\61\49\32\110\101\119\100\111\99\61\49\32\112\97\103\101\61\49\32\99\111\109\112\105\108\101\114\61\49\32\97\115\121\110\99\61\49\32\116\104\101\109\101\61\49\32\115\99\114\111\108\108\61\49\32\119\97\116\99\104\61\49\32\119\115\119\97\116\99\104\61\49\32\114\101\112\111\61\49\32\115\113\117\105\103\103\108\101\61\49\10]]
         [X:0]]
       [Seq:
         [C:put:[Ch:\70\65\73\76\32\115\112\97\114\116\97\95\117\105\95\116\101\115\116\32\98\97\100\61]]
@@ -5462,6 +5644,24 @@
     [C:spa_editor_save:ap]
     [I:[>:[C:ptr_load64:ap:168]:0]:[N:]:[=:bad:[+:bad:1]]]
     [I:[==:[C:ptr_load32:ap:160]:-1]:[N:]:[=:bad:[+:bad:1]]]
+    ; Repo .ast editing now runs the instant structural checker: unmatched ']'
+    ; at line 1 col 1 produces a 3-segment squiggle and a clickable diagnostic row.
+    [C:spa_build:ap]
+    [=:drp:[C:ptr_load64:ap:272]]
+    [I:[>=:drp:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load32:drp:0]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load32:drp:20]:7]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>=:[C:ptr_load32:ap:208]:3]:[N:]:[=:bad:[+:bad:1]]]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:drow:[C:spa_find_node:ap:ui:21:65537:4]]
+    [I:[>=:drow:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:bad:[+:[C:spa_ui_click:ap:ui:drow]:bad]]
+    [=:bp:[C:ptr_load64:ap:128]]
+    [I:[==:[C:ed_caret:bp]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:ptr_load32:ap:124]:1]:[N:]:[=:bad:[+:bad:1]]]
+    ; Caret at the error column inserts '|' before the glyph, shifting the wave.
+    [=:drp2:[C:ptr_load64:ap:272]]
+    [I:[==:[C:ptr_load32:drp2:20]:8]:[N:]:[=:bad:[+:bad:1]]]
     [C:spa_compile_check:ap]
     [I:[&:[==:[C:ptr_load32:ap:160]:-2]:[==:[C:ptr_load32:ap:164]:2]]:[N:]:[=:bad:[+:bad:1]]]
     [I:[>=:[C:sp_find_lit:[.:ldiag:[M:spa_strings:0]]:[Ch:\80\65\82\83\69\82\95\69\88\84\82\65\95\67\76\79\83\73\78\71\95\66\82\65\67\75\69\84]]:0]:[N:]:[=:bad:[+:bad:1]]]
@@ -6042,7 +6242,7 @@
     [C:ptr_free:ap:512]
     [I:[==:bad:0]:
       [Seq:
-        [C:put:[Ch:\111\107\32\115\112\97\114\116\97\95\114\101\112\111\95\117\105\95\116\101\115\116\32\114\101\112\111\99\104\101\99\107\61\49\32\114\101\112\111\119\97\116\99\104\61\49\32\114\101\112\111\108\105\115\116\61\49\32\114\101\112\111\115\105\122\101\61\49\32\114\101\112\111\102\105\108\101\115\61\49\32\114\101\112\111\100\105\114\115\61\49\32\114\101\112\111\116\114\101\101\61\49\32\114\101\112\111\102\105\108\116\101\114\61\49\32\102\105\110\100\61\49\32\119\111\114\100\61\49\32\100\101\101\112\119\97\116\99\104\61\49\32\104\105\100\100\101\110\61\49\10]]
+        [C:put:[Ch:\111\107\32\115\112\97\114\116\97\95\114\101\112\111\95\117\105\95\116\101\115\116\32\114\101\112\111\99\104\101\99\107\61\49\32\114\101\112\111\119\97\116\99\104\61\49\32\114\101\112\111\108\105\115\116\61\49\32\114\101\112\111\115\105\122\101\61\49\32\114\101\112\111\102\105\108\101\115\61\49\32\114\101\112\111\100\105\114\115\61\49\32\114\101\112\111\116\114\101\101\61\49\32\114\101\112\111\102\105\108\116\101\114\61\49\32\102\105\110\100\61\49\32\119\111\114\100\61\49\32\100\101\101\112\119\97\116\99\104\61\49\32\104\105\100\100\101\110\61\49\32\115\113\117\105\103\103\108\101\61\49\10]]
         [X:0]]
       [Seq:
         [C:put:[Ch:\70\65\73\76\32\115\112\97\114\116\97\95\114\101\112\111\95\117\105\95\116\101\115\116\32\98\97\100\61]]

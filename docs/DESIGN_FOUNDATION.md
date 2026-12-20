@@ -720,5 +720,56 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   `rename`/`rmdir`/`fsync_path` to the documented core builtin seam.
 - **Debt:** parent-directory fsync is best-effort (failure does not roll
   back the saved file); the editor still has no system clipboard/IME,
-  mouse-drag selection, squiggles or true MSDF typography; CosmOS Ring-3
-  still needs the native adapter backend behind these builtins.
+  mouse-drag selection or true MSDF typography; CosmOS Ring-3 still needs the
+  native adapter backend behind these builtins. (Diagnostic squiggles landed
+  in slice 4i; see section 24.)
+
+
+---
+
+## 24. Slice-4i diagnostic squiggles, repo structural checker and exact-column jumps
+
+- **Where squiggles appear:** structural checker errors (unmatched closing or
+  unclosed opening brackets) now draw a red three-segment zigzag underline
+  beneath the offending glyph in both the document Asterism source editor and
+  the repository `.ast` editor. The mark uses the theme error role (role 8)
+  so it follows dark/light switching, and is clamped to the label's scroll
+  clip so scrolling hides offscreen marks cleanly.
+- **Overlay pipeline:** `ap+272` stores a 512-byte table of up to 16
+  diagnostic records (`lid`, label glyph index). `spa_edit_render` maps each
+  checker `(line,col)` to the wrapped chunk label that contains it, adjusts
+  for wrapping and for any inserted caret `|`, and records the glyph index
+  after the 7-character gutter prefix. The shared overlay pool (selection +
+  squiggles, 64 nodes / 250 scene nodes) now allocates through
+  `spa_ov_alloc`, is reset at the start of every `spa_sel_overlay` pass, and
+  hides unused nodes after drawing. Squiggle segments bind the chunk's
+  action-20 caret mapping so clicks on the underline do not get swallowed.
+- **Repository parity:** editing repository `.ast` files now runs
+  `ast_check_into` on the editor text on each rebuild, rendering instant
+  `! LINE r:c - message` rows above the editor (ahead of compiler diagnostics
+  when present) and driving the same red error-line role 8 + squiggle marks.
+  Previously only document code pages ran the local structural checker.
+- **Exact-column jump:** diagnostic rows bind action 21 with
+  `arg = line<<16 | col`. Clicking enters edit mode if needed, decodes line
+  and column, clamps `col-1` to the line length, and places the caret at that
+  exact offset. This replaces the old line-start-only jump.
+- **Caret-glyph shift bug fixed:** the end-of-line caret insertion branch in
+  `spa_edit_render` previously had a multi-statement `I` branch without a
+  `Seq`, so its else assignment ran at non-end caret positions and could
+  shift selection/squiggle offsets by the chunk length. Wrapping both
+  assignments in `Seq` keeps `coff` correct; `selection.png` and
+  `light-selection.png` shifted pixel-wise as a result, and the repo test
+  asserts the squiggle glyph index moves from 7 to 8 when the caret arrives
+  before the error glyph.
+- **Verification and visual:** `--ui-test` checks document marks and clearing;
+  `--ui-test-repo` checks repo marks, action-21 row click (arg 65537), caret
+  placement and glyph shift; `tools/check.sh --gpu` adds mode 14 (insert `]`
+  at line 2 start of `Document Shape` in a disposable shot workspace) for
+  `docs/screenshots/squiggle.png` (22 frames total). The first frame shows
+  `LINE 2:1 - unmatched closing bracket`, the red line, and the zigzag under
+  the leading `]`.
+- **Debt:** compiler diagnostics still have no line/column payload so they
+  get neither click-jump nor squiggles; structural squiggles are capped at
+  16 marks sharing the 64-node overlay pool with selection highlights;
+  Mac-style auto-pairing/diagnostic quick-fix UI, system clipboard/IME, mouse
+  drag selection, true MSDF typography and the CosmOS Ring-3 backend remain.

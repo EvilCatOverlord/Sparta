@@ -1,6 +1,6 @@
 # Sparta Specification
 
-**Status:** living specification — slice 4h (durable native persistence: `rename`/`rmdir`/`fsync_path`, native saves/deletes) implemented 2026-12-19
+**Status:** living specification — slice 4i (diagnostic squiggles, exact-column diagnostic jumps, repository instant structural checker) implemented 2026-12-19
 **Repo:** `Sparta` (private; no license chosen yet)
 **Siblings used as dependencies:** `AsterismLang`, `Accretion`, `Nebula (Graphics API)`
 
@@ -284,6 +284,40 @@ button (action 51) while editing. `Ctrl+F` is keycode 33 in the editor's Ctrl
 branch; `Ctrl+Backspace` (key 14) and `Ctrl+Delete` (key 111) call
 `ed_delete_word` and autosave when changed.
 
+**Diagnostic squiggles and exact-column jumps (slice 4i).** `ap+272` holds a
+pointer to a 512-byte diagnostic-mark table (`spa_diag_ensure`, reset count
+per edit render via `spa_diag_add`): count at +0 and up to 16 records stride
+16 (`+0 lid i32`, `+4 glyph index in the label text`). While rendering each
+line/chunk in `spa_edit_render` on code pages (`kind==2`), every structural
+checker entry whose `(line,col)` falls in that chunk records the containing
+label and the 0-based glyph position after the 7-character line-number
+prefix, wrapping, and any inserted caret `|` glyph (caret before the error
+shifts the squiggle right by one glyph). The shared overlay pool (`ap+200`
+base, `+204` count, `+208` used; max 64 nodes / 250 scene nodes) is now
+allocated through `spa_ov_alloc` and reset at the start of every
+`spa_sel_overlay` pass: selection highlights are placed first, then
+`spa_diag_overlay` draws each structural error as a three-segment red zigzag
+under the offending glyph (segments 3.2 px wide / 2 px tall, middle raised
+2 px, role-8 error color at alpha 0.95, radius 0.8), clamped to the label's
+scroll clip, skipping offscreen/clipped marks. Squiggle nodes bind action 20
+with the label's chunk start so clicking one never swallows caret input;
+unused pool nodes are hidden every pass and the table is freed in
+`spa_cleanup` (512 bytes). The caret-glyph end-of-line branch in
+`spa_edit_render` now wraps both assignments in `[Seq:...]` (previous
+multi-statement branch silently ran the else assignment at non-end caret
+positions and could shift selection/squiggle offsets wrong).
+
+The repository `.ast` editor now runs the same instant structural checker on
+`ed_text(bp)` before `spa_edit_render`, shows `spa_diag_render` rows when
+errors exist (ahead of/alongside `spa_compile_render`), and therefore gets
+red error lines, squiggle marks and clickable rows without waiting for a
+compiler run. Diagnostic rows bind action 21 with `arg = line<<16 | col`;
+`spa_handle_click` decodes both fields, clamps `col-1` to the line length,
+and enters edit mode if needed, placing the caret at the exact error column
+(not line start). `spa_shot` mode 14 inserts an unmatched `]` at line 2 of
+the `Document Shape` code page in a disposable shot workspace for the
+`squiggle.png` GPU frame.
+
 `ed_text` materializes the whole buffer as an Asterism string; UI rendering
 uses per-line extraction with width-aware chunks. The chunk width comes from
 `spa_edit_cols(ap)` = `clamp((window_width - 364) / 9 - 7, 28, 88)` so lines
@@ -421,7 +455,7 @@ Each rebuild zeroes a 2048-byte map from retained node id to `(action,arg)`:
 | 12 | confirm New Document |
 | 13 | cancel modal |
 | 20 | editor caret to byte offset (`arg`) |
-| 21 | jump to diagnostic line (`arg` = 1-based line) |
+| 21 | jump to diagnostic line/column (`arg` = `line << 16 \| col`; col clamped to line length) |
 | 22 | run authoritative compiler check (document code pages and ≤16 KiB `.ast` repository files) |
 | 23 | confirm rename |
 | 24 | confirm delete page |
@@ -773,8 +807,9 @@ workspace-watch last check ns (224..231), repository signature i64
 view mode i32 at +240 (`0` flat, `1` tree), repository filter input node
 at +244 (`-1` when absent), find input node at +248 (`-1` when closed/absent),
 find open flag at +252, find match count at +256, find current match index
-at +260 (`-1` none) and repository hidden entries toggle at +264 (`0` hide
-dot entries, `1` show them). Compiler checked/job targets use `-2` for a repository
+at +260 (`-1` none), repository hidden entries toggle at +264 (`0` hide
+dot entries, `1` show them) and diagnostic-mark record pointer at +272
+(`diag_recs`, 16-byte records ×16). Compiler checked/job targets use `-2` for a repository
 file (`-1` none). Typed `SpaStrings` holds query, modal, workspace, `tpath`
 (current theme path), `wssig` (workspace watch signature), repository
 path/entries/open-file, `rroot` (repository root path for root guards),
@@ -937,8 +972,14 @@ compiler job service → Accretion-B presentation/input → RDFS theme assets.
   `ast_create` / `ast_check_into` (no global regions; avoids compiler region
   conflict); ignores `;` line comments; bracket stack catches unmatched `]`
   and unclosed `[` with line/column. Runs on every Asterism page rebuild
-  (including while editing). Meta shows `SYNTAX OK` / `N ISSUES`; up to 5
-  rows show `! LINE r:c - message`; click jumps to the line in edit mode.
+  (including while editing) and on every repository `.ast` editor rebuild
+  (repo rows render above the editor alongside compiler rows when present).
+  Meta shows `SYNTAX OK` / `N ISSUES` (document pages); up to 5 rows show
+  `! LINE r:c - message`; click jumps to the exact line and column in edit
+  mode (action 21 `line<<16|col`). In document and repository `.ast` editing,
+  each visible structural error glyph also draws a red three-segment squiggle
+  underline beneath it, clamped to the scroll clip and aligned across wrapped
+  chunks, the inserted caret glyph, and dark/light theme role 8.
 - **Immediate authoritative check:** `spa_compile_check` runs
   `deps/asterism/bin/asterism-s2 <file> <tmp.out>` through `/bin/sh -c`
   synchronously when opening a code tab or editable repository `.ast` file
@@ -975,7 +1016,8 @@ compiler job service → Accretion-B presentation/input → RDFS theme assets.
   Markdown headings/lists/blockquotes/fences colored by role. Source-editor
   token spans color Asterism `[Ch:…]`/`{{S:…}}` payloads, brackets, and
   directive heads, and Markdown inline backticks. Structural diagnostic
-  lines turn danger red until fixed.
+  lines turn danger red and draw a red squiggle under the offending glyph
+  until fixed.
 - **Page actions:** Rename (display title only), Move Up/Move Down among
   siblings, Delete with confirmation and child reparenting; deleting a
   document's only remaining tab is refused.
@@ -988,8 +1030,9 @@ compiler job service → Accretion-B presentation/input → RDFS theme assets.
   close, highlight selection and retained input focus.
 
 **Planned (editor depth):**
-- Error squiggle decorations/underline spans, MSDF typography, inline error
-  line jump from compiler diagnostics (log currently lacks line numbers).
+- MSDF typography and inline error line/column jumps from compiler
+  diagnostics (log currently lacks line numbers; structural squiggles and
+  exact-column jumps are done).
 - Tolerant incremental parse tree with form/call awareness, bracket matching,
   folds.
 - System clipboard, IME, mouse drag selection (word delete, search-in-page,
@@ -1029,7 +1072,7 @@ By explicit user direction AI waits until the app is largely complete.
 | 3c | Per-node colored glyphs upstream, 1024-glyph budget, semantic text roles, colored diagnostics/facets, live dark/light theme switch, responsive hub card reflow | **done** (2026-12-19) |
 | 3d | Colored text spans upstream (32/label), token-level source syntax highlighting, structural error-line color, scrollable hub, external file-change watcher/reload, store body adoption | **done** (2026-12-19) |
 | 3e | Atomic sibling-temp + rename writes, workspace listing/manifest watcher with hub reload | **done** (2026-12-19) |
-| 3f | Editor polish deferred (system clipboard/IME, error squiggles, true MSDF typography; native rename/fsync completed in 4h) | carried into 4i |
+| 3f | Editor polish deferred (system clipboard/IME, true MSDF typography; error squiggles completed in 4i, native rename/fsync in 4h) | carried into 4j |
 | 4 | Repository/code workspace: Open Repository sheet + optional CLI repo arg, sorted folder browsing, in-place edit/autosave/preview with token spans, 16 KiB edit / 64 KiB preview size guards, error rows | **first pass done** (2026-12-19) |
 | 4b | Repository compiler checks (sync/Preview/Check/debounced, diagnostics), folders-first listing, live folder/file watcher with caret adoption and read-only preview refresh, stop-flag directory scans | **done** (2026-12-19) |
 | 4c | Repository New File / Rename / Delete sheets with name validation and boilerplate bodies, `.ast`-only compiler gating, real-button repo test flows, New File screenshot | **done** (2026-12-19) |
@@ -1038,37 +1081,34 @@ By explicit user direction AI waits until the app is largely complete.
 | 4f | Editor polish: find-in-page bar with match count/index + wrap navigation + Escape/focus retention, Ctrl+Backspace/Ctrl+Delete word delete, editor find helpers/tests, find GPU frame | **done** (2026-12-19) |
 | 4g | Repository depth II: bounded recursive tree signature + deep tree watcher, sidebar Show/Hide Hidden dot-entry toggle in flat/tree listings, repo tests | **done** (2026-12-19) |
 | 4h | Durable native persistence: upstream AsterismLang `rename`/`rmdir`/`fsync_path` builtins + zero-flags `unlink` fix, fsynced atomic saves, native repo rename/delete/rmdir and compiler cleanup, core persistence tests, narrowed shell boundary | **done** (2026-12-19) |
-| 4i | CosmOS Ring-3 backend implementation (RDFS file/job/input adapters); remaining editor polish: system clipboard/IME, squiggles, MSDF typography | next |
+| 4i | Editor diagnostics polish: red three-segment squiggles under structural error glyphs in document and repo `.ast` editors, repo instant checker rows, exact-column diagnostic jumps (`line<<16\|col`), shared overlay pool allocator, caret-branch fix, tests + squiggle GPU frame | **done** (2026-12-19) |
+| 4j | CosmOS Ring-3 backend implementation (RDFS file/job/input adapters); remaining editor polish: system clipboard/IME, MSDF typography | next |
 | 5 | AI panel (deferred want): GUI provider/model settings, effort levels, transport, streaming | after app largely complete |
 
-### Slice 4h acceptance (current)
+### Slice 4i acceptance (current)
 
-- Upstream AsterismLang (`664d4a1`) adds native `rename(old,new)` (Linux
-  `renameat(264)`), `rmdir(path)` (`unlinkat(263, AT_REMOVEDIR)`),
-  `fsync_path(path)` (openat(257)+fsync(74)+close) and zeroes the stale flags
-  register for `unlink`; the compiler is rebuilt/certified byte-identically
-  and the full 255-case native manifest passes (including the new
-  `fs_builtins_smoke` test).
-- `tools/build.sh` compiles app + 4 headless test binaries with the updated
-  upstream compiler.
+- `tools/build.sh` compiles app + 4 headless test binaries.
 - `tools/check.sh` passes:
-  - `test_core` includes durable-write checks: three writes including a
-    truncating shorter overwrite, no `.tmp` left, rename-over-directory
-    failure cleans its temp while keeping the target directory, and a
-    missing-parent write fails without creating files.
-  - `test_editor`, `test_store_tabs`, `test_asterism`, `--probe`,
-    `--ui-test` and `--ui-test-repo` from slices 4–4g remain passing
-    (`cards=1 search=2 editor=1 newtab=1 newdoc=1 page=1 compiler=1 async=1
-    theme=1 scroll=1 watch=1 wswatch=1 repo=1`; repo `repocheck=1
-    repowatch=1 repolist=1 reposize=1 repofiles=1 repodirs=1 repotree=1
-    repofilter=1 find=1 word=1 deepwatch=1 hidden=1`) through the native
-    rename/unlink/rmdir/fsync helpers.
+  - `test_core`, `test_editor`, `test_store_tabs`, `test_asterism`, `--probe`
+    remain passing.
+  - `--ui-test` (`cards=1 search=2 editor=1 newtab=1 newdoc=1 page=1
+    compiler=1 async=1 theme=1 scroll=1 watch=1 wswatch=1 repo=1
+    squiggle=1`): on the document `Document Shape` code page, inserting an
+    unmatched `]` produces a structural mark record, at least 3 squiggle
+    overlay nodes, and deleting it clears `diag_recs` count to 0.
+  - `--ui-test-repo` (`... deepwatch=1 hidden=1 squiggle=1`): on repository
+    `hello.ast`, inserting `]` at offset 0 yields one mark with label glyph
+    index 7 (3 overlay nodes), a clickable action-21 row at arg `65537`, and
+    clicking it enters/stays in edit mode, sets caret to 0, and the rebuilt
+    mark shifts to glyph index 8 because the caret `|` now precedes the error.
+    Compiler, watcher, file/folder, tree/filter/find/word tests remain passing.
   - `tools/portability_check.py` — `ok sparta_portability core_pure=1
-    shell_confined=1 wayland_confined=1`; report shows only `/bin/sh` +
-    `/bin/asterism-s2` compiler checks and `/bin/sleep` test waits, with
-    `rename`/`fsync_path` in the core builtin inventory and no `/bin/mv`,
-    `/bin/rm` or `/bin/rmdir`.
-- `tools/check.sh --gpu` renders 21 offscreen Vulkan frames unchanged.
+    shell_confined=1 wayland_confined=1`.
+- `tools/check.sh --gpu` renders 22 offscreen Vulkan frames including
+  `squiggle.ppm` -> `docs/screenshots/squiggle.png` (line 2 `LINE 2:1 -
+  unmatched closing bracket` row, red error line, three-segment zigzag under
+  the leading `]`); only `selection.png`/`light-selection.png` changed
+  pixel-wise from the prior slice because of the caret-branch fix.
 - Live Wayland smoke runs exit 0 for dark document mode, light theme, and
   repository mode (`tools/run.sh 3 workspace "" .`).
 
@@ -1078,10 +1118,13 @@ By explicit user direction AI waits until the app is largely complete.
 
 1. **Asterism compiler diagnostics:** background checks run 650 ms after
    typing pauses; compiler output supplies code/detail text but no line
-   numbers, so there is no inline jump for compiler rows; repeated log
-   entries are deduplicated. Structural rows are amber and compiler rows red;
-   source token spans and red structural error lines exist, but compiler
-   errors are not mapped to lines and there are no squiggle decorations yet.
+   numbers, so there is no inline jump or squiggle for compiler rows;
+   repeated log entries are deduplicated. Structural rows are amber and
+   compiler rows red; source token spans, red structural error lines, an
+   instant structural checker in both document code pages and repository
+   `.ast` editing, exact line/column diagnostic jumps, and red squiggle
+   underlines for structural error glyphs exist (compiler errors still are
+   not mapped to lines).
 2. **Bitmap HUD font** remains the biggest visual gap to Tauri-grade polish:
    fixed 5×7 glyphs, white-table-derived monospace advance, no weights or
    shaped kerning; true MSDF typography is still needed. The glyph placement
@@ -1138,5 +1181,5 @@ By explicit user direction AI waits until the app is largely complete.
    executable yet — only the guarded boundary audit and bring-up map.**
 8. **AI, remaining repo depth (row-level actions, non-empty folder delete),
    CosmOS backend and remaining editor polish (system clipboard/IME,
-   squiggles, MSDF) still ahead; AI last.**
+   MSDF) still ahead; AI last.**
 9. **Licensing** intentionally undecided; repositories private.
