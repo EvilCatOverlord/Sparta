@@ -898,13 +898,16 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   `min(anchor_start, word_start) .. max(anchor_end, word_end)` in either
   direction; movement over whitespace leaves the selection unchanged and
   moving back over the original word shrinks to that word. Drag auto-scroll
-  now accepts state 1 or 2, so word drags also scroll at clip edges.
+  accepts states 1 or 2 at this slice (4m adds state 3), so word drags also
+  scroll at clip edges.
 - **Triple-click line selection:** the third same-point press calls
   `spa_editor_select_line`, which resolves the 0-based line at the pointer,
   computes `ed_line_start`/`ed_line_end_of`, includes the trailing newline
-  when present, and selects the whole line (state 3). State 3 ignores drag
-  movement and `spa_editor_drag_end` clears state 2/3 without remapping so
-  the selection survives button-up while the click is suppressed.
+  when present, and selects the whole line (state 3). At this slice state 3
+  ignores drag movement; slice 4m extends it into line-granularity drag (see
+  section 28), while `spa_editor_drag_end` still clears state 2/3 without
+  remapping so the selection survives button-up while the click is
+  suppressed.
 - **Verification:** `--ui-test` checks Shift+click from caret 20 to 26 gives
   `" keeps"`; double-click selects `"Sparta"` at state 2; word-drag to the
   end of `"keeps"` extends to `"Sparta keeps"` (14..26) and persists after
@@ -912,7 +915,75 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   starts with `S`, ends in newline) at state 3, then states clear to 0
   (`shift=1 dblclick=1 wordrag=1 triple=1`). Repo autoscroll and all prior
   tests remain passing. All 23 GPU frames remain pixel-identical.
-- **Debt:** word rules are ASCII alnum/`_`/`-` only; triple-click selects a
-  line but does not enter line-granularity drag; multi-click tolerates only
-  6 px pointer drift and 420 ms gaps; system clipboard/IME, MSDF typography
-  and the CosmOS Ring-3 backend remain.
+- **Debt:** word rules are ASCII alnum/`_`/`-` only; multi-click tolerates
+  only 6 px pointer drift and 420 ms gaps; IME, MSDF typography and the
+  CosmOS Ring-3 backend remain. (Line-granularity drag and system clipboard
+  landed in slice 4m; see section 28.)
+
+
+---
+
+## 28. Slice-4m system clipboard and line-granularity drag
+
+- **Upstream clipboard in Nebula (`74d0ffd`):** `wl_surface.ast` binds
+  `wl_data_device_manager` v1 once a seat and manager exist and creates a
+  `wl_data_device` with listeners for data offers and selection. Offer mime
+  strings are folded into a bit mask preferring `text/plain;charset=utf-8`,
+  `UTF8_STRING`, `text/plain;charset=UTF-8`, then `text/plain`; selection and
+  offer changes update a revision counter at NrtWl `+1252`, and superseded
+  offers are released with the destroy request. Keyboard enter/key and
+  pointer button callbacks record the latest Wayland input serial
+  (`+1248`) for `set_selection` and `accept`.
+  `nrt_wl_clip_copy(wl, text)` copies up to 32767 bytes into a lazily
+  allocated 32 KiB buffer (`+1208`), creates a `wl_data_source` with MIME
+  offers, calls `set_selection` using the latest serial and flushes; its
+  `send` callback loops libc `write` over the stored bytes and closes the fd,
+  while `cancelled` destroys a superseded source. `nrt_wl_clip_paste_str(wl,
+  cap)` creates a pipe (`pipe2(O_CLOEXEC)`), calls `accept` + `receive` on
+  the selected offer, roundtrips to flush the fd (and dispatch our own
+  source.send on self-paste), closes the write end, then polls/reads up to
+  `cap-1` bytes (300 ms first wait, 40 ms slices, 64-poll/32767-byte cap),
+  NUL-terminates, duplicates with libc `strdup` and returns; `nrt_wl_str_free`
+  releases it with libc `free`. `nrt_wl_clip_has`, `nrt_wl_clip_rev` and
+  `nrt_wl_input_serial` expose state. Upstream AsterismLang (`d484204`) adds
+  `pipe2`, `strdup` and `free` to the closed libc Ext list; the compiler was
+  rebuilt and certified exact seed→G1→G2 with 255/255 native tests.
+- **Sparta integration:** `spa_clip_copy` and `spa_clip_cut` populate the
+  internal clipboard and, when `ap+40` is a live window, call
+  `nrt_wl_clip_copy` with the selected range text (system copy failure is
+  ignored). `spa_clip_paste` first calls `nrt_wl_clip_paste_str(wl, 16384)`
+  when a window exists, inserts non-empty text with `ed_insert_str`, frees
+  the temporary string and returns that result; with no system text offer or
+  no live window (all headless suites) it falls back to the internal
+  clipboard unchanged. This keeps `Ctrl+C/X/V` working with desktop apps
+  while preserving deterministic no-Wayland tests.
+- **Line-granularity drag (state 3):** `spa_editor_line_at(ap, off)` resolves
+  the whole 0-based line (`ed_len`, `ed_line_of`, `ed_line_start`,
+  `ed_line_end_of`), includes its trailing newline when present, stores
+  bounds at `ap+316/+320` and returns 1. `spa_editor_select_line` now calls
+  it, stores the original line bounds as the drag anchor at `ap+308/+312`
+  and selects the line. `spa_editor_drag_move` state 3 maps the pointer
+  offset, resolves the line under it, unions the anchor and pointer line
+  bounds (`min(start)..max(end)`), selects when changed and returns 1 in
+  either drag direction; moving back onto the anchor line shrinks to that
+  line. State 3 no longer ignores drag movement, autoscroll accepts states
+  1/2/3, and button-up clears state 3 without remapping so the final range
+  stays. Word drag (state 2) still uses the same `+308/+312` anchor slots.
+- **Verification:** `--ui-test` (`... triple=1 linedrag=1`) triple-clicks
+  `Start Here` line 2 (bytes 14..66), locates the line-4 chunk containing
+  byte 70, drags there in state 3, asserts selection 14..111 (97 bytes, byte
+  52 is the blank-line newline, contains `- One tab`), drags back to the
+  anchor pointer and asserts 14..66, drags to line 4 again and ends the drag
+  (state 0, selection still 14..111), then collapses for the existing tests.
+  Headless internal clipboard checks still pass. Live KDE Wayland checks
+  (outside `check.sh`): self copy/paste in one Sparta window, a second Sparta
+  window pasting the first's selection, and the second window replacing the
+  selection causing the first source to be cancelled cleanly. All 23 GPU
+  frames remain pixel-identical; the portability boundary still reports
+  `core_pure=1 shell_confined=1 wayland_confined=1` (the clipboard helper
+  calls live inside Nebula's `wl_surface.ast`, not `src/core`).
+- **Debt:** selection text only (no rich formats, images or DnD); copy caps
+  at 32 KiB and paste at 16 KiB; paste blocks up to the poll window waiting
+  for external sources; line drag works on logical `\n` lines rather than
+  wrapped visual rows; IME, true MSDF typography and the CosmOS Ring-3
+  backend remain.

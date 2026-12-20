@@ -1,6 +1,6 @@
 # Sparta → CosmOS portability pass
 
-Status: **slice 4l boundary audit (2026-12-19)**. Sparta still ships as a Linux
+Status: **slice 4m boundary audit (2026-12-19)**. Sparta still ships as a Linux
 Wayland + Vulkan executable; this pass names and guards the OS boundaries so a
 CosmOS Ring-3 target can replace them without forking the document/editor/UI
 logic. `tools/portability_check.py` enforces the boundaries during
@@ -35,7 +35,8 @@ checks and test sleeps.
 
 | Linux dependency | Where | CosmOS replacement |
 |---|---|---|
-| Wayland client (`nrt_wl_*`: poll, size, pointer, buttons/button timestamp, scroll, keys, modifiers, destroy) | `spa_run_live`, `spa_cleanup`, `spa_shot`, `spa_process_key` key producers, editor drag/double-click | CosmOS session/input service or Accretion-B window host; keep the same event struct that `spa_process_key`/`spa_handle_click` consume and include pointer button timestamps for double-click detection |
+| Wayland client (`nrt_wl_*`: poll, size, pointer, buttons/button timestamp, scroll, keys, modifiers, clipboard copy/paste, destroy) | `spa_run_live`, `spa_cleanup`, `spa_shot`, `spa_process_key` key producers, editor drag/double-click, `spa_clip_copy/cut/paste` | CosmOS session/input service or Accretion-B window host; keep the same event struct that `spa_process_key`/`spa_handle_click` consume, include pointer button timestamps and input serials, and replace clip copy/paste with a CosmOS clipboard selection service (or accept the internal clipboard fallback) |
+| Wayland clipboard selection (`wl_data_device_manager` v1 via Nebula `nrt_wl_clip_copy` / `nrt_wl_clip_paste_str`; offer mime mask, `wl_data_source` send/cancel, `wl_data_offer` accept/receive, pipe2/strdup/free only inside Nebula) | `spa_clip_copy`, `spa_clip_cut`, `spa_clip_paste` when a live window exists; headless tests fall back to the internal clipboard | CosmOS clipboard selection capability/IPC service; keep the same `nrt_wl_clip_*`-shaped adapter returning a string or empty when unavailable so app code stays unchanged |
 | Vulkan + Nebula window/GPU (`nrt_ctx_*`, `nrt_image_*`, `nrt_buf_*`, `nrt_cmd_*`, `nrt_wl_present_img`, `nrt_write_ppm_rgba8`) | `spa_run_live` frame loop, `spa_draw`, `spa_shot`, `spa_cleanup` | CosmOS Nebula/Accretion-B ring presentations; the app only requires "record scene → present" and an offscreen readback for tests |
 | Accretion renderer imports | top of `src/app.ast`: `renderer_nebula.ast`, `theme.ast`, `wl_surface.ast` | Accretion-B compatible renderer/theme backend; `spa_theme_text`, role tables, and all `spa_build*` should stay unchanged |
 | Linux evdev keycodes and US shift table (`spa_evdev_to_ascii`, `spa_ascii_shift`, raw key numbers in `spa_editor_key`/`spa_modal_key`/`spa_process_key`) | key handling in `src/app.ast` | feed translated ASCII + named actions (left/right/up/down/home/end/page/backspace/delete/enter/tab/escape, Ctrl/Shift bits) from the CosmOS input bridge, or keep evdev translation in a thin backend |
@@ -110,15 +111,24 @@ Current report (`python3 tools/portability_check.py --report`):
   fsync. CosmOS should map `fsync_path` to a durable RDFS sync/commit call and
   `rename` to an atomic RDFS replace, returning failure if the durable commit
   is not confirmed.
-- Wayland key repeat, IME, and system clipboard are not implemented on Linux
-  either; they should be designed against the CosmOS input service rather
-  than adding more Wayland-only code. Pointer drag selection, exact-column
-  mouse caret, double-click word selection, and drag auto-scroll are
-  Shift+click, word-granularity drag, and triple-click line selection are
-  likewise app-level logic over the existing pointer move/down/up events,
-  the button event timestamp (`nrt_wl_btn_time`), and keyboard modifier state
-  (`nrt_wl_kbd_mods`; no new Wayland protocol), so CosmOS only needs to feed
-  the same pointer coordinates/edges/timestamps and modifier snapshot.
+- System clipboard text selection now works on Linux through Nebula's
+  Wayland `wl_data_device_manager` v1 implementation (`nrt_wl_clip_copy`,
+  `nrt_wl_clip_paste_str`, `nrt_wl_clip_has`, `nrt_wl_clip_rev`,
+  `nrt_wl_input_serial`, `nrt_wl_str_free`; upstream Nebula `74d0ffd`,
+  AsterismLang `d484204` adds `pipe2`/`strdup`/`free` for that lane). The
+  Sparta app still calls only those Nebula helpers and falls back to its
+  internal clipboard when no window/service is present, so CosmOS can expose
+  a selection service with the same helper contract instead of carrying
+  Wayland protocol state. Wayland key repeat and IME remain unimplemented on
+  Linux; IME should be designed against the CosmOS input service rather than
+  adding more Wayland-only code. Pointer drag selection, exact-column mouse
+  caret, double-click word selection, Shift+click, word-granularity drag,
+  triple-click line selection with line-granularity drag, and drag
+  auto-scroll are app-level logic over the existing pointer move/down/up
+  events, the button event timestamp (`nrt_wl_btn_time`), and keyboard
+  modifier state (`nrt_wl_kbd_mods`; no new Wayland protocol), so CosmOS only
+  needs to feed the same pointer coordinates/edges/timestamps, modifier
+  snapshot and input serials.
 - The static audit is intentionally conservative; `--report` prints the live
   boundary inventory used when wiring a CosmOS backend.
 
@@ -139,8 +149,11 @@ Current report (`python3 tools/portability_check.py --report`):
 4. **Compiler job service:** run `asterism-s2` (or the native checker) as a
    service, return log + exit marker, keep `spa_compile_apply` and the
    debounced job state machine unchanged.
-5. **Presentation/input:** swap `spa_run_live`/`spa_draw`/`spa_cleanup` and
-   key producers to the Accretion-B/CosmOS window and input service; keep all
-   `spa_build*`, `spa_handle_click`, editor and repository code untouched.
+5. **Presentation/input/clipboard:** swap `spa_run_live`/`spa_draw`/
+   `spa_cleanup` and key producers to the Accretion-B/CosmOS window and input
+   service (including pointer button timestamps and input serials); expose a
+   clipboard selection service behind the same `nrt_wl_clip_*` helper shape
+   (or let the app use its internal fallback); keep all `spa_build*`,
+   `spa_handle_click`, editor and repository code untouched.
 6. **Themes/assets:** load `dark.m10theme`/`light.m10theme` through the CosmOS
    asset service and confirm live theme switching with the same token roles.
