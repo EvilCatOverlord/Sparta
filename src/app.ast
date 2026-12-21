@@ -1637,11 +1637,54 @@
     [I:[!=:erp:0]:
       [=:nerr:[C:ast_count:erp]]
       [N:]]
-    [L:i:i32:0:nlines:
+    ; Virtualized editor window: only chunk rows near the caret render
+    ; (160 rows max). Row counting is O(file) via line lengths with no
+    ; text materialization; spacers preserve absolute row positions so
+    ; scroll/caret math and mouse hit-testing stay in absolute terms.
+    [=:trows:0]
+    [=:crow:-1]
+    [L:wi:i32:0:nlines:
+      [Seq:
+        [I:[==:wi:cline]:[=:crow:[+:trows:[/:ccol:cols]]]:[N:]]
+        [=:trows:[+:trows:[C:spa_chunks:[C:ed_line_len:bp:wi]:cols]]]]]
+    [I:[<:crow:0]:[=:crow:0]:[N:]]
+    [=:vis:[C:spa_clamp_i:[+ :[/:[C:ptr_load32:ap:108]:26]:16]:40:160]]
+    [=:wmax:[-:trows:vis]]
+    [I:[<:wmax:0]:[=:wmax:0]:[N:]]
+    [=:wstart:[C:spa_clamp_i:[-:crow:[/:vis:2]]:0:wmax]]
+    [=:wend:[+:wstart:vis]]
+    [I:[>:wend:trows]:[=:wend:trows]:[N:]]
+    [=:lfirst:0]
+    [=:llast:nlines]
+    [=:acc:0]
+    [=:lfset:0]
+    [L:wi:i32:0:nlines:
+      [Seq:
+        [=:wnc:[C:spa_chunks:[C:ed_line_len:bp:wi]:cols]]
+        [I:[&:[==:lfset:0]:[>:[+:acc:wnc]:wstart]]:
+          [Seq:
+            [=:lfirst:wi]
+            [=:lfset:1]]
+          [N:]]
+        [I:[&:[==:llast:nlines]:[>=:[+:acc:wnc]:wend]]:
+          [=:llast:[+:wi:1]]
+          [N:]]
+        [=:acc:[+:acc:wnc]]]]
+    [I:[>:wstart:0]:
+      [Seq:
+        [=:thf:[*:26.0:wstart]]
+        [I:[>=:wend:trows]:[=:thf:[-:thf:4.0]]:[N:]]
+        [=:spw:[C:acc_panel:ui:parent:2:1:0.0:0:thf:0.0:0.0]]
+        [C:spa_style_clear:ap:spw]]
+      [N:]]
+    [=:irow:0]
+    [L:i:i32:lfirst:llast:
       [Seq:
         [=:line:[C:ed_line_text:bp:i]]
         [=:ll:[C:len:line]]
         [=:nc:[C:spa_chunks:ll:cols]]
+        [=:clo:[C:spa_clamp_i:[-:wstart:irow]:0:nc]]
+        [=:chi:[C:spa_clamp_i:[-:wend:irow]:0:nc]]
         [=:lstart:[C:ed_line_start:bp:i]]
         [Seq:
           [=:k:0]
@@ -1677,7 +1720,7 @@
               [=:lineerr:1]
               [N:]]]
           [I:[==:lineerr:1]:[=:role:8]:[N:]]
-        [L:c:i32:0:nc:
+        [L:c:i32:clo:chi:
           [Seq:
             [=:s:[*:c:cols]]
             [=:e:[C:spa_imin:ll:[+:s:cols]]]
@@ -1739,7 +1782,17 @@
                           [N:]]]
                       [N:]]]
                   [N:]]]
-              [N:]]]]]]
+              [N:]]]]
+        [=:irow:[+:irow:nc]]
+      ]]
+    [I:[<:wend:trows]:
+      [Seq:
+        [=:rem:[-:trows:wend]]
+        [=:thf:[*:26.0:rem]]
+        [I:[>:wstart:0]:[=:thf:[-:thf:8.0]]:[=:thf:[-:thf:4.0]]]
+        [=:spw:[C:acc_panel:ui:parent:2:1:0.0:0:thf:0.0:0.0]]
+        [C:spa_style_clear:ap:spw]]
+      [N:]]
     [X:]]]
 
 [F:spa_edit_scroll@19:ap:i64:ui:i64:void:
@@ -6782,6 +6835,24 @@
     [L:vzni:i32:0:vznodes:
       [I:[==:[C:ptr_load32:[C:acc_node_ptr:ui:vzni]:8]:11]:[=:vzrows:[+:vzrows:1]]:[N:]]]
     [I:[==:vzrows:31]:[N:]:[=:bad:[+:bad:1]]]
+
+    ; 18. Editor virtualization: a 400-line page renders only a window of
+    ;     chunk labels around the caret; selection records stay bounded.
+    [=:vedbody:[Ch:]]
+    [L:vzi:i32:0:400:
+      [=:vedbody:[C:cat:vedbody:[C:cat:[Ch:\108\105\110\101]:[C:cat:[C:sp_i2s:vzi]:[Ch:\10]]]]]]
+    [I:[==:[C:sp_tab_set_body:vzdeep:vedbody]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [C:spa_editor_load:ap]
+    [=:vedbp:[C:ptr_load64:ap:128]]
+    [C:ed_doc_end:vedbp:0]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [I:[<:[C:ptr_load32:[C:ptr_load64:ap:192]:0]:200]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_find_node:ap:ui:20:0:0]:-1]:[N:]:[=:bad:[+:bad:1]]]
+    [C:ed_doc_start:vedbp:0]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [I:[>=:[C:spa_find_node:ap:ui:20:0:0]:0]:[N:]:[=:bad:[+:bad:1]]]
 
     [C:acc_destroy:[C:ptr_load64:ap:24]]
     [C:theme_destroy:[C:ptr_load64:ap:64]]

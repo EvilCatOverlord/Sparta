@@ -1237,3 +1237,37 @@ not the workspace size.
   is the next rendering slice; CosmOS dynamic FS/SPFS v2, compiler job
   service, presentation/input/themes, IME, and true MSDF typography
   remain (IME/MSDF upstream-bound).
+
+## 33. Slice-4r editor render virtualization
+
+The last retained-node firehose was the edit view itself: every line and
+wrapped chunk of the open page became a label (plus a selection record),
+so a 160 KiB single-line page attempted ~1900 labels and hit Accretion's
+node budget silently.
+
+- **`spa_edit_render` windows by chunk rows, anchored on the caret.** A
+  counting prelude sums `spa_chunks(ed_line_len)` over all lines
+  (O(file) in line lengths, no text materialized) to get total rows, the
+  caret row, and the line range intersecting the window
+  (`vis` = height/26 + 16 clamped 40–160 rows, centered on the caret
+  row). Only those lines are materialized (`ed_line_text`), and only
+  chunks inside the window are labeled, via per-line `clo/chi` clamp
+  indices into the existing chunk loop. Top/bottom spacer panels
+  (26px pitch = 22px row + 4px gap inside the pad-18 scroll content,
+  boundary-gap compensated exactly as the hub/sidebar spacers) preserve
+  absolute row positions, so `spa_edit_scroll` caret-follow math,
+  absolute scroll offsets, and `spa_editor_offset_at` nearest-record
+  hit-testing keep working unchanged; selection/diagnostic overlays
+  simply cover the rendered window (dragging past the edge autoscrolls
+  and rebuilds recentered on the caret, as before). Selection records
+  are now bounded by the window (≤160) instead of the 512-record cap.
+- **Proof:** UI-test section 18 writes a 400-line page into the deep
+  chain tab, moves the caret to the end, and asserts bounded selection
+  records (< 200) with chunk 0 absent, then caret-to-start brings chunk
+  0 back. The 160 KiB single-line nocaps page renders its first window
+  in edit mode (shot mode 2 on the deep tab); small-page shots remain
+  pixel-identical to tracked PNGs.
+- **Debt:** CosmOS dynamic FS/SPFS v2 (128-entry/1 MiB/64 KiB runtime
+  caps), compiler job service, presentation/input/themes remain;
+  IME/MSDF remain upstream-bound; wheel-scrolling far from the caret
+  shows spacer until the caret moves (window re-anchors on caret).

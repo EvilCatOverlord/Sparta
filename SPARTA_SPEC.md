@@ -1538,8 +1538,9 @@ By explicit user direction AI waits until the app is largely complete.
 5. **Dynamic counts/list growth:** storage is uncapped (slice 4p) and hub
    cards, the sidebar tree, and breadcrumbs are window-virtualized
    (slice 4q: spacer panels preserve scroll height; live wheel rebuilds
-   the window and restores the offset). The editor view still renders
-   every line/chunk of the open page, very long card titles still clip,
+   the window and restores the offset). The editor view renders a
+   caret-centered window of chunk rows (slice 4r, spacers preserve
+   absolute positions), very long card titles still clip,
    and search remains a linear scan (hub shows the top 64 ranked hits).
    The workspace watcher signature scans root entries linearly.
 6. **Single window; dark and light themes; no dialogs beyond inline modal

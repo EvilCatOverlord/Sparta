@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 4q is implemented and runnable (2026-12-21).
+> **Status:** slice 4r is implemented and runnable (2026-12-21).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -620,10 +620,14 @@ deps/                        tracked symlinks to sibling repos
    live wheel rebuilds the window and restores the offset), so 320-doc /
    600-tab workspaces stay bounded in retained nodes; proven by UI-test
    section 17 and nocaps shots. Repo sidebar text/indentation depth capped.
-4r. **Next:** CosmOS Ring-3 adapters III — dynamic FS/SPFS v2, compiler/check
+4r. **Slice 4r (done):** editor render virtualization — the edit view
+   renders only a caret-centered window of chunk rows (≤160) with spacer
+   panels preserving absolute scroll positions, so huge pages stay
+   bounded in labels/selection records; proven by UI-test section 18
+   (400-line page) and the 160 KiB single-line nocaps shot.
+4s. **Next:** CosmOS Ring-3 adapters III — dynamic FS/SPFS v2, compiler/check
    job service bridge, Accretion-B presentation/input + theme assets;
-   editor render virtualization for huge pages; remaining editor polish:
-   input method (IME), true MSDF typography.
+   remaining editor polish: input method (IME), true MSDF typography.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.
