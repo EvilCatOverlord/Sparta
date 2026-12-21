@@ -552,7 +552,7 @@ with Clear.
   selection fill, active text primary/inactive secondary), theme switch
   button, autosave note.
 - **Top bar:** breadcrumb buttons root→current, then `Edit`/`Preview`
-  toggle, `Undo`, `Redo` (edit mode only), `Check` (code pages), `New Tab`,
+  toggle, `Undo`, `Redo` (edit mode only), `Check` + `Run` (code pages), `New Tab`,
   `Page`.
 - **Tab strip:** siblings at the current level, active highlighted.
 - **Page heading:** document/level overline, page title, meta line:
@@ -678,6 +678,7 @@ Each rebuild zeroes a 2048-byte map from retained node id to `(action,arg)`:
 | 53 | select next find match (wrap) |
 | 54 | close find bar and collapse selection |
 | 55 | toggle repository hidden dot entries (`ap+264`) and relist when in folder view |
+| 56 | run JIT preview of the current `.ast` page/file (`spa_jit_apply`; fork-isolated in-process compile + captured run, output shown in diagnostic rows) |
 
 Modal ids: 1 New Tab, 2 New Document, 3 Page Actions, 4 Rename page, 5 Delete
 page confirm, 6 Open Repository, 7 New File, 8 Rename File, 9 Delete File
@@ -771,7 +772,7 @@ repository mode on launch via `spa_repo_open`.
   compiler, and larger read-only files are never compiled automatically.
 - **File view:** `rfile` non-empty switches to `REPOSITORY / FILE`: title is
   the file basename. Top bar shows `Edit`/`Preview` (action 5) only when the
-  file is ≤16 KiB, `Check` (action 22) only for `.ast` files ≤16 KiB, `Find`
+  file is ≤16 KiB, `Check` (action 22) and `Run` (action 56) only for `.ast` files ≤16 KiB, `Find`
   (action 51) while editing the buffer, and always `Rename` (action 39),
   `Delete` (action 41) and `Files` (action 34). The shared find-in-page bar,
   helper state and key handling from §4 apply to editable repository files
@@ -912,7 +913,36 @@ repository mode on launch via `spa_repo_open`.
   job target `-2` is applied only if still in mode 2 with the same open
   `.ast` buffer and matching generation; stale results are discarded. Status
   is stored at `ap+160=-2` / `ap+164`; `ldiag` and `lmsg` feed
-  `spa_compile_render` (up to six `!!` rows) in preview. `.ast` files
+  `spa_compile_render` (up to six `!!` rows) in preview. The `Run` button
+  (action 56, `spa_jit_apply` in `src/jit_preview.ast`) instead compiles
+  and executes the same target in-process via the upstream JIT binder:
+  execution happens in a forked child (compiler arena resets cannot
+  clobber editor state) whose previewed program is itself fork-isolated
+  with captured, capped output; the child writes compiler diagnostics,
+  a `STATUS=<exit code | 256+signal>` line, and program output to a
+  `/tmp` scratch file that `spa_jit_apply` displays through the same
+  diagnostic rows (`RUN OK` / `RUN EXIT n` / `RUN SIGNAL n`). GUI
+  embedding uses the upstream preview-session protocol (SPEC 1.1.5 in
+  AsterismLang): the host owns an RGBA8 framebuffer and a 64-slot event
+  block, opening runs the module's region initialization then its
+  optional `pv_init(w,h)`, and each frame delivers queued
+  key/pointer/resize/quit/text events to `pv_frame(events,fb,w,h)`.
+  Displaying the framebuffer in a pane uses Accretion image nodes
+  (kind 7, `acc_add_image_node` + `acc_gpu_set_preview`; GPU-verified
+  in Accretion's suite section 16). The `GUI` button (action 57,
+  `spa_gui_apply`) toggles a session: it compiles in-process (arena
+  snapshot/restore keeps editor strings intact), opens a 320x240
+  session, and `spa_gui_tick` (called from the host loop beside the
+  compiler tick) pumps frames and uploads to the GPU preview image;
+  the pane node is created in document and repository views while a
+  session is active (fill-width, 240px tall). Pointer motion/press
+  over the node and key presses queue `jit_preview_event` records
+  (node-local scaled coordinates); pane size changes queue resize
+  events (type 3) from the tick; ESC closes the session instead of
+  exiting; navigating to a different source closes it via the tick's
+  path check. Verified headlessly by
+  ui-test scenario 16 (session open, frame pumps, framebuffer pixels,
+  exit-on-status) inside `tools/check.sh`. `.ast` files
   >16 KiB are not compiled automatically, and library `.ast` files without
   `main` report the compiler's `LOWER_MAIN_MISSING` error.
   `spa_repo_reset_check` runs on open/navigation/file close/rename/delete.

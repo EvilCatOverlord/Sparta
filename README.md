@@ -279,7 +279,7 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   - `Ctrl+F` find in page; in the find bar: characters/Backspace edit the
     query, `Enter` next, `Shift+Enter` previous, `Escape` close
   - `Enter` auto-indents to the current line's leading spaces
-  - Toolbar `Undo`, `Redo`, `Find` (editing), `Preview`/`Edit`, `Check`
+  - Toolbar `Undo`, `Redo`, `Find` (editing), `Preview`/`Edit`, `Check`, `Run` (JIT preview)
     (code pages), `New Tab`, `Page` buttons
 - **New Tab.** Sheet creates a child tab of the current tab as either a
   Markdown page or an Asterism code page; slugged id/file, max sibling order
