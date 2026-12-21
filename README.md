@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 4r is implemented and runnable (2026-12-21).
+> **Status:** slice 4s is implemented and runnable (2026-12-21).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -393,7 +393,8 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   `src/cosmos/runtime.ast` supplies the `rt_*` runtime shim for AsterismLang
   `--emit-ring0-object`: 64 MiB demand-paged ring-3 heap via
   `sys_vm_reserve`, string/substring/compare helpers, and a bounded
-  128-entry / 32-handle / 64 KiB-file filesystem. Its complete live state is
+  dynamic filesystem (growable entry/handle arrays and file buffers). Its
+  complete live state is
   serialized as an SPFS v1 snapshot and written through the rdfs_srv 64 KiB
   SHM transfer window (`sys_ipc_call` + `sys_shm_op`) into **RDFS v2 Object
   3**, then committed with `TXG_COMMIT`; `fsync_path` is the durability
@@ -625,9 +626,14 @@ deps/                        tracked symlinks to sibling repos
    panels preserving absolute scroll positions, so huge pages stay
    bounded in labels/selection records; proven by UI-test section 18
    (400-line page) and the 160 KiB single-line nocaps shot.
-4s. **Next:** CosmOS Ring-3 adapters III — dynamic FS/SPFS v2, compiler/check
-   job service bridge, Accretion-B presentation/input + theme assets;
-   remaining editor polish: input method (IME), true MSDF typography.
+4s. **Slice 4s (done):** CosmOS dynamic FS — the Ring-3 runtime filesystem
+   uses doubling `ptr_alloc` entry/handle arrays and growable file buffers
+   (no 128-entry / 32-handle / 64 KiB caps; SPFS snapshot budget is now the
+   16 MiB arena cap, format unchanged at v1); the two-boot gate proves
+   200 created files and a 160 KiB file survive a reboot.
+4t. **Next:** CosmOS Ring-3 adapters III (remaining) — compiler/check job
+   service bridge, Accretion-B presentation/input + theme assets; editor
+   polish: input method (IME), true MSDF typography.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

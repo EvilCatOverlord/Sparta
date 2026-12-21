@@ -1271,3 +1271,37 @@ node budget silently.
   caps), compiler job service, presentation/input/themes remain;
   IME/MSDF remain upstream-bound; wheel-scrolling far from the caret
   shows spacer until the caret moves (window re-anchors on caret).
+
+## 34. Slice-4s CosmOS dynamic filesystem
+
+The Ring-3 runtime FS (`src/cosmos/runtime.ast`) was the last fixed-capacity
+store: SoA BSS lane regions held 128 entries and 32 handles, file buffers
+were fixed 64 KiB, and the SPFS snapshot was capped at 1 MiB — so the
+uncapped Linux core (320 docs) could not be represented on CosmOS at all.
+
+- **Dynamic arrays:** entries moved to a doubling `ptr_alloc` array of
+  40-byte records (kind/plen/dlen/cap i32 at +0..12, path/data pointers at
+  +16/+24) and handles to a doubling i32 array, both rooted in the
+  `RfsHdr` region (`ents`/`hidx` pointers + `ecap`/`hcap`). All former
+  lane-region accesses (`[M:rfs_kind:i]` &c.) became `rfs_g*/rfs_w*`
+  accessor calls (`@28`); `rfs_ensure_ents`/`rfs_ensure_handles` (`@29`)
+  zero-fill and copy on growth exactly like the slice-4p store arrays.
+  `rfs_add` grows instead of rejecting at 128; `rt_bopen` grows the
+  handle table when full.
+- **Growable files:** `rt_bwrite_buf` doubles the data buffer until the
+  write fits (initial allocation 4 KiB instead of 64 KiB); `rfs_ent_ok`
+  drops the 64 KiB data cap; snapshot load allocates exact-size buffers.
+- **Snapshot budget:** the SPFS v1 *format* is unchanged (magic/version/
+  count header, `[kind, plen+1, dlen, path, data]` entries — old snapshots
+  still load), but the 1 MiB total cap became a 16 MiB arena budget and
+  the SHM block-transfer loops are guarded by block count rather than a
+  64-iteration bound, so snapshots stream to whatever the heap allows.
+- **Proof:** `sparta_core_r3.ast` grows the gate — phase 1 writes 200
+  files plus a 160 KiB file (checks 701/702, previously impossible:
+  entry 129 and byte 65537 both rejected); phase 2 after a fresh boot
+  counts ≥202 `/ws` entries and re-reads the 160 KiB file and `f199.txt`
+  (checks 710–712). `tools/cosmos_check.sh` passes (Photon default).
+- **Debt:** compiler job service, Accretion-B presentation/input, clipboard/
+  IME and theme assets remain unbridged on CosmOS; per-file RDFS objects
+  (vs the whole-FS snapshot) still need upstream RDFS path operations;
+  wheel-scrolling far from the caret shows spacer until the caret moves.

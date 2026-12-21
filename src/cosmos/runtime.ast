@@ -162,19 +162,98 @@
     [I:[==:c:0]:[X:[C:rt_chr:0]]:[N:]]
     [X:[C:rt_chr:c]]]]
 
-; ---- Bounded in-RAM filesystem (128 entries, 32 open handles, 64 KiB/file) ----
+; ---- Dynamic in-RAM filesystem (growable entry/handle arrays, growable
+; ---- file buffers; snapshot budget is the 16 MiB arena cap below) ----
+; Entry record (40 bytes, ptr_alloc array at hdr.ents):
+;   +0 kind i32 (0 free, 1 dir, 2 file) +4 plen +8 dlen +12 cap (i32)
+;   +16 path ptr (i64) +24 data ptr (i64) +32 pad
 
-[D:RfsHdr:[n:i32][ready:i32][xva:i64][xshm:i64][rdfs:i32][dirty:i32]]
+[D:RfsHdr:[n:i32][ready:i32][xva:i64][xshm:i64][rdfs:i32][dirty:i32][ents:i64][hidx:i64][ecap:i32][hcap:i32]]
 [R:rfs_hdr:1:RfsHdr]
-[D:RfsI32:[v:i32]]
-[D:RfsI64:[v:i64]]
-[R:rfs_kind:128:RfsI32]
-[R:rfs_plen:128:RfsI32]
-[R:rfs_dlen:128:RfsI32]
-[R:rfs_cap:128:RfsI32]
-[R:rfs_path:128:RfsI64]
-[R:rfs_data:128:RfsI64]
-[R:rfs_hidx:32:RfsI32]
+
+; Entry/handle field accessors over the dynamic arrays.
+[F:rfs_gk@28:i:i64:i64:[X:[C:ptr_load32:[.:ents:[M:rfs_hdr:0]]:[*:i:40]]]]
+[F:rfs_gp@28:i:i64:i64:[X:[C:ptr_load32:[.:ents:[M:rfs_hdr:0]]:[+:[*:i:40]:4]]]]
+[F:rfs_gd@28:i:i64:i64:[X:[C:ptr_load32:[.:ents:[M:rfs_hdr:0]]:[+:[*:i:40]:8]]]]
+[F:rfs_gc@28:i:i64:i64:[X:[C:ptr_load32:[.:ents:[M:rfs_hdr:0]]:[+:[*:i:40]:12]]]]
+[F:rfs_gpath@28:i:i64:i64:[X:[C:ptr_load64:[.:ents:[M:rfs_hdr:0]]:[+:[*:i:40]:16]]]]
+[F:rfs_gdata@28:i:i64:i64:[X:[C:ptr_load64:[.:ents:[M:rfs_hdr:0]]:[+:[*:i:40]:24]]]]
+[F:rfs_wk@28:i:i64:v:i64:i64:
+  [Seq:
+    [C:ptr_store32:[.:ents:[M:rfs_hdr:0]]:[*:i:40]:v]
+    [X:1]]]
+[F:rfs_wp@28:i:i64:v:i64:i64:
+  [Seq:
+    [C:ptr_store32:[.:ents:[M:rfs_hdr:0]]:[+:[*:i:40]:4]:v]
+    [X:1]]]
+[F:rfs_wd@28:i:i64:v:i64:i64:
+  [Seq:
+    [C:ptr_store32:[.:ents:[M:rfs_hdr:0]]:[+:[*:i:40]:8]:v]
+    [X:1]]]
+[F:rfs_wc@28:i:i64:v:i64:i64:
+  [Seq:
+    [C:ptr_store32:[.:ents:[M:rfs_hdr:0]]:[+:[*:i:40]:12]:v]
+    [X:1]]]
+[F:rfs_wpath@28:i:i64:v:i64:i64:
+  [Seq:
+    [C:ptr_store64:[.:ents:[M:rfs_hdr:0]]:[+:[*:i:40]:16]:v]
+    [X:1]]]
+[F:rfs_wdata@28:i:i64:v:i64:i64:
+  [Seq:
+    [C:ptr_store64:[.:ents:[M:rfs_hdr:0]]:[+:[*:i:40]:24]:v]
+    [X:1]]]
+[F:rfs_gh@28:i:i64:i64:[X:[C:ptr_load32:[.:hidx:[M:rfs_hdr:0]]:[*:i:4]]]]
+[F:rfs_wh@28:i:i64:v:i64:i64:
+  [Seq:
+    [C:ptr_store32:[.:hidx:[M:rfs_hdr:0]]:[*:i:4]:v]
+    [X:1]]]
+
+; Grow the entry array to hold at least `need` records (doubling).
+[F:rfs_ensure_ents@29:need:i64:i64:
+  [Seq:
+    [=:cap:[.:ecap:[M:rfs_hdr:0]]]
+    [I:[>=:cap:need]:[X:1]:[N:]]
+    [=:nc:[I:[==:cap:0]:128:[*:cap:2]]]
+    [L:g:i64:0:40:
+      [I:[&:[<:nc:need]:[>:nc:0]]:[=:nc:[*:nc:2]]:[N:]]]
+    [I:[|:[<=:nc:0]:[<:nc:need]]:[X:0]:[N:]]
+    [=:nb:[C:ptr_alloc:[*:nc:40]]]
+    [I:[==:nb:0]:[X:0]:[N:]]
+    [L:z:i64:0:[*:nc:40]:
+      [C:ptr_store8:nb:z:0]]
+    [=:old:[.:ents:[M:rfs_hdr:0]]]
+    [=:oc:[.:n:[M:rfs_hdr:0]]]
+    [I:[!=:old:0]:
+      [Seq:
+        [L:i:i64:0:[*:oc:40]:
+          [C:ptr_store8:nb:i:[C:ptr_load8:old:i]]]]
+      [N:]]
+    [I:[!=:old:0]:[C:ptr_free:old:[*:cap:40]]:[N:]]
+    [=:[.:ents:[M:rfs_hdr:0]]:nb]
+    [=:[.:ecap:[M:rfs_hdr:0]]:nc]
+    [X:1]]]
+
+; Grow the open-handle table to hold at least `need` slots (doubling,
+; new slots initialized to -1).
+[F:rfs_ensure_handles@29:need:i64:i64:
+  [Seq:
+    [=:cap:[.:hcap:[M:rfs_hdr:0]]]
+    [I:[>=:cap:need]:[X:1]:[N:]]
+    [=:nc:[I:[==:cap:0]:32:[*:cap:2]]]
+    [L:g:i64:0:40:
+      [I:[&:[<:nc:need]:[>:nc:0]]:[=:nc:[*:nc:2]]:[N:]]]
+    [I:[|:[<=:nc:0]:[<:nc:need]]:[X:0]:[N:]]
+    [=:nb:[C:ptr_alloc:[*:nc:4]]]
+    [I:[==:nb:0]:[X:0]:[N:]]
+    [=:old:[.:hidx:[M:rfs_hdr:0]]]
+    [L:i:i64:0:[*:cap:4]:
+      [C:ptr_store8:nb:i:[C:ptr_load8:old:i]]]
+    [L:k:i64:cap:nc:
+      [C:ptr_store32:nb:[*:k:4]:-1]]
+    [I:[!=:old:0]:[C:ptr_free:old:[*:cap:4]]:[N:]]
+    [=:[.:hidx:[M:rfs_hdr:0]]:nb]
+    [=:[.:hcap:[M:rfs_hdr:0]]:nc]
+    [X:1]]]
 
 ; Direct-child check: true when child path is an immediate entry under dir.
 [F:rfs_is_parent@31:dir:i64:child:i64:i64:
@@ -201,12 +280,12 @@
     [X:1]]]
 
 ; Snapshot entry validation: kind 1/2, path length 1..240 (NUL included),
-; data 0..65536, and payload within object size.
+; data length >= 0, and payload within object size.
 [F:rfs_ent_ok@30:k:i64:pl:i64:dl:i64:pp:i64:sz:i64:i64:
   [Seq:
     [I:[|:[<:k:1]:[>:k:2]]:[X:0]:[N:]]
     [I:[|:[<:pl:1]:[>:pl:241]]:[X:0]:[N:]]
-    [I:[|:[<:dl:0]:[>:dl:65536]]:[X:0]:[N:]]
+    [I:[<:dl:0]:[X:0]:[N:]]
     [I:[>:[:+:pp:[+:pl:dl]]:sz]:[X:0]:[N:]]
     [X:1]]]
 
@@ -225,14 +304,14 @@
     [=:[.:xshm:[M:rfs_hdr:0]]:xh]
     [=:[.:rdfs:[M:rfs_hdr:0]]:1]
     [=:sz:[C:sys_ipc_call:0:[|:[<<:3:8]:13]:0]]
-    [I:[|:[<=:sz:16]:[>:sz:1048576]]:[X:]:[N:]]
+    [I:[|:[<=:sz:16]:[>:sz:16777216]]:[X:]:[N:]]
     [=:buf:[C:ptr_alloc:[+:sz:65536]]]
     [I:[==:buf:0]:[X:]:[N:]]
     [=:off:0]
     [=:blk:0]
     [=:blocks:[/:[+:sz:4095]:4096]]
     [=:go:1]
-    [L:k:i64:0:64:
+    [L:k:i64:0:1000000:
       [I:[&:[==:go:1]:[<:blk:blocks]]:
         [Seq:
           [=:remb:[-:blocks:blk]]
@@ -249,11 +328,10 @@
     [I:[!=:[C:rfs_rd32:buf:0]:1397117011]:[X:]:[N:]]
     [I:[!=:[C:rfs_rd32:buf:4]:1]:[X:]:[N:]]
     [=:cnt:[C:rfs_rd32:buf:8]]
-    [I:[>:cnt:128]:[X:]:[N:]]
-    [=:pos:16]
+        [=:pos:16]
     [=:idx:0]
     [=:ok:1]
-    [L:e:i64:0:128:
+    [L:e:i64:0:1000000:
       [I:[&:[==:ok:1]:[<:idx:cnt]]:
         [Seq:
           [=:kk:[C:rfs_rd32:buf:pos]]
@@ -272,14 +350,14 @@
                       [I:[<=:dl:0]:
                         [N:]
                         [Seq:
-                          [=:dbuf:[C:ptr_alloc:65536]]
+                          [=:dbuf:[C:ptr_alloc:[I:[>:dl:0]:dl:1]]]
                           [I:[==:dbuf:0]:
                             [=:ok:0]
                             [Seq:
                               [C:rfs_memcpy_raw:dbuf:[+:buf:[+:pp:pl]]:dl]
-                              [=:[.:v:[M:rfs_data:ei]]:dbuf]
-                              [=:[.:v:[M:rfs_cap:ei]]:65536]
-                              [=:[.:v:[M:rfs_dlen:ei]]:dl]]]]]]]
+                              [C:rfs_wdata:ei:dbuf]
+                              [C:rfs_wc:ei:dl]
+                              [C:rfs_wd:ei:dl]]]]]]]
                   [I:[==:ok:1]:
                     [Seq:
                       [=:pos:[+:pp:[+:pl:dl]]]
@@ -303,12 +381,12 @@
     [=:total:16]
     [=:cnt:0]
     [L:i:i64:1:n:
-      [I:[!=:[.:v:[M:rfs_kind:i]]:0]:
+      [I:[!=:[C:rfs_gk:i]:0]:
         [Seq:
-          [=:total:[+:[+:total:12]:[+:[.:v:[M:rfs_plen:i]]:[+:1:[.:v:[M:rfs_dlen:i]]]]]]
+          [=:total:[+:[+:total:12]:[+:[C:rfs_gp:i]:[+:1:[C:rfs_gd:i]]]]]
           [=:cnt:[+:cnt:1]]]
         [N:]]]
-    [I:[>:total:1048576]:[X:0]:[N:]]
+    [I:[>:total:16777216]:[X:0]:[N:]]
     [=:buf:[C:ptr_alloc:total]]
     [I:[==:buf:0]:[X:0]:[N:]]
     [C:rfs_wr32:buf:0:1397117011]
@@ -317,19 +395,19 @@
     [C:rfs_wr32:buf:12:0]
     [=:pos:16]
     [L:i:i64:1:n:
-      [I:[!=:[.:v:[M:rfs_kind:i]]:0]:
+      [I:[!=:[C:rfs_gk:i]:0]:
         [Seq:
-          [=:kk:[.:v:[M:rfs_kind:i]]]
-          [=:plen:[.:v:[M:rfs_plen:i]]]
+          [=:kk:[C:rfs_gk:i]]
+          [=:plen:[C:rfs_gp:i]]
           [=:pl:[+:plen:1]]
-          [=:dl:[.:v:[M:rfs_dlen:i]]]
+          [=:dl:[C:rfs_gd:i]]
           [C:rfs_wr32:buf:pos:kk]
           [C:rfs_wr32:buf:[+:pos:4]:pl]
           [C:rfs_wr32:buf:[+:pos:8]:dl]
           [=:pp:[+:pos:12]]
-          [C:rfs_memcpy_raw:[+:buf:pp]:[.:v:[M:rfs_path:i]]:pl]
+          [C:rfs_memcpy_raw:[+:buf:pp]:[C:rfs_gpath:i]:pl]
           [I:[>:dl:0]:
-            [C:rfs_memcpy_raw:[+:buf:[+:pp:pl]]:[.:v:[M:rfs_data:i]]:dl]
+            [C:rfs_memcpy_raw:[+:buf:[+:pp:pl]]:[C:rfs_gdata:i]:dl]
             [N:]]
           [=:pos:[+:pp:[+:pl:dl]]]]
         [N:]]]
@@ -338,7 +416,7 @@
     [=:blk:0]
     [=:off:0]
     [=:go:1]
-    [L:k:i64:0:64:
+    [L:k:i64:0:1000000:
       [I:[&:[==:go:1]:[<:blk:blocks]]:
         [Seq:
           [=:remb:[-:blocks:blk]]
@@ -367,14 +445,16 @@
 [F:rfs_init@36:void:
   [Seq:
     [I:[!=:[.:ready:[M:rfs_hdr:0]]:0]:[X:]:[N:]]
+    [C:rfs_ensure_ents:1]
+    [C:rfs_ensure_handles:32]
     [=:[.:n:[M:rfs_hdr:0]]:1]
-    [=:[.:v:[M:rfs_kind:0]]:1]
-    [=:[.:v:[M:rfs_plen:0]]:1]
-    [=:[.:v:[M:rfs_dlen:0]]:0]
-    [=:[.:v:[M:rfs_cap:0]]:0]
-    [=:[.:v:[M:rfs_path:0]]:[C:rfs_copy_str:[C:str_ptr:[Ch:\47]]:1]]
-    [=:[.:v:[M:rfs_data:0]]:0]
-    [L:k:i64:0:32:[=:[.:v:[M:rfs_hidx:k]]:-1]]
+    [C:rfs_wk:0:1]
+    [C:rfs_wp:0:1]
+    [C:rfs_wd:0:0]
+    [C:rfs_wc:0:0]
+    [C:rfs_wpath:0:[C:rfs_copy_str:[C:str_ptr:[Ch:\47]]:1]]
+    [C:rfs_wdata:0:0]
+    [L:k:i64:0:32:[C:rfs_wh:k:-1]]
     [C:rfs_load]
     [=:[.:dirty:[M:rfs_hdr:0]]:0]
     [=:[.:ready:[M:rfs_hdr:0]]:1]
@@ -388,9 +468,9 @@
     [=:n:[.:n:[M:rfs_hdr:0]]]
     [L:i:i64:0:n:
       [Seq:
-        [I:[!=:[.:v:[M:rfs_kind:i]]:0]:
+        [I:[!=:[C:rfs_gk:i]:0]:
           [Seq:
-            [=:p:[.:v:[M:rfs_path:i]]]
+            [=:p:[C:rfs_gpath:i]]
             [I:[==:[C:rfs_bytes_eq:p:path]:1]:[X:i]:[N:]]]
           [N:]]]]
     [X:-1]]]
@@ -400,8 +480,8 @@
     [=:n:[.:n:[M:rfs_hdr:0]]]
     [L:i:i64:0:n:
       [Seq:
-        [I:[==:[.:v:[M:rfs_kind:i]]:1]:
-          [I:[==:[C:rfs_is_parent:[.:v:[M:rfs_path:i]]:path]:1]:[X:1]:[N:]]
+        [I:[==:[C:rfs_gk:i]:1]:
+          [I:[==:[C:rfs_is_parent:[C:rfs_gpath:i]:path]:1]:[X:1]:[N:]]
           [N:]]]]
     [X:0]]]
 
@@ -410,23 +490,23 @@
     [=:n:[.:n:[M:rfs_hdr:0]]]
     [=:slot:-1]
     [L:i:i64:0:n:
-      [I:[&:[==:slot:-1]:[==:[.:v:[M:rfs_kind:i]]:0]]:
+      [I:[&:[==:slot:-1]:[==:[C:rfs_gk:i]:0]]:
         [=:slot:i]
         [N:]]]
     [I:[==:slot:-1]:
       [Seq:
-        [I:[>=:n:128]:[X:-1]:[N:]]
+        [I:[==:[C:rfs_ensure_ents:[+:n:1]]:0]:[X:-1]:[N:]]
         [=:slot:n]
         [=:[.:n:[M:rfs_hdr:0]]:[+:n:1]]]]
     [=:plen:[C:rt_strlen:path]]
     [=:pp:[C:rfs_copy_str:path:plen]]
     [I:[==:pp:0]:[X:-1]:[N:]]
-    [=:[.:v:[M:rfs_kind:slot]]:kind]
-    [=:[.:v:[M:rfs_plen:slot]]:plen]
-    [=:[.:v:[M:rfs_dlen:slot]]:0]
-    [=:[.:v:[M:rfs_cap:slot]]:0]
-    [=:[.:v:[M:rfs_path:slot]]:pp]
-    [=:[.:v:[M:rfs_data:slot]]:0]
+    [C:rfs_wk:slot:kind]
+    [C:rfs_wp:slot:plen]
+    [C:rfs_wd:slot:0]
+    [C:rfs_wc:slot:0]
+    [C:rfs_wpath:slot:pp]
+    [C:rfs_wdata:slot:0]
     [=:[.:dirty:[M:rfs_hdr:0]]:1]
     [X:slot]]]
 
@@ -437,8 +517,8 @@
     [C:rfs_ensure]
     [=:idx:[C:rfs_find:path]]
     [I:[<:idx:0]:[X:-1]:[N:]]
-    [I:[==:[.:v:[M:rfs_kind:idx]]:1]:[X:16384]:[N:]]
-    [I:[==:[.:v:[M:rfs_kind:idx]]:2]:[X:32768]:[N:]]
+    [I:[==:[C:rfs_gk:idx]:1]:[X:16384]:[N:]]
+    [I:[==:[C:rfs_gk:idx]:2]:[X:32768]:[N:]]
     [X:-1]]]
 
 [F:rt_mkdir@38:path:i64:mode:i64:i64:
@@ -454,15 +534,15 @@
     [C:rfs_ensure]
     [=:di:[C:rfs_find:path]]
     [I:[<:di:0]:[X:[C:str_ptr:[Ch:]]]:[N:]]
-    [I:[!=:[.:v:[M:rfs_kind:di]]:1]:[X:[C:str_ptr:[Ch:]]]:[N:]]
+    [I:[!=:[C:rfs_gk:di]:1]:[X:[C:str_ptr:[Ch:]]]:[N:]]
     [=:dl:[C:rt_strlen:path]]
     [=:want:index]
     [=:n:[.:n:[M:rfs_hdr:0]]]
     [L:i:i64:0:n:
       [Seq:
-        [I:[&:[==:want:0]:[!=:[.:v:[M:rfs_kind:i]]:0]]:
+        [I:[&:[==:want:0]:[!=:[C:rfs_gk:i]:0]]:
           [Seq:
-            [=:ep:[.:v:[M:rfs_path:i]]]
+            [=:ep:[C:rfs_gpath:i]]
             [I:[==:[C:rfs_is_parent:path:ep]:1]:
               [Seq:
                 [=:start:[I:[==:dl:1]:1:[+:dl:1]]]
@@ -470,9 +550,9 @@
                 [X:[C:rfs_copy_str:[+:ep:start]:nlen]]]
               [N:]]]
           [N:]]
-        [I:[&:[>:want:0]:[!=:[.:v:[M:rfs_kind:i]]:0]]:
+        [I:[&:[>:want:0]:[!=:[C:rfs_gk:i]:0]]:
           [Seq:
-            [=:ep2:[.:v:[M:rfs_path:i]]]
+            [=:ep2:[C:rfs_gpath:i]]
             [I:[==:[C:rfs_is_parent:path:ep2]:1]:
               [Seq:
                 [=:want:[-:want:1]]
@@ -486,11 +566,11 @@
     [C:rfs_ensure]
     [=:idx:[C:rfs_find:path]]
     [I:[<:idx:0]:[X:[C:str_ptr:[Ch:]]]:[N:]]
-    [I:[!=:[.:v:[M:rfs_kind:idx]]:2]:[X:[C:str_ptr:[Ch:]]]:[N:]]
-    [=:len:[.:v:[M:rfs_dlen:idx]]]
+    [I:[!=:[C:rfs_gk:idx]:2]:[X:[C:str_ptr:[Ch:]]]:[N:]]
+    [=:len:[C:rfs_gd:idx]]
     [=:out:[C:ptr_alloc:[+:len:1]]]
     [I:[==:out:0]:[X:[C:str_ptr:[Ch:]]]:[N:]]
-    [=:src:[.:v:[M:rfs_data:idx]]]
+    [=:src:[C:rfs_gdata:idx]]
     [L:i:i64:0:len:
       [C:ptr_store8:out:i:[C:ptr_load8:src:i]]]
     [C:ptr_store8:out:len:0]
@@ -507,48 +587,64 @@
         [=:idx:[C:rfs_add:path:2]]
         [I:[<:idx:0]:[X:0]:[N:]]]
       [Seq:
-        [I:[==:[.:v:[M:rfs_kind:idx]]:1]:[X:0]:[N:]]
-        [=:[.:v:[M:rfs_dlen:idx]]:0]]]
-    [I:[==:[.:v:[M:rfs_data:idx]]:0]:
+        [I:[==:[C:rfs_gk:idx]:1]:[X:0]:[N:]]
+        [C:rfs_wd:idx:0]]]
+    [I:[==:[C:rfs_gdata:idx]:0]:
       [Seq:
-        [=:buf:[C:ptr_alloc:65536]]
+        [=:buf:[C:ptr_alloc:4096]]
         [I:[==:buf:0]:[X:0]:[N:]]
-        [=:[.:v:[M:rfs_data:idx]]:buf]
-        [=:[.:v:[M:rfs_cap:idx]]:65536]]
+        [C:rfs_wdata:idx:buf]
+        [C:rfs_wc:idx:4096]]
       [N:]]
     [=:slot:-1]
-    [L:h:i64:0:32:
-      [I:[&:[==:slot:-1]:[==:[.:v:[M:rfs_hidx:h]]:-1]]:
+    [L:h:i64:0:[.:hcap:[M:rfs_hdr:0]]:
+      [I:[&:[==:slot:-1]:[==:[C:rfs_gh:h]:-1]]:
         [=:slot:h]
         [N:]]]
-    [I:[<:slot:0]:[X:0]:[N:]]
-    [=:[.:v:[M:rfs_hidx:slot]]:idx]
+    [I:[<:slot:0]:
+      [Seq:
+        [=:ocap:[.:hcap:[M:rfs_hdr:0]]]
+        [I:[==:[C:rfs_ensure_handles:[+:ocap:1]]:0]:[X:0]:[N:]]
+        [=:slot:ocap]]
+      [N:]]
+    [C:rfs_wh:slot:idx]
     [=:[.:dirty:[M:rfs_hdr:0]]:1]
     [X:[+:slot:1]]]]
 
 [F:rt_bwrite_buf@38:handle:i64:ptr:i64:len:i64:i64:
   [Seq:
     [=:slot:[-:handle:1]]
-    [I:[|:[<:slot:0]:[>=:slot:32]]:[X:0]:[N:]]
-    [=:idx:[.:v:[M:rfs_hidx:slot]]]
+    [I:[|:[<:slot:0]:[>=:slot:[.:hcap:[M:rfs_hdr:0]]]]:[X:0]:[N:]]
+    [=:idx:[C:rfs_gh:slot]]
     [I:[<:idx:0]:[X:0]:[N:]]
     [I:[<:len:0]:[X:0]:[N:]]
     [I:[==:len:0]:[X:1]:[N:]]
-    [=:dlen:[.:v:[M:rfs_dlen:idx]]]
-    [I:[>:[+:dlen:len]:[.:v:[M:rfs_cap:idx]]]:[X:0]:[N:]]
-    [=:dst:[.:v:[M:rfs_data:idx]]]
+    [=:dlen:[C:rfs_gd:idx]]
+    [I:[>:[+:dlen:len]:[C:rfs_gc:idx]]:
+      [Seq:
+        [=:need:[+:dlen:len]]
+        [=:ncx:[I:[==:[C:rfs_gc:idx]:0]:4096:[*:2:[C:rfs_gc:idx]]]]
+        [L:g:i64:0:40:
+          [I:[&:[<:ncx:need]:[>:ncx:0]]:[=:ncx:[*:ncx:2]]:[N:]]]
+        [=:nb:[C:ptr_alloc:ncx]]
+        [I:[==:nb:0]:[X:0]:[N:]]
+        [I:[!=:[C:rfs_gdata:idx]:0]:[C:rfs_memcpy_raw:nb:[C:rfs_gdata:idx]:dlen]:[N:]]
+        [C:rfs_wdata:idx:nb]
+        [C:rfs_wc:idx:ncx]]
+      [N:]]
+    [=:dst:[C:rfs_gdata:idx]]
     [L:i:i64:0:len:
       [C:ptr_store8:dst:[+:dlen:i]:[C:ptr_load8:ptr:i]]]
-    [=:[.:v:[M:rfs_dlen:idx]]:[+:dlen:len]]
+    [C:rfs_wd:idx:[+:dlen:len]]
     [=:[.:dirty:[M:rfs_hdr:0]]:1]
     [X:1]]]
 
 [F:rt_bclose@38:handle:i64:i64:
   [Seq:
     [=:slot:[-:handle:1]]
-    [I:[|:[<:slot:0]:[>=:slot:32]]:[X:0]:[N:]]
-    [I:[<:[.:v:[M:rfs_hidx:slot]]:0]:[X:0]:[N:]]
-    [=:[.:v:[M:rfs_hidx:slot]]:-1]
+    [I:[|:[<:slot:0]:[>=:slot:[.:hcap:[M:rfs_hdr:0]]]]:[X:0]:[N:]]
+    [I:[<:[C:rfs_gh:slot]:0]:[X:0]:[N:]]
+    [C:rfs_wh:slot:-1]
     [X:1]]]
 
 [F:rt_unlink@38:path:i64:i64:
@@ -556,9 +652,9 @@
     [C:rfs_ensure]
     [=:idx:[C:rfs_find:path]]
     [I:[<:idx:0]:[X:0]:[N:]]
-    [I:[!=:[.:v:[M:rfs_kind:idx]]:2]:[X:0]:[N:]]
-    [=:[.:v:[M:rfs_kind:idx]]:0]
-    [=:[.:v:[M:rfs_dlen:idx]]:0]
+    [I:[!=:[C:rfs_gk:idx]:2]:[X:0]:[N:]]
+    [C:rfs_wk:idx:0]
+    [C:rfs_wd:idx:0]
     [=:[.:dirty:[M:rfs_hdr:0]]:1]
     [X:1]]]
 
@@ -572,13 +668,13 @@
     [I:[==:[C:rfs_parent_ok:newp]:0]:[X:0]:[N:]]
     [I:[!=:ti:-1]:
       [Seq:
-        [I:[|:[==:[.:v:[M:rfs_kind:oi]]:1]:[==:[.:v:[M:rfs_kind:ti]]:1]]:[X:0]:[N:]]
-        [=:[.:v:[M:rfs_kind:ti]]:0]
-        [=:[.:v:[M:rfs_dlen:ti]]:0]]]
+        [I:[|:[==:[C:rfs_gk:oi]:1]:[==:[C:rfs_gk:ti]:1]]:[X:0]:[N:]]
+        [C:rfs_wk:ti:0]
+        [C:rfs_wd:ti:0]]]
     [=:np:[C:rfs_copy_str:newp:[C:rt_strlen:newp]]]
     [I:[==:np:0]:[X:0]:[N:]]
-    [=:[.:v:[M:rfs_path:oi]]:np]
-    [=:[.:v:[M:rfs_plen:oi]]:[C:rt_strlen:newp]]
+    [C:rfs_wpath:oi:np]
+    [C:rfs_wp:oi:[C:rt_strlen:newp]]
     [=:[.:dirty:[M:rfs_hdr:0]]:1]
     [X:1]]]
 
@@ -600,14 +696,14 @@
     [C:rfs_ensure]
     [=:idx:[C:rfs_find:path]]
     [I:[<:idx:0]:[X:0]:[N:]]
-    [I:[!=:[.:v:[M:rfs_kind:idx]]:1]:[X:0]:[N:]]
+    [I:[!=:[C:rfs_gk:idx]:1]:[X:0]:[N:]]
     [=:n:[.:n:[M:rfs_hdr:0]]]
     [L:i:i64:0:n:
-      [I:[&:[!=:i:idx]:[!=:[.:v:[M:rfs_kind:i]]:0]]:
+      [I:[&:[!=:i:idx]:[!=:[C:rfs_gk:i]:0]]:
         [Seq:
-          [=:ep:[.:v:[M:rfs_path:i]]]
+          [=:ep:[C:rfs_gpath:i]]
           [I:[==:[C:rfs_is_parent:path:ep]:1]:[X:0]:[N:]]]
         [N:]]]
-    [=:[.:v:[M:rfs_kind:idx]]:0]
+    [C:rfs_wk:idx:0]
     [=:[.:dirty:[M:rfs_hdr:0]]:1]
     [X:1]]]

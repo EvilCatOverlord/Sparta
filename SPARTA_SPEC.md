@@ -1221,10 +1221,11 @@ and now persist their filesystem across a real reboot through RDFS v2:
   `rt_ptr_store*`/`rt_str_ptr` and the `sys_*` syscall stubs. Ring-3 Exts
   used: `sys_vm_reserve`, `sys_log`, `sys_log_str`, `sys_ipc_call`,
   `sys_shm_op` — no libc/POSIX/Wayland.
-- **Bounded filesystem adapter:** static BSS tables hold up to 128 entries
-  (`rfs_kind/plen/dlen/cap/path/data`), 32 open handle slots (`rfs_hidx`,
-  handle 1..32; 0 is failure), and root `/`; files are capped at 64 KiB with
-  `bopen` truncating/creating and allocating a 64 KiB buffer, `bwrite_buf`
+- **Dynamic filesystem adapter (slice 4s):** growable `ptr_alloc` arrays
+  hold entries (40-byte records: kind/plen/dlen/cap/path/data) and open
+  handle slots (handle ids from 1; 0 is failure), doubling on demand from
+  128/32 hints, plus root `/`; file buffers grow on write (doubling from a
+  4 KiB hint) with `bopen` truncating/creating, `bwrite_buf`
   appending (1/0), `bclose` closing, `readfile` returning a NUL-terminated
   heap copy or empty string, `dirent` returning direct child names
   (excluding dots) in insertion order, `stat_mode` returning 16384 for
@@ -1238,12 +1239,12 @@ and now persist their filesystem across a real reboot through RDFS v2:
   (64 KiB) SHM transfer window (`op 10` + `sys_shm_op(1, handle, xv)` RW at
   `0x8040000000`), reads Object 3's size (`op 13`) and blocks (`op 12`) into
   a heap buffer, validates the SPFS v1 header (`magic 0x53465053`, version
-  1, count ≤128) plus per-entry bounds, and restores entries via `rfs_add`
-  (files get a 64 KiB data buffer with copied bytes). Startup with a blank
+  1) plus per-entry bounds, and restores entries via `rfs_add`
+  (files get exact-size data buffers with copied bytes). Startup with a blank
   Object 3 (seeded as a 4096-byte zero blob by `mkrdfs`) leaves the FS empty.
   `rfs_save` serializes header `[magic, ver=1, count, reserved]` + entries
   `[kind i32, plen+1 i32, dlen i32, NUL-terminated path, data bytes]` (root
-  skipped, total ≤1 MiB), writes Object 3 (`op 11`, `m0=(3<<8)|11`,
+  skipped, total ≤16 MiB arena budget), writes Object 3 (`op 11`, `m0=(3<<8)|11`,
   `m1=(blk<<16)|nblks`) in up-to-16-block SHM chunks, then calls `op 8`
   TXG_COMMIT and clears `dirty`; any error fails `fsync_path` (returns 0).
   Because `sp_write_file` fsyncs the temp, renames and fsyncs the parent,
@@ -1303,8 +1304,8 @@ and now persist their filesystem across a real reboot through RDFS v2:
   `[ASTR-K94] nvme_rdfs_boot_exec=OK`; both QEMU exits are 1 (guest exit 0).
   The host disk image md5 changes after boot 1 (RDFS Object 3 + TXG commit)
   and is the source of boot 2's restored filesystem.
-- **Debt / next adapters:** one snapshot object (≤1 MiB, 128 entries, 64 KiB
-  files, 32 handles); no per-file RDFS path objects, permissions, symlinks,
+- **Debt / next adapters:** one snapshot object (≤16 MiB arena budget;
+  entry/handle/file sizes dynamic); no per-file RDFS path objects, permissions, symlinks,
   mtimes, snapshots UI or crash-consistency beyond the all-files snapshot
   commit; `fsync_path` commits on each call so writes are heavier than
   per-file metadata; compiler checks/jobs, Accretion-B presentation/input,

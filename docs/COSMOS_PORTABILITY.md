@@ -1,6 +1,6 @@
 # Sparta → CosmOS portability pass
 
-Status: **slice 4p boundary audit + Ring-3 headless core with RDFS v2
+Status: **slice 4s boundary audit + Ring-3 headless core with RDFS v2
 persistence (2026-12-21)**. Sparta still ships its full UI as a Linux Wayland
 + Vulkan executable, and now also builds its four headless core modules as a
 native CosmOS Ring-3 ELF that boots under Photon (default) or QEMU, persists
@@ -152,7 +152,7 @@ Current report (`python3 tools/portability_check.py --report`):
 - The static audit is intentionally conservative; `--report` prints the live
   boundary inventory used when wiring a CosmOS backend.
 
-## Executed Ring-3 gate (slices 4n–4p)
+## Executed Ring-3 gate (slices 4n–4s)
 
 `tools/cosmos_check.sh` (also `tools/check.sh --cosmos`) is the executable
 CosmOS backend artifact, not just an audit:
@@ -164,10 +164,10 @@ CosmOS backend artifact, not just an audit:
    one `asterism_ring0_init_strings`. `src/cosmos/runtime.ast` supplies
    `rt_ptr_alloc`/`rt_ptr_free` (64 MiB demand-paged arena at `0x8300000000`
    via `sys_vm_reserve`), `rt_strlen`/`rt_byte`/`rt_chr`/`rt_cat`/`rt_sub`/
-   `rt_at`, no-op accepting `rt_region_activate`, and a bounded filesystem
+   `rt_at`, no-op accepting `rt_region_activate`, and a dynamic filesystem
    (`readfile`/`bopen`/`bwrite_buf`/`bclose`/`dirent`/`stat_mode`/`mkdir`/
-   `unlink`/`rename`/`rmdir`/`fsync_path`): 128 entries, 32 handles, 64 KiB
-   per file, root `/`, direct-parent checks by stored path.
+   `unlink`/`rename`/`rmdir`/`fsync_path`): growable entry/handle arrays and
+   file buffers (slice 4s), root `/`, direct-parent checks by stored path.
    `runtime_asm.S` adds `rt_streq` (AsterismLang reserves that intrinsic
    alias); CosmOS `user/crt0_r3.S` supplies `rt_ptr_load*`/`rt_ptr_store*`/
    `rt_str_ptr` and `sys_*` syscall stubs.
@@ -184,10 +184,10 @@ CosmOS backend artifact, not just an audit:
    ping rdfs_srv (`sys_ipc_call(0, 0, 0)` → `0x52444632`), attach the 64 KiB
    SHM window (`op 10`), map it RW at `0x8040000000` with
    `sys_shm_op(1, h, va)`, read Object 3 size (`op 13`) and blocks (`op 12`),
-   validate `SPFS` magic `0x53465053`, version 1, entry count ≤128 and each
-   entry's bounds, then restore via `rfs_add` (files get copied 64 KiB data
-   buffers). `rfs_save` serializes `[magic, 1, count, reserved]` + entries
-   `[kind, plen+1, dlen, NUL path, data]` (≤1 MiB), writes Object 3 in
+   validate `SPFS` magic `0x53465053`, version 1, and each entry's bounds,
+   then restore via `rfs_add` (files get exact-size copied data buffers).
+   `rfs_save` serializes `[magic, 1, count, reserved]` + entries
+   `[kind, plen+1, dlen, NUL path, data]` (≤16 MiB arena budget), writes Object 3 in
    up-to-16-block SHM chunks (`m0=(3<<8)|11`, `m1=(blk<<16)|nblks`), then
    calls `TXG_COMMIT` (`op 8`). Any mutation sets `dirty`; `rt_fsync_path`
    validates the path and if `rdfs && dirty` calls `rfs_save`, failing (0) if
@@ -227,8 +227,11 @@ CosmOS backend artifact, not just an audit:
    the gate initially caught a CosmOS crt0 bug — `rt_ptr_load32`
    zero-extended where Asterism semantics sign-extend i32 loads — which
    the new manual-array store (negative parent sentinels) exposed as a
-   Ring-3 page fault; fixed upstream in `user/crt0_r3.S`. The persisted unit is one whole-FS SPFS
-   snapshot object (≤1 MiB, 128 entries, 64 KiB files, 32 handles, no
+   Ring-3 page fault; fixed upstream in `user/crt0_r3.S`. Slice 4s made the
+   adapter filesystem dynamic (growable arrays/buffers; the gate now
+   creates 200 files plus a 160 KiB file and verifies them after reboot).
+   The persisted unit is one whole-FS SPFS
+   snapshot object (≤16 MiB arena budget; counts/sizes dynamic, no
    symlinks/perms/mtimes), not per-file RDFS objects; RDFS v2 still has no
    general path delete/list/stat, so a per-file namespace would need
    deliberate RDFS extension. Each `fsync_path` writes the snapshot.
