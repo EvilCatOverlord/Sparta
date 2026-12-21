@@ -85,48 +85,53 @@
     [=:suf:[I:[<:en:n]:[Ch:46\46\46]:[Ch:]]]
     [X:[C:cat:[C:cat:pre:core]:suf]]]]
 
-[F:sp_hit_insert@1:doc:i32:tab:i32:score:i32:snippet:s:void:
+[F:sp_hit_insert@3:doc:i32:tab:i32:score:i32:snippet:s:void:
   [Seq:
     [=:n:[.:nhits:[M:sp_state:0]]]
-    [I:[>=:n:64]:[X:]:[N:]]
+    [=:cap:[.:hcap:[M:sp_state:0]]]
+    [I:[<=:cap:0]:[X:]:[N:]]
+    [=:worst:[I:[>:n:0]:[C:ptr_load32:[.:hits:[M:sp_state:0]]:[+:[*:[-:n:1]:32]:8]]:-2147483648]]
+    [I:[&:[>=:n:cap]:[<=:score:worst]]:[X:]:[N:]]
     [=:pos:n]
     [=:placed:0]
     [L:k:i32:0:n:
       [I:[==:placed:0]:
         [Seq:
-          [I:[>:score:[.:score:[M:sp_hits:k]]]:
+          [I:[>:score:[C:ptr_load32:[.:hits:[M:sp_state:0]]:[+:[*:k:32]:8]]]:
             [Seq:[=:pos:k][=:placed:1]]
             [N:]]]
         [N:]]]
-    ; Shift [pos..n) down by one.
-    [L:t:i32:0:n:
+    [=:sn:n]
+    [I:[>=:sn:cap]:[=:sn:[-:cap:1]]:[N:]]
+    [L:t:i32:0:sn:
       [Seq:
-        [=:dst:[-:n:t]]
+        [=:dst:[-:sn:t]]
         [I:[>:dst:pos]:
           [Seq:
             [=:src:[-:dst:1]]
-            [=:[.:doc:[M:sp_hits:dst]]:[.:doc:[M:sp_hits:src]]]
-            [=:[.:tab:[M:sp_hits:dst]]:[.:tab:[M:sp_hits:src]]]
-            [=:[.:score:[M:sp_hits:dst]]:[.:score:[M:sp_hits:src]]]
-            [=:[.:snippet:[M:sp_hits:dst]]:[.:snippet:[M:sp_hits:src]]]]
+            [C:ptr_store32:[.:hits:[M:sp_state:0]]:[+:[*:dst:32]:0]:[C:ptr_load32:[.:hits:[M:sp_state:0]]:[+:[*:src:32]:0]]]
+            [C:ptr_store32:[.:hits:[M:sp_state:0]]:[+:[*:dst:32]:4]:[C:ptr_load32:[.:hits:[M:sp_state:0]]:[+:[*:src:32]:4]]]
+            [C:ptr_store32:[.:hits:[M:sp_state:0]]:[+:[*:dst:32]:8]:[C:ptr_load32:[.:hits:[M:sp_state:0]]:[+:[*:src:32]:8]]]
+            [C:ptr_store64:[.:hits:[M:sp_state:0]]:[+:[*:dst:32]:16]:[C:str_ptr:[C:sp_as_str:[C:ptr_load64:[.:hits:[M:sp_state:0]]:[+:[*:src:32]:16]]]]]]
           [N:]]]]
-    [=:[.:doc:[M:sp_hits:pos]]:doc]
-    [=:[.:tab:[M:sp_hits:pos]]:tab]
-    [=:[.:score:[M:sp_hits:pos]]:score]
-    [=:[.:snippet:[M:sp_hits:pos]]:snippet]
-    [=:[.:nhits:[M:sp_state:0]]:[+:n:1]]
+    [C:ptr_store32:[.:hits:[M:sp_state:0]]:[+:[*:pos:32]:0]:doc]
+    [C:ptr_store32:[.:hits:[M:sp_state:0]]:[+:[*:pos:32]:4]:tab]
+    [C:ptr_store32:[.:hits:[M:sp_state:0]]:[+:[*:pos:32]:8]:score]
+    [C:ptr_store64:[.:hits:[M:sp_state:0]]:[+:[*:pos:32]:16]:[C:str_ptr:snippet]]
+    [=:[.:nhits:[M:sp_state:0]]:[I:[<:n:cap]:[+:n:1]:cap]]
     [X:]]]
 
 ; Search all loaded tabs. Returns the number of visible results (top `limit`).
 [F:sp_search@5:query:s:limit:i32:i32:
   [Seq:
     [=:[.:nhits:[M:sp_state:0]]:0]
+    [C:sp_ensure_hits:[I:[>:limit:1]:limit:1]]
     [=:qn:[C:len:query]]
     [I:[<=:qn:0]:[X:0]:[N:]]
     [=:nd:[.:ndocs:[M:sp_state:0]]]
     [L:d:i32:0:nd:
       [Seq:
-        [=:dt:[.:title:[M:sp_docs:d]]]
+        [=:dt:[C:sp_as_str:[C:ptr_load64:[.:docs:[M:sp_state:0]]:[+:[*:d:32]:8]]]]
         [=:dtp:[C:sp_find_ci:dt:query:0]]
         [=:dts:0]
         [I:[>=:dtp:0]:
@@ -135,13 +140,13 @@
             [=:dts:[-:[+:5000:[I:[==:dtp:0]:2500:0]]:[*:dtp:10]]]
             [=:dts:[+:dts:[*:dtc:50]]]]
           [N:]]
-        [=:first:[.:first:[M:sp_docs:d]]]
-        [=:cnt:[.:count:[M:sp_docs:d]]]
+        [=:first:[C:ptr_load32:[.:docs:[M:sp_state:0]]:[+:[*:d:32]:24]]]
+        [=:cnt:[C:ptr_load32:[.:docs:[M:sp_state:0]]:[+:[*:d:32]:28]]]
         [L:k:i32:0:cnt:
           [Seq:
             [=:ti:[+:first:k]]
-            [=:tt:[.:title:[M:sp_tabs:ti]]]
-            [=:tb:[.:body:[M:sp_tabs:ti]]]
+            [=:tt:[C:sp_as_str:[C:ptr_load64:[.:tabs:[M:sp_state:0]]:[+:[*:ti:64]:32]]]]
+            [=:tb:[C:sp_as_str:[C:ptr_load64:[.:tabs:[M:sp_state:0]]:[+:[*:ti:64]:56]]]]
             [=:ttp:[C:sp_find_ci:tt:query:0]]
             [=:tbp:[C:sp_find_ci:tb:query:0]]
             [=:best:0]
@@ -169,10 +174,10 @@
     [X:[C:sp_imin:limit:[.:nhits:[M:sp_state:0]]]]]]
 
 [F:sp_hit_doc@1:i:i32:i32:
-  [X:[.:doc:[M:sp_hits:i]]]]
+  [X:[C:ptr_load32:[.:hits:[M:sp_state:0]]:[*:i:32]]]]
 [F:sp_hit_tab@1:i:i32:i32:
-  [X:[.:tab:[M:sp_hits:i]]]]
+  [X:[C:ptr_load32:[.:hits:[M:sp_state:0]]:[+:[*:i:32]:4]]]]
 [F:sp_hit_score@1:i:i32:i32:
-  [X:[.:score:[M:sp_hits:i]]]]
-[F:sp_hit_snippet@1:i:i32:s:
-  [X:[.:snippet:[M:sp_hits:i]]]]
+  [X:[C:ptr_load32:[.:hits:[M:sp_state:0]]:[+:[*:i:32]:8]]]]
+[F:sp_hit_snippet@2:i:i32:s:
+  [X:[C:sp_as_str:[C:ptr_load64:[.:hits:[M:sp_state:0]]:[+:[*:i:32]:16]]]]]

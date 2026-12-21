@@ -1,6 +1,6 @@
 # Sparta Specification
 
-**Status:** living specification — slice 4o (CosmOS Ring-3 RDFS v2 persistence + reboot gate) implemented 2026-12-19
+**Status:** living specification — slice 4p (uncapped dynamic storage) implemented 2026-12-21
 **Repo:** `Sparta` (private; no license chosen yet)
 **Siblings used as dependencies:** `AsterismLang`, `Accretion`, `Nebula (Graphics API)`
 
@@ -131,7 +131,10 @@ numbers are integers, and short string escapes (`\"`, `\\`, `\/`, `\n`,
 
 ### 3.2 Core storage implementation (`src/core/store.ast`)
 
-Fixed-capacity loaded store: 64 documents, 512 tabs. Documents own
+Growable loaded store: documents, tabs, and search hits live in doubling
+`ptr_alloc` arrays owned by `SpState` (manual layouts: SpTab stride 64,
+SpDoc/SpHit stride 32; the 128/64/64 initial capacities are hints only and
+growth fails only on allocation failure). Documents own
 contiguous ranges `[first, first+count)` in the tab array; tree relations
 are global tab indices plus manifest `parent` text. Loading/orphan/file
 failures roll back appended tabs and leave the document count unchanged.
@@ -140,7 +143,7 @@ The workspace loader skips invalid sibling folders.
 | Code | Meaning |
 |---:|---|
 | 0 | ok |
-| 1 | capacity exceeded |
+| 1 | allocation failure while growing a store array |
 | 2 | invalid JSON |
 | 3 | invalid schema/version/required field |
 | 4 | duplicate tab id |
@@ -190,8 +193,10 @@ the backing file differs from the loaded body.
   tab/`home.md`, and save the manifest; slug collisions get `-2`, `-3`, …
 - **Known limitations:** directory fsync after the atomic rename is
   best-effort (a failure there does not roll back the saved file); active-file
-  and hub workspace watchers are polling-based (see §6.5), undo history is in
-  memory only, and the editor buffer limit is 16 KiB per tab.
+  and hub workspace watchers are polling-based (see §6.5), and undo history
+  is in memory only. The hub retains the top 64 ranked search hits and
+  repository preview displays the first 16 KiB — display/top-K limits, not
+  storage caps; hub/sidebar rendering is not yet virtualized.
 
 ---
 
@@ -201,9 +206,13 @@ A pointer-owned buffer (`ed_create`) with no global state:
 
 ```
 +0  len i32        +4  caret i32      +8  anchor i32
-+12 cap i32 (16384) +16 undo_n i32     +20 redo_n i32
-+24 text ptr (16 KiB) +32 undo ptr +40 redo ptr
-    24 snapshots each, stride 16392: [len i32][caret i32][16384 bytes]
++12 cap i32 (16384 initial, doubles) +16 undo_n i32  +20 redo_n i32
++24 text ptr (cap bytes) +32 undo stack ptr +40 redo stack ptr
++48/+52 undo/redo stack capacities (24 initial, double; growable arrays of
+snapshot pointers). Each snapshot is its own allocation:
+[len i32][caret i32][8 reserved][bytes]. Text/line extraction is
+divide-and-conquer (`ed_range_rec`), so multi-KiB ranges do not cost
+O(n^2) arena bytes; `ed_equals_str` compares without materializing.
 ```
 
 Operations: set/text/len, line/column geometry (`ed_line_start`, `ed_end`,
@@ -743,36 +752,35 @@ repository mode on launch via `spa_repo_open`.
   toggle button (action 49; active style when in tree mode), optional `Clear`
   button (action 50, shown when `rfilter` is non-empty), and a status label
   (`FLAT FOLDER` or `RECURSIVE TREE`, plus ` / FILTER: <query>` when
-  filtering). `spa_repo_list` is view-aware: flat mode keeps the existing
-  top-directory scan (48-entry cap, hash at `ap+232`); tree mode stores the
+  filtering). `spa_repo_list` is view-aware: flat mode scans the top directory into a
+  growable entry-pointer array (hash at `ap+232`); tree mode stores the
   recursive tree signature `spa_repo_tree_sig(ap)` at `ap+232` and runs
-  `spa_repo_tree_scan`, a bounded queue walk over relative directory paths (up
-  to 64 queued directories) that inserts up to 120 folders and files (dot
-  entries skipped unless `ap+264` is 1) with relative-path names
-  (`folder/file`, folder entries sorted first, then files, both ASCII
+  `spa_repo_tree_scan`, a queue walk over relative directory paths
+  (symlinked directories are listed but not descended) that inserts folders
+  and files (dot entries skipped unless `ap+264` is 1) with relative-path
+  names (`folder/file`, folder entries sorted first, then files, both ASCII
   lexicographic). Both modes then apply `spa_repo_apply_filter` when
-  `rfilter` is non-empty: it keeps lines whose text contains the query using
-  `spa_contains_ci` (ASCII case-insensitive substring; empty query keeps
-  all). The listing render loop now accepts up to 120 rows; empty states are
+  `rfilter` is non-empty: it keeps entries whose text contains the query
+  using `spa_contains_ci` (ASCII case-insensitive substring; empty query
+  keeps all). The listing render loop accepts every entry; empty states are
   `No matching entries` when filtering and `No files in this folder tree`
   for an empty recursive scan (otherwise `Empty folder`).
-- **Opening entries:** `spa_repo_enter_entry(ap, idx)` scans `rentries` to
-  line `idx`, joins the name to `rpath`, stats it; folders become the new
-  `rpath`, clear file/editing/message/check state and relist; files call
-  `spa_repo_open_file`. Files larger than 65,536 bytes are rejected with
-  `file too large for the editor`. `spa_repo_open_file` validates, stores
-  `rfile`, clears `lmsg`/diagnostics via `spa_repo_reset_check` (cancel
-  debounce/generation, `ap+160=-1`, `ap+164=0`, clear `ldiag`), stores the
-  file signature at `ap+232`, loads files ≤16 KiB into the shared editor
-  (`spa_repo_load_editor`, editing=1), and for 16–64 KiB files sets
-  editing=0, save_state=0, editor_tab=-1 (read-only preview). Only `.ast`
+- **Opening entries:** `spa_repo_enter_entry(ap, idx)` reads entry `idx`
+  from the dynamic entry array, joins the name to `rpath`, stats it; folders
+  become the new `rpath`, clear file/editing/message/check state and relist;
+  files of any size call `spa_repo_open_file`. `spa_repo_open_file`
+  validates, stores `rfile`, clears `lmsg`/diagnostics via
+  `spa_repo_reset_check` (cancel debounce/generation, `ap+160=-1`,
+  `ap+164=0`, clear `ldiag`), stores the file signature at `ap+232`, and
+  loads the file into the shared editor (`spa_repo_load_editor`,
+  editing=1, editor_tab=-1) regardless of size. Only `.ast`
   files (`spa_repo_ast(ap)`: rfile length ≥4 and ends with `.ast`) of
   ≤16 KiB run a synchronous `spa_compile_check` after load; other
   non-Markdown text files open as plain code with token spans but no
   compiler, and larger read-only files are never compiled automatically.
 - **File view:** `rfile` non-empty switches to `REPOSITORY / FILE`: title is
   the file basename. Top bar shows `Edit`/`Preview` (action 5) only when the
-  file is ≤16 KiB, `Check` (action 22) and `Run` (action 56) only for `.ast` files ≤16 KiB, `Find`
+  file, `Check` (action 22) and `Run` (action 56) only for `.ast` files ≤16 KiB (compiler budget gate), `Find`
   (action 51) while editing the buffer, and always `Rename` (action 39),
   `Delete` (action 41) and `Files` (action 34). The shared find-in-page bar,
   helper state and key handling from §4 apply to editable repository files
@@ -781,9 +789,8 @@ repository mode on launch via `spa_repo_open`.
   `spa_toggle_view` implements action 5 for document and repository modes:
   in repository edit→preview it sets editing=0, save_state=0, runs a
   synchronous compile check only when `spa_repo_ast`, and clears the modal;
-  preview→edit reloads the editor from disk via `spa_repo_load_editor` only
-  when the file is ≤16 KiB, so read-only 16–64 KiB previews ignore action 5
-  and hide the toggle. Meta shows editing/autosave or read-only/preview
+  preview→edit reloads the editor from disk via `spa_repo_load_editor`.
+  Meta shows editing/autosave or preview
   status and, for `.ast`, appends compiler status (`COMPILER OK`, `COMPILER
   ERRORS`, `CHECKER UNAVAILABLE`, `COMPILING...`, `CHECK PENDING`). Preview
   renders Markdown via `spa_md_render` or plain code via `spa_code_render`
@@ -791,7 +798,8 @@ repository mode on launch via `spa_repo_open`.
   `spa_compile_render` renders diagnostics when the checked target matches
   `-2`. Editing reuses `spa_editor_key`, `spa_edit_render`, selection
   overlay, and token spans; `spa_editor_save` branches on mode 2 to atomic
-  `sp_write_file(rfile, body)`, updates `ap+232`, and for `.ast` sets
+  buffer-direct `sp_write_file_buf(rfile, editor_ptr, editor_len)` (no
+  whole-buffer string materialization), updates `ap+232`, and for `.ast` sets
   `save_state` and schedules the debounced check (no tab manifest). `Files`
   (action 34) clears `rfile`/editing/save, clears message and check state,
   and calls `spa_repo_list` to refresh the listing and hash.
@@ -892,15 +900,15 @@ repository mode on launch via `spa_repo_open`.
   action 50 clears `rfilter`, requests focus and relists. Renaming a file uses
   `spa_path_parent(old)` (not `rpath`) to build its target path, so files
   opened from a nested tree rename in their own folder; folder actions still
-  operate on the current `rpath`. `spa_repo_tree_sig(ap)` is a bounded BFS
-  hash over the tree (same 120-entry / 64-queued-directory caps) mixing a
+  operate on the current `rpath`. `spa_repo_tree_sig(ap)` is a BFS
+  hash over the tree (no entry cap) mixing a
   `D` marker plus the queued relative directory path bytes (so contents of
   different directories cannot hash alike), then for every non-dot entry a
   type marker (`/` for directory, `.` for file), name length and name bytes.
   `spa_repo_list` stores it at `ap+232` in tree mode; `spa_repo_watch_tick`
   selects the tree signature when `ap+240==1` or the flat top-directory hash
   otherwise, so nested adds/removes/renames refresh the recursive tree live
-  within the 300 ms gate while the same caps apply.`
+  within the 300 ms gate.
 - **Repository compiler checks:** `spa_compile_schedule`, `spa_compile_check`,
   `spa_compile_start_job`, `spa_compile_tick`, and `spa_compile_render`
   generalize a checked/job target: `>=0` document tab, `-2` repository file,
@@ -951,18 +959,17 @@ repository mode on launch via `spa_repo_open`.
   Folder view: the current view signature — `spa_repo_tree_sig(ap)` in tree
   mode, `spa_repo_dir_sig(rpath)` in flat mode (both include hidden entries
   in their hash so hidden changes do not get missed while shown) — is
-  compared with `ap+232`; a difference calls `spa_repo_list` and returns 1. File view: stats `rfile`; if missing
-  or >64 KiB, sets `lmsg` (`file was removed from disk` / `file too large
-  for the editor`), closes the file, resets check state, relists, and
-  returns 1. Otherwise it compares `spa_repo_file_sig(rfile)` with
+  compared with `ap+232`; a difference calls `spa_repo_list` and returns 1. File view: stats `rfile`; if missing,
+  sets `lmsg` (`file was removed from disk`), closes the file, resets check
+  state, relists, and returns 1. Otherwise it compares `spa_repo_file_sig(rfile)` with
   `ap+232`; equal signatures return 0 without reading the file (idle ticks
   are cheap and do not disturb a clean check). On signature change it stores
   the new signature, then:
-  - for files ≤16 KiB with an editor buffer, reads the file and compares it
-    with editor text; if different, adopts disk text with `ed_set_text`
+  - for files with an editor buffer, reads the file and compares it
+    buffer-directly (`ed_equals_str`); if different, adopts disk text with `ed_set_text`
     preserving the caret offset clamped to the new length, sets
     save_state=0, resets compiler state, and marks changed;
-  - otherwise (read-only >16 KiB preview, or no editor buffer) resets
+  - otherwise (no editor buffer) resets
     compiler state and marks changed so the preview rebuilds from disk;
   - when changed and the file is `.ast` ≤16 KiB, schedules the debounce in
     edit mode and runs a synchronous check; returns 1.
@@ -975,14 +982,12 @@ repository mode on launch via `spa_repo_open`.
 - **Known limits:** rename/delete operate on the currently open regular file
   or current folder only (no row action menu or multi-select); folder delete
   is empty-only and the repository root is protected; folder actions are
-  hidden/disabled at the root and `Up` stops at the root; recursive tree view
-  and its signature are capped at 120 entries and 64 queued folders, flat
-  listings at 48 entries (hidden entries count toward caps when shown), and
-  the filter is a 120-byte case-insensitive substring (no glob/regex);
-  hidden-entry changes beyond those caps are not reflected in the signature;
-  binary-looking files within size limits are shown as text; only `.ast` files ≤16 KiB are
-  compiled (other non-Markdown text files are plain code; read-only `.ast`
-  >16 KiB and `.md` are not compiled); file change detection uses a 1-second
+  hidden/disabled at the root and `Up` stops at the root; the filter is a
+  120-byte case-insensitive substring (no glob/regex); binary-looking files
+  are shown as text; only `.ast` files ≤16 KiB are compiled (compiler
+  budget gate; other non-Markdown text files are plain code; `.ast` >16 KiB
+  and `.md` are not compiled) but files of any size remain editable; file
+  change detection uses a 1-second
   mtime + size signature before comparing content, so a same-size edit
   landing in the same second can be missed; the repository watcher runs only
   while no modal is open; `Back to Hub` does not restore the previous
@@ -1100,7 +1105,7 @@ drawing. At most once per 300 ms (`clock_ns` against `ap+216`) while in
 document mode with no modal open, it stats and reads the active tab's backing
 file, compares it with the in-memory body, and if they differ:
 
-1. skips changes larger than the 16 KiB editor buffer limit;
+1. adopts the change regardless of size (the editor buffer grows on demand);
 2. calls `sp_tab_adopt_body` so the store/search body matches disk without
    writing the file back;
 3. if editing, reloads the editor buffer with `ed_set_text` (which clears
@@ -1131,9 +1136,9 @@ delegates to `spa_repo_watch_tick(ap, now)` under the same 300 ms
 `ap+216` gate (see §5.5). Folder view compares an integer hash of `dirent`
 names with `ap+232` and relists when entries are added/removed/renamed.
 File view first checks `stat_size`/`stat_mtime` against `ap+232`, skipping
-disk reads on idle ticks; on change it reads and adopts ≤16 KiB content into
+disk reads on idle ticks; on change it reads and adopts the content into
 the editor with caret preservation (clearing undo), rechecks code ≤16 KiB,
-or refreshes a >16 KiB read-only preview without compiling; only `.ast` files are rechecked. Autosave updates
+or refreshes the preview without compiling; only `.ast` files are rechecked. Autosave updates
 `ap+232` so its own writes are not treated as external changes. The UI repo
 suite tests external file adoption, external file addition, external folder
 addition with folders-first ordering, and an idle tick after autosave that
@@ -1511,47 +1516,46 @@ By explicit user direction AI waits until the app is largely complete.
    assumes the 7-glyph gutter + 9.1 px monospace advance (will need rework
    for MSDF). Selection highlights and structural
    squiggles share a 64-node overlay pool (selection capped at 64 visible
-   chunks, squiggles at 16 marks), buffer capped at 16 KiB, undo snapshots
-   full-buffer. Auto-indent matches leading spaces only (no bracket-aware
+   chunks, squiggles at 16 marks), undo snapshots are full-buffer copies.
+   Auto-indent matches leading spaces only (no bracket-aware
    indent). Token spans are capped at 32 per label and only the source
    editor applies them (preview stays line-level). Find-in-page is ASCII
    case-insensitive substring search only (no regex/whole-word/selection-only
    modes), capped at 120 query bytes, available only while editing (not in
-   preview), and its match count loop is bounded by the 16 KiB buffer.
+   preview).
    Document wrap widths and hub column layouts are responsive and the hub
    scrolls, but top toolbar/breadcrumb rows (now with Find added) can still
    overflow on very narrow windows (<~640 px).
 4. **Persistence:** writes use sibling-temp + native `fsync_path` on the
    temp + native atomic `rename` + best-effort parent-directory fsync; a
    parent fsync failure is ignored. The active page is polled every 300 ms;
-   external edits larger than 16 KiB are ignored and a keystroke arriving
-   between external write and poll can overwrite the external edit. The hub
+   a keystroke arriving between external write and poll can overwrite the
+   external edit. The hub
    polls workspace/manifest changes every 500 ms and reloads only at the hub
    (not while editing). No deletion of a document's last tab (refused), no
    unsaved indicator (autosave every edit). Rename changes display title
    only, not file path. Compiler temp cleanup uses native `unlink`.
-5. **Dynamic counts/list growth:** hub reflow tested with 3-4 docs and the
-   card region now scrolls, but very long card titles still clip and the
-   workspace watcher signature scans root entries linearly with fixed
-   capacities. Search remains a linear scan with fixed capacities.
+5. **Dynamic counts/list growth:** storage is uncapped (slice 4p), but hub
+   and sidebar rendering still build retained nodes for every
+   document/tab (no virtualization yet), very long card titles still clip,
+   and search remains a linear scan (hub shows the top 64 ranked hits).
+   The workspace watcher signature scans root entries linearly.
 6. **Single window; dark and light themes; no dialogs beyond inline modal
    sheets.** Theme invalid paths fall back to no-op on toggle; custom themes
    without a `dark.m10theme`/`light.m10theme` suffix cannot toggle.
-7. **Repository workspace:** folders-first flat listing capped at 48
-   non-hidden entries and recursive tree capped at 120 entries / 64 queued
-   folders (hidden entries count toward caps when Show Hidden is on); filter
-   is a 120-byte ASCII case-insensitive substring (no glob/regex); tree
-   watching uses the same bounded recursive signature so changes beyond the
-   caps are not watched; rename/delete operate only on the currently
-   open regular file or current folder (no row action menu or multi-select)
-   and now use native `rename`/`unlink`/`rmdir`; folder delete is empty-only
-   and the repository root cannot be renamed/deleted (`Up`
-   stops there); files ≤16 KiB edit, 16–64 KiB preview read-only truncated,
-   >64 KiB rejected; binary files within size limits can appear as text;
-   only `.ast` files ≤16 KiB are compiled automatically (other non-Markdown
-   text files are plain code; library `.ast` files without `main` report
-   `LOWER_MAIN_MISSING`; read-only `.ast` >16 KiB and `.md` are not
-   compiled); file change detection compares a 1-second mtime + size
+7. **Repository workspace:** folders-first flat listing and recursive tree
+   have no entry caps (dynamic entry array; symlinked directories are listed
+   but not descended); filter is a 120-byte ASCII case-insensitive substring
+   (no glob/regex); rename/delete operate only on the currently open regular
+   file or current folder (no row action menu or multi-select) and use
+   native `rename`/`unlink`/`rmdir`; folder delete is empty-only and the
+   repository root cannot be renamed/deleted (`Up` stops there); files of
+   any size edit (preview displays the first 16 KiB); binary files can
+   appear as text; only `.ast` files ≤16 KiB are compiled automatically
+   (compiler budget gate; other non-Markdown text files are plain code;
+   library `.ast` files without `main` report `LOWER_MAIN_MISSING`; `.ast`
+   >16 KiB and `.md` are not compiled); file change detection compares a
+   1-second mtime + size
    signature before reading content (same-size same-second external edits
    can be missed); the repo watcher runs only while no modal is open; Back
    to Hub does not restore the previous repository view. **CosmOS Ring-3

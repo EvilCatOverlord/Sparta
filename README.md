@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 4o is implemented and runnable (2026-12-19).
+> **Status:** slice 4p is implemented and runnable (2026-12-21).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -26,7 +26,12 @@ until the app itself is largely complete.
 > mouse caret + drag selection**, **double-click word selection with
 > word-granularity dragging**, **triple-click line selection with
 > line-granularity dragging**, **Shift+click range extension**, **drag
-> auto-scroll**, and **desktop system clipboard copy/cut/paste** all work in
+> auto-scroll**, and > **desktop system clipboard copy/cut/paste**, **JIT console/GUI preview
+> of `.ast` pages**, and **uncapped dynamic storage** (documents, tabs and
+> nesting depth, page size, search hits, and repository listings all grow
+> on demand; `tests/test_nocaps.ast` proves 320 docs, a 600-deep tab
+> chain, 400 retained hits, and a 160 KiB edited/saved/reloaded page) all
+> work in''
 > the native Accretion/Vulkan window. Saves, deletes, renames and
 > empty-folder removal use upstream native Asterism filesystem builtins with
 > fsync-backed durable writes; only compiler `/bin/sh` checks and test
@@ -144,8 +149,9 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   `Tab` moves focus, `Esc` exits.
 
 ### Editing
-- **Multiline editor buffer** (`src/core/editor.ast`): 16 KiB cap, caret
-  byte offset, selection anchor, 24-level snapshot undo/redo, line/word
+- **Multiline editor buffer** (`src/core/editor.ast`): grow-on-demand byte
+  buffer (no size cap), caret byte offset, selection anchor, growable
+  snapshot undo/redo stacks, line/word
   motion, insert/newline/backspace/delete, page up/down, file load/save.
 - **Edit ↔ Preview** toolbar toggle on every page. Markdown pages edit source
   and preview rendered headings/paragraphs/lists; Asterism pages edit source
@@ -297,20 +303,21 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   importing or copying files. An optional 4th `tools/run.sh` argument (or
   7th CLI argument to `build/sparta`) opens repository mode directly.
 - **Folder browser.** Directories are listed **folders first**, then files,
-  each alphabetically (hidden dot entries skipped, up to 48 entries).
+  each alphabetically (hidden dot entries skipped unless Show Hidden is
+  on; no entry cap).
   Folder rows are accent-colored with a `/` suffix; `Up` navigates to the
-  parent, `Back to Hub` returns to the document hub. `rentries` tracks the
-  current listing for click-to-open. The sidebar's **Show Hidden / Hide
+  parent, `Back to Hub` returns to the document hub. A growable pointer array (with parallel is-dir flags) tracks the current
+  listing for click-to-open. The sidebar's **Show Hidden / Hide
   Hidden** button (action 55) toggles dot entries (such as `.sparta`) in both
   flat and tree listings; the preference persists while browsing and resets
   when opening another repository. `.` and `..` are always skipped.
-- **File editing.** Clicking a file up to 16 KiB opens it directly in the
-  shared editor (Markdown or plain code) with undo/redo, selection overlays,
-  and token spans (`.ast`/code). Edits autosave atomically to the original
-  file. `Edit`/`Preview` toggles both ways; `Files` returns to the folder
-  listing. Files 16–64 KiB open read-only in preview truncated to 16 KiB
-  (the Edit/Check toggle is hidden and action 5 is ignored); files larger
-  than 64 KiB and invalid paths show a red error in the listing/modal.
+- **File editing.** Clicking any text file opens it directly in the shared
+  editor (Markdown or plain code) with undo/redo, selection overlays, and
+  token spans (`.ast`/code) — there is no file-size cap. Edits autosave
+  atomically to the original file. `Edit`/`Preview` toggles both ways;
+  `Files` returns to the folder listing. Preview renders the first 16 KiB
+  (display truncation only); invalid paths show a red error in the
+  listing/modal.
 - **New File / Rename / Delete.** The folder top bar has **New File** (sheet
   modal 7), and an open file has **Rename** (modal 8) and **Delete** (modal
   9) beside `Files`. New File validates the name (non-empty, ≤120 bytes, no
@@ -342,15 +349,16 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   renders up to six `!!` diagnostic rows. Other non-Markdown text files open
   as plain code with token spans but are not compiled as Asterism. Library
   `.ast` files without a `main` report the compiler's `LOWER_MAIN_MISSING`
-  error as expected. Read-only files larger than 16 KiB are not compiled
-  automatically to avoid diagnostic flooding on non-source content.
+  error as expected. `.ast` files larger than 16 KiB are not compiled
+  automatically (compiler budget gate, not an editing cap); they remain
+  fully editable.
 - **Recursive tree and live filter.** The folder view adds a browse strip
   under the heading: a `FILTER` text input, an `All Files` / `Folder View`
   toggle (action 49), a `Clear` button when the query is non-empty (action
   50), and a status line (`FLAT FOLDER` / `RECURSIVE TREE` plus
   `/ FILTER: <query>`). Tree view recursively lists folders and files under
   the current folder with relative-path labels (folders keep accent color and
-  `/` suffix; sorted folders-first, up to 120 entries and 64 queued folders;
+  `/` suffix; sorted folders-first with no entry cap;
   hidden dot entries skipped unless **Show Hidden** is on). Clicking a nested
   file opens it in place and
   `Files` returns to the same tree; clicking a folder enters it in flat folder
@@ -362,14 +370,14 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
 - **Live watching.** A 300 ms repository watcher runs while browsing or
   viewing a file: folder content changes (add/remove/rename, including new
   folders) relist and re-sort folders-first; in **recursive tree view** a
-  bounded recursive signature (directory boundary markers, entry type
-  markers, names and bytes; 120 entries / 64 queued folders) detects
+  recursive signature (directory boundary markers, entry type
+  markers, names and bytes; no entry cap) detects
   add/remove/rename changes inside nested subfolders and refreshes the tree
   automatically. External changes to an open file are adopted into the editor
-  with caret preservation and rechecked (`.ast` only); deleting or growing an
-  open file past 64 KiB closes back to the listing with a red message.
+  with caret preservation and rechecked (`.ast` only); deleting an open
+  file closes back to the listing with a red message.
   Autosave updates the file signature so idle ticks skip re-reading and never
-  clear a clean check. Read-only previews refresh on external changes without
+  clear a clean check. Previews refresh on external changes without
   running the compiler.
 - **CosmOS portability boundary + Ring-3 headless core.** `tools/portability_check.py`
   (run by `tools/check.sh`) proves `src/core/*.ast` stays free of
@@ -408,10 +416,9 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   presentation/input, and theme assets.
 - **Still ahead:** rename/delete act on the open file or current folder (no
   row-level action menu or multi-select), folder delete is empty-only and the
-  repo root is protected, tree caps at 120 entries/64 folders and flat
-  listing at 48, binary-looking files within size limits are shown as text,
-  external file detection keys on size + 1 s mtime before comparing content
-  on ≤16 KiB buffers, and Back to Hub does not restore the previous
+  repo root is protected, binary-looking files within size limits are
+  shown as text, external file detection keys on size + 1 s mtime before
+  comparing content, and Back to Hub does not restore the previous
   repository view.
 
 ### Asterism mode
@@ -594,9 +601,23 @@ deps/                        tracked symlinks to sibling repos
    `new_ok=1`, phase B `reload_ok=1` after fresh QEMU reboot on the same NVMe
    image); `tools/cosmos_check.sh` boots the image twice; audit adds
    `sys_ipc_call`/`sys_shm_op`.
-4p. **Next:** CosmOS Ring-3 adapters III — compiler/check job service bridge,
-   Accretion-B presentation/input + theme assets; remaining editor polish:
-   input method (IME), true MSDF typography.
+4p. **Slice 4p (done):** remove artificial caps — dynamic `ptr_alloc` store
+   arrays (doubling growth for documents/tabs/search hits), growable editor
+   buffer and undo/redo snapshot stacks with divide-and-conquer range text,
+   streaming manifest save (no more O(manifest^2) arena concatenation),
+   dynamic repository entry array (flat/tree listings, buffer-direct watcher
+   equality and autosave), and len-driven loop bounds throughout; proven by
+   `tests/test_nocaps.ast` (320 docs, 600-deep tab chain, 400 search hits,
+   160 KiB page edited/saved/reloaded) and a repository scale section
+   (flat >48 and tree >120 entries). Also landed since 4o: JIT console/GUI
+   preview of `.ast` pages/files (actions 56/57, fork-isolated) and
+   Photon-default `tools/cosmos_check.sh`. Upstream CosmOS crt0 now
+   sign-extends `rt_ptr_load32` like the native Asterism runtime (the
+   manual-array store exposed the zero-extension mismatch).
+4q. **Next:** CosmOS Ring-3 adapters III — compiler/check job service bridge,
+   Accretion-B presentation/input + theme assets, hub/tree render
+   virtualization; remaining editor polish: input method (IME), true MSDF
+   typography.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

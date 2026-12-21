@@ -1,11 +1,15 @@
 # Sparta → CosmOS portability pass
 
-Status: **slice 4o boundary audit + Ring-3 headless core with RDFS v2
-persistence (2026-12-19)**. Sparta still ships its full UI as a Linux Wayland
+Status: **slice 4p boundary audit + Ring-3 headless core with RDFS v2
+persistence (2026-12-21)**. Sparta still ships its full UI as a Linux Wayland
 + Vulkan executable, and now also builds its four headless core modules as a
-native CosmOS Ring-3 ELF that boots under QEMU, persists its filesystem as an
-SPFS v1 snapshot in RDFS v2 Object 3, and verifies the reload in a second
-QEMU boot (`tools/cosmos_check.sh`, see "Executed Ring-3 gate" below). This pass names and guards the OS boundaries so
+native CosmOS Ring-3 ELF that boots under Photon (default) or QEMU, persists
+its filesystem as an SPFS v1 snapshot in RDFS v2 Object 3, and verifies the
+reload in a second boot (`tools/cosmos_check.sh`, see "Executed Ring-3 gate"
+below). Slice 4p made the core storage dynamic (doubling arrays, growable
+editor); doing so exposed an upstream ABI mismatch — CosmOS `crt0_r3.S`
+zero-extended `rt_ptr_load32` where the native Asterism runtime
+sign-extends — now fixed upstream (`movslq`). This pass names and guards the OS boundaries so
 a CosmOS Ring-3 target can replace them without forking the document/editor/UI
 logic. `tools/portability_check.py` enforces the boundaries during
 `tools/check.sh`. Slice 4h moved all file create/replace/rename/delete/folder
@@ -148,7 +152,7 @@ Current report (`python3 tools/portability_check.py --report`):
 - The static audit is intentionally conservative; `--report` prints the live
   boundary inventory used when wiring a CosmOS backend.
 
-## Executed Ring-3 gate (slices 4n–4o)
+## Executed Ring-3 gate (slices 4n–4p)
 
 `tools/cosmos_check.sh` (also `tools/check.sh --cosmos`) is the executable
 CosmOS backend artifact, not just an audit:
@@ -216,8 +220,14 @@ CosmOS backend artifact, not just an audit:
      exit 0), and prints `ok sparta_cosmos_r3 (CosmOS Ring-3 headless core +
      RDFS reboot persistence gate passed)`.
 7. **Preconditions and current limits:** requires a current built
-   `deps/cosmos/build/kernel.elf` and QEMU (`QEMU=...` or PATH; KVM used when
-   `/dev/kvm` is readable/writable). The persisted unit is one whole-FS SPFS
+   `deps/cosmos/build/kernel.elf` and a VMM backend — Photon by default
+   (`COSMOS_VMM=photon`, or `auto` when the Photon binary and `/dev/kvm`
+   are available), QEMU preserved via `COSMOS_VMM=qemu` (`QEMU=...` or
+   PATH; KVM used when `/dev/kvm` is readable/writable). Slice 4p note:
+   the gate initially caught a CosmOS crt0 bug — `rt_ptr_load32`
+   zero-extended where Asterism semantics sign-extend i32 loads — which
+   the new manual-array store (negative parent sentinels) exposed as a
+   Ring-3 page fault; fixed upstream in `user/crt0_r3.S`. The persisted unit is one whole-FS SPFS
    snapshot object (≤1 MiB, 128 entries, 64 KiB files, 32 handles, no
    symlinks/perms/mtimes), not per-file RDFS objects; RDFS v2 still has no
    general path delete/list/stat, so a per-file namespace would need

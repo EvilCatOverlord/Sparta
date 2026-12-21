@@ -18,6 +18,7 @@ cp -R workspace build/test_tmp/repo_workspace
 ./build/test_store_tabs
 ./build/test_asterism
 ./build/test_jit_preview
+./build/test_nocaps
 
 ./build/sparta --probe
 

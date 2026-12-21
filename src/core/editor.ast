@@ -1,16 +1,21 @@
 ; Sparta/src/core/editor.ast
 ; Headless multiline text engine for Sparta document editing.
 ;
-; A buffer is a pointer (ed_create) to a small header:
+; A buffer is a pointer (ed_create) to a 128-byte header:
 ;   +0  len      i32   current UTF-8/ASCII byte length
 ;   +4  caret    i32   byte offset 0..len
 ;   +8  anchor   i32   selection anchor (anchor == caret when no selection)
-;   +12 cap      i32   16384 bytes
+;   +12 cap      i32   text capacity in bytes (grows on demand; 16384 initial)
 ;   +16 undo_n   i32   snapshots on undo stack
 ;   +20 redo_n   i32   snapshots on redo stack
 ;   +24 text     i64   byte storage (cap bytes)
-;   +32 undo     i64   24 snapshots, stride 16392: [len i32][caret i32][bytes]
-;   +40 redo     i64   24 snapshots, same format
+;   +32 undo     i64   undo stack: growable array of snapshot buffer ptrs
+;   +40 redo     i64   redo stack: growable array of snapshot buffer ptrs
+;   +48 undo_cap i32   undo stack slots (24 initial, doubles on demand)
+;   +52 redo_cap i32   redo stack slots
+; Each snapshot is its own allocation: [len i32][caret i32][8 reserved][bytes],
+; so snapshot cost tracks the edited text size, not a fixed stride. A buffer
+; has no fixed byte cap; growth fails only on allocation failure.
 ;
 ; All mutations snapshot the pre-edit state once, clear redo, and operate on
 ; byte offsets. ASCII text is the slice contract; newlines are byte 10.
@@ -19,14 +24,76 @@
 ; Small pointer helpers
 ; ---------------------------------------------------------------------------
 
-[F:ed_cap@5:i32:[X:16384]]
-[F:ed_snap_stride@5:i32:[X:16392]]
-[F:ed_snap_max@5:i32:[X:24]]
+[F:ed_cap@6:bp:i64:i32:[X:[C:ptr_load32:bp:12]]]
 
 [F:ed_len@5:bp:i64:i32:[X:[C:ptr_load32:bp:0]]]
 [F:ed_caret@5:bp:i64:i32:[X:[C:ptr_load32:bp:4]]]
 [F:ed_anchor@5:bp:i64:i32:[X:[C:ptr_load32:bp:8]]]
 [F:ed_text_ptr@5:bp:i64:i64:[X:[C:ptr_load64:bp:24]]]
+
+; Grow the text allocation to hold at least `need` bytes (doubling).
+; Returns 1 on success, 0 on allocation failure (buffer unchanged).
+[F:ed_ensure_cap@4:bp:i64:need:i32:i32:
+  [Seq:
+    [=:cap:[C:ptr_load32:bp:12]]
+    [I:[>=:cap:need]:[X:1]:[N:]]
+    [=:nc:[I:[==:cap:0]:16384:[*:cap:2]]]
+    [L:g:i32:0:40:
+      [I:[&:[<:nc:need]:[>:nc:0]]:[=:nc:[*:nc:2]]:[N:]]]
+    [I:[|:[<=:nc:0]:[<:nc:need]]:[X:0]:[N:]]
+    [=:nb:[C:ptr_alloc:nc]]
+    [I:[==:nb:0]:[X:0]:[N:]]
+    [=:old:[C:ptr_load64:bp:24]]
+    [=:len:[C:ptr_load32:bp:0]]
+    [I:[!=:old:0]:
+      [Seq:
+        [L:i:i32:0:len:
+          [C:ptr_store8:nb:i:[C:ptr_load8:old:i]]]]
+      [N:]]
+    [I:[!=:old:0]:[C:ptr_free:old:cap]:[N:]]
+    [C:ptr_store64:bp:24:nb]
+    [C:ptr_store32:bp:12:nc]
+    [X:1]]]
+
+; Free every snapshot on stack `which` (0 undo, 1 redo) and reset its count.
+[F:ed_clear_stack@4:bp:i64:which:i32:void:
+  [Seq:
+    [=:n:[I:[==:which:0]:[C:ptr_load32:bp:16]:[C:ptr_load32:bp:20]]]
+    [=:base:[I:[==:which:0]:[C:ptr_load64:bp:32]:[C:ptr_load64:bp:40]]]
+    [L:i:i32:0:n:
+      [Seq:
+        [=:snap:[C:ptr_load64:base:[*:i:8]]]
+        [I:[!=:snap:0]:[C:ptr_free:snap:[+:[C:ptr_load32:snap:0]:16]]:[N:]]]]
+    [I:[==:which:0]:[C:ptr_store32:bp:16:0]:[C:ptr_store32:bp:20:0]]
+    [X:]]]
+
+; Grow stack `which` to hold at least `need` snapshot pointers (doubling).
+[F:ed_grow_stack@4:bp:i64:which:i32:need:i32:i32:
+  [Seq:
+    [=:cap:[I:[==:which:0]:[C:ptr_load32:bp:48]:[C:ptr_load32:bp:52]]]
+    [I:[>=:cap:need]:[X:1]:[N:]]
+    [=:nc:[I:[==:cap:0]:24:[*:cap:2]]]
+    [L:g:i32:0:40:
+      [I:[&:[<:nc:need]:[>:nc:0]]:[=:nc:[*:nc:2]]:[N:]]]
+    [I:[|:[<=:nc:0]:[<:nc:need]]:[X:0]:[N:]]
+    [=:nb:[C:ptr_alloc:[*:nc:8]]]
+    [I:[==:nb:0]:[X:0]:[N:]]
+    [=:old:[I:[==:which:0]:[C:ptr_load64:bp:32]:[C:ptr_load64:bp:40]]]
+    [=:n:[I:[==:which:0]:[C:ptr_load32:bp:16]:[C:ptr_load32:bp:20]]]
+    [I:[!=:old:0]:
+      [Seq:
+        [L:i:i32:0:n:
+          [C:ptr_store64:nb:[*:i:8]:[C:ptr_load64:old:[*:i:8]]]]]
+      [N:]]
+    [I:[!=:old:0]:[C:ptr_free:old:[*:cap:8]]:[N:]]
+    [I:[==:which:0]:
+      [Seq:
+        [C:ptr_store64:bp:32:nb]
+        [C:ptr_store32:bp:48:nc]]
+      [Seq:
+        [C:ptr_store64:bp:40:nb]
+        [C:ptr_store32:bp:52:nc]]]
+    [X:1]]]
 
 ; ---------------------------------------------------------------------------
 ; Lifecycle and full-text access
@@ -43,18 +110,18 @@
 
 [F:ed_create@5:i64:
   [Seq:
-    [=:bp:[C:ptr_alloc:64]]
+    [=:bp:[C:ptr_alloc:128]]
     [I:[==:bp:0]:[X:0]:[N:]]
-    [L:zi:i32:0:8:[C:ptr_store64:bp:[*:zi:8]:0]]
+    [L:zi:i32:0:16:[C:ptr_store64:bp:[*:zi:8]:0]]
     [=:tx:[C:ptr_alloc:16384]]
-    [=:un:[C:ptr_alloc:393408]]
-    [=:rn:[C:ptr_alloc:393408]]
+    [=:un:[C:ptr_alloc:192]]
+    [=:rn:[C:ptr_alloc:192]]
     [I:[|:[==:tx:0]:[|:[==:un:0]:[==:rn:0]]]:
       [Seq:
         [I:[!=:tx:0]:[C:ptr_free:tx:16384]:[N:]]
-        [I:[!=:un:0]:[C:ptr_free:un:393408]:[N:]]
-        [I:[!=:rn:0]:[C:ptr_free:rn:393408]:[N:]]
-        [C:ptr_free:bp:64]
+        [I:[!=:un:0]:[C:ptr_free:un:192]:[N:]]
+        [I:[!=:rn:0]:[C:ptr_free:rn:192]:[N:]]
+        [C:ptr_free:bp:128]
         [X:0]]
       [N:]]
     [C:ptr_store32:bp:0:0]
@@ -66,53 +133,55 @@
     [C:ptr_store64:bp:24:tx]
     [C:ptr_store64:bp:32:un]
     [C:ptr_store64:bp:40:rn]
+    [C:ptr_store32:bp:48:24]
+    [C:ptr_store32:bp:52:24]
     [X:bp]]]
-
 [F:ed_destroy@5:bp:i64:void:
   [Seq:
     [I:[==:bp:0]:[X:]:[N:]]
-    [C:ptr_free:[C:ptr_load64:bp:24]:16384]
-    [C:ptr_free:[C:ptr_load64:bp:32]:393408]
-    [C:ptr_free:[C:ptr_load64:bp:40]:393408]
-    [C:ptr_free:bp:64]
+    [C:ed_clear_stack:bp:0]
+    [C:ed_clear_stack:bp:1]
+    [I:[!=:[C:ptr_load64:bp:24]:0]:[C:ptr_free:[C:ptr_load64:bp:24]:[C:ptr_load32:bp:12]]:[N:]]
+    [I:[!=:[C:ptr_load64:bp:32]:0]:[C:ptr_free:[C:ptr_load64:bp:32]:[*: [C:ptr_load32:bp:48]:8]]:[N:]]
+    [I:[!=:[C:ptr_load64:bp:40]:0]:[C:ptr_free:[C:ptr_load64:bp:40]:[*: [C:ptr_load32:bp:52]:8]]:[N:]]
+    [C:ptr_free:bp:128]
     [X:]]]
-
-; Replace buffer contents with `s`. Returns byte length or -1 if too large.
 [F:ed_set_text@5:bp:i64:s:s:i32:
   [Seq:
     [=:n:[C:len:s]]
-    [I:[>:n:16384]:[X:-1]:[N:]]
+    [I:[==:[C:ed_ensure_cap:bp:n]:0]:[X:-1]:[N:]]
     [=:tx:[C:ptr_load64:bp:24]]
     [=:sp:[C:str_ptr:s]]
     [L:i:i32:0:n:
       [C:ptr_store8:tx:i:[C:ptr_load8:sp:i]]]
+    [C:ed_clear_stack:bp:0]
+    [C:ed_clear_stack:bp:1]
     [C:ptr_store32:bp:0:n]
     [C:ptr_store32:bp:4:0]
     [C:ptr_store32:bp:8:0]
-    [C:ptr_store32:bp:16:0]
-    [C:ptr_store32:bp:20:0]
     [X:n]]]
+[F:ed_text@6:bp:i64:s:
+  [X:[C:ed_range_text:bp:0:[C:ptr_load32:bp:0]]]]
 
-; Materialize the whole buffer as a string.
-[F:ed_text@5:bp:i64:s:
+; Byte-for-byte equality with a string without materializing the buffer
+; (ed_text allocates in the process string arena; watchers poll this on
+; every tick and must not consume arena on large files).
+[F:ed_equals_str@5:bp:i64:s:s:i32:
   [Seq:
     [=:n:[C:ptr_load32:bp:0]]
+    [I:[!=:n:[C:len:s]]:[X:0]:[N:]]
     [=:tx:[C:ptr_load64:bp:24]]
-    [=:out:[Ch:]]
+    [=:sp:[C:str_ptr:s]]
+    [=:ok:1]
     [L:i:i32:0:n:
-      [=:out:[C:cat:out:[C:chr:[C:ptr_load8:tx:i]]]]]
-    [X:out]]]
-
-; ---------------------------------------------------------------------------
-; Line and column geometry
-; ---------------------------------------------------------------------------
-
+      [I:[&:[==:ok:1]:[!=:[C:ptr_load8:tx:i]:[C:ptr_load8:sp:i]]]:[=:ok:0]:[N:]]]
+    [X:ok]]]
 [F:ed_line_start_of@5:bp:i64:pos:i32:i32:
   [Seq:
     [=:tx:[C:ptr_load64:bp:24]]
     [=:p:pos]
     [I:[>:p:[C:ptr_load32:bp:0]]:[=:p:[C:ptr_load32:bp:0]]:[N:]]
-    [L:it:i32:0:16384:
+    [L:it:i32:0:p:
       [I:[>:p:0]:
         [I:[!=:[C:ptr_load8:tx:[-:p:1]]:10]:
           [=:p:[-:p:1]]
@@ -127,7 +196,7 @@
     [=:p:pos]
     [I:[<:p:0]:[=:p:0]:[N:]]
     [I:[>:p:n]:[=:p:n]:[N:]]
-    [L:it:i32:0:16384:
+    [L:it:i32:0:[-:n:p]:
       [I:[<:p:n]:
         [I:[!=:[C:ptr_load8:tx:p]:10]:
           [=:p:[+:p:1]]
@@ -192,11 +261,7 @@
   [Seq:
     [=:s:[C:ed_line_start:bp:line]]
     [=:e:[C:ed_line_end_of:bp:s]]
-    [=:tx:[C:ptr_load64:bp:24]]
-    [=:out:[Ch:]]
-    [L:i:i32:s:e:
-      [=:out:[C:cat:out:[C:chr:[C:ptr_load8:tx:i]]]]]
-    [X:out]]]
+    [X:[C:ed_range_text:bp:s:e]]]]
 
 [F:ed_is_word@5:c:i32:i32:
   [X:[I:[|:[&:[>=:c:65]:[<=:c:90]]:[|:[&:[>=:c:97]:[<=:c:122]]:[|:[&:[>=:c:48]:[<=:c:57]]:[|:[==:c:95]:[==:c:45]]]]]:1:0]]]
@@ -218,41 +283,44 @@
 
 [F:ed_push_stack@6:bp:i64:which:i32:void:
   [Seq:
-    [=:cnt:[C:ed_stack_count:bp:which]]
-    [I:[>=:cnt:24]:[X:]:[N:]]
-    [=:st:[C:ed_stack_ptr:bp:which]]
-    [=:o:[*:cnt:16392]]
+    [=:n:[C:ed_stack_count:bp:which]]
+    [I:[==:[C:ed_grow_stack:bp:which:[+:n:1]]:0]:[X:]:[N:]]
+    [=:len:[C:ptr_load32:bp:0]]
+    [=:snap:[C:ptr_alloc:[+:len:16]]]
+    [I:[==:snap:0]:[X:]:[N:]]
+    [C:ptr_store32:snap:0:len]
+    [C:ptr_store32:snap:4:[C:ptr_load32:bp:4]]
     [=:tx:[C:ptr_load64:bp:24]]
-    [=:n:[C:ptr_load32:bp:0]]
-    [C:ptr_store32:st:o:n]
-    [C:ptr_store32:st:[+:o:4]:[C:ptr_load32:bp:4]]
-    [L:i:i32:0:n:
-      [C:ptr_store8:st:[+:o:[+:8:i]]:[C:ptr_load8:tx:i]]]
-    [C:ed_set_stack_count:bp:which:[+:cnt:1]]
+    [L:i:i32:0:len:
+      [C:ptr_store8:snap:[+:i:16]:[C:ptr_load8:tx:i]]]
+    [=:base:[C:ed_stack_ptr:bp:which]]
+    [C:ptr_store64:base:[*:n:8]:snap]
+    [C:ed_set_stack_count:bp:which:[+:n:1]]
     [X:]]]
-
 [F:ed_restore_top@6:bp:i64:which:i32:void:
   [Seq:
-    [=:st:[C:ed_stack_ptr:bp:which]]
-    [=:cnt:[-:[C:ed_stack_count:bp:which]:1]]
-    [=:o:[*:cnt:16392]]
+    [=:n:[C:ed_stack_count:bp:which]]
+    [I:[<=:n:0]:[X:]:[N:]]
+    [=:base:[C:ed_stack_ptr:bp:which]]
+    [=:snap:[C:ptr_load64:base:[*:[-:n:1]:8]]]
+    [I:[==:snap:0]:[X:]:[N:]]
+    [=:slen:[C:ptr_load32:snap:0]]
+    [=:scaret:[C:ptr_load32:snap:4]]
+    [I:[==:[C:ed_ensure_cap:bp:slen]:0]:[X:]:[N:]]
     [=:tx:[C:ptr_load64:bp:24]]
-    [=:n:[C:ptr_load32:st:o]]
-    [L:i:i32:0:n:
-      [C:ptr_store8:tx:i:[C:ptr_load8:st:[+:o:[+:8:i]]]]]
-    [C:ptr_store32:bp:0:n]
-    [=:c:[C:ptr_load32:st:[+:o:4]]]
-    [I:[>:c:n]:[=:c:n]:[N:]]
-    [C:ptr_store32:bp:4:c]
-    [C:ptr_store32:bp:8:c]
-    [C:ed_set_stack_count:bp:which:cnt]
+    [L:i:i32:0:slen:
+      [C:ptr_store8:tx:i:[C:ptr_load8:snap:[+:i:16]]]]
+    [=:cc:[I:[>:scaret:slen]:slen:scaret]]
+    [C:ptr_store32:bp:0:slen]
+    [C:ptr_store32:bp:4:cc]
+    [C:ptr_store32:bp:8:cc]
+    [C:ptr_free:snap:[+:slen:16]]
+    [C:ed_set_stack_count:bp:which:[-:n:1]]
     [X:]]]
-
-; Must be called once before a mutating edit.
 [F:ed_checkpoint@7:bp:i64:void:
   [Seq:
     [C:ed_push_stack:bp:0]
-    [C:ptr_store32:bp:20:0]
+    [C:ed_clear_stack:bp:1]
     [X:]]]
 
 [F:ed_undo@7:bp:i64:i32:
@@ -349,13 +417,13 @@
     [I:[==:word:0]:
       [I:[>:p:0]:[=:p:[-:p:1]]:[N:]]
       [Seq:
-        [L:it:i32:0:16384:
+        [L:it:i32:0:[C:ptr_load32:bp:0]:
           [I:[>:p:0]:
             [I:[==:[C:ed_is_word:[C:ptr_load8:[C:ptr_load64:bp:24]:[-:p:1]]]:0]:
               [=:p:[-:p:1]]
               [N:]]
             [N:]]]
-        [L:it:i32:0:16384:
+        [L:it:i32:0:[C:ptr_load32:bp:0]:
           [I:[>:p:0]:
             [I:[!=:[C:ed_is_word:[C:ptr_load8:[C:ptr_load64:bp:24]:[-:p:1]]]:0]:
               [=:p:[-:p:1]]
@@ -377,13 +445,13 @@
     [I:[==:word:0]:
       [I:[<:p:n]:[=:p:[+:p:1]]:[N:]]
       [Seq:
-        [L:it:i32:0:16384:
+        [L:it:i32:0:[C:ptr_load32:bp:0]:
           [I:[<:p:n]:
             [I:[!=:[C:ed_is_word:[C:ptr_load8:[C:ptr_load64:bp:24]:p]]:0]:
               [=:p:[+:p:1]]
               [N:]]
             [N:]]]
-        [L:it:i32:0:16384:
+        [L:it:i32:0:[C:ptr_load32:bp:0]:
           [I:[<:p:n]:
             [I:[==:[C:ed_is_word:[C:ptr_load8:[C:ptr_load64:bp:24]:p]]:0]:
               [=:p:[+:p:1]]
@@ -462,13 +530,10 @@
 [F:ed_insert_str@8:bp:i64:s:s:i32:
   [Seq:
     [=:n:[C:len:s]]
-    [I:[>:n:16384]:[X:0]:[N:]]
-    [=:oldlen:[C:ptr_load32:bp:0]]
-    [I:[>:oldlen:16384]:[X:0]:[N:]]
     [C:ed_checkpoint:bp]
     [C:ed_delete_selection:bp]
     [=:len:[C:ptr_load32:bp:0]]
-    [I:[>:[+:len:n]:16384]:[X:0]:[N:]]
+    [I:[==:[C:ed_ensure_cap:bp:[+:len:n]]:0]:[X:0]:[N:]]
     [=:at:[C:ptr_load32:bp:4]]
     [=:tx:[C:ptr_load64:bp:24]]
     ; Shift tail right by n (backwards).
@@ -484,6 +549,28 @@
     [C:ptr_store32:bp:8:[+:at:n]]
     [X:1]]]
 
+; Recursive range builder: split the range in half and concatenate, so a
+; long range costs O(n log n) arena bytes instead of the O(n^2) of building
+; it one character at a time. Leaves of <=64 bytes are built directly.
+[F:ed_range_rec@4:bp:i64:a:i32:b:i32:s:
+  [Seq:
+    [=:lo:a]
+    [=:hi:b]
+    [=:n:[C:ptr_load32:bp:0]]
+    [I:[<:lo:0]:[=:lo:0]:[N:]]
+    [I:[>:hi:n]:[=:hi:n]:[N:]]
+    [I:[>=:lo:hi]:[X:[Ch:]]:[N:]]
+    [I:[<=:[-:hi:lo]:64]:
+      [Seq:
+        [=:tx:[C:ptr_load64:bp:24]]
+        [=:out:[Ch:]]
+        [L:i:i32:lo:hi:
+          [=:out:[C:cat:out:[C:chr:[C:ptr_load8:tx:i]]]]]
+        [X:out]]
+      [Seq:
+        [=:m:[/:[+:lo:hi]:2]]
+        [X:[C:cat:[C:ed_range_rec:bp:lo:m]:[C:ed_range_rec:bp:m:hi]]]]]]]
+
 [F:ed_range_text@5:bp:i64:start:i32:end:i32:s:
   [Seq:
     [=:a:start]
@@ -492,11 +579,7 @@
     [I:[<:a:0]:[=:a:0]:[N:]]
     [I:[>:b:n]:[=:b:n]:[N:]]
     [I:[>=:a:b]:[X:[Ch:]]:[N:]]
-    [=:tx:[C:ptr_load64:bp:24]]
-    [=:out:[Ch:]]
-    [L:i:i32:a:b:
-      [=:out:[C:cat:out:[C:chr:[C:ptr_load8:tx:i]]]]]
-    [X:out]]]
+    [X:[C:ed_range_rec:bp:a:b]]]]
 
 ; Insert a newline plus the leading spaces of the caret's current line.
 [F:ed_enter_auto@9:bp:i64:i32:
@@ -505,7 +588,7 @@
     [=:ls:[C:ed_line_start_of:bp:c]]
     [=:tx:[C:ptr_load64:bp:24]]
     [=:n:0]
-    [L:it:i32:0:16384:
+    [L:it:i32:0:c:
       [I:[<:[+:ls:n]:c]:
         [I:[==:[C:ptr_load8:tx:[+:ls:n]]:32]:
           [=:n:[+:n:1]]
@@ -612,7 +695,7 @@
     [=:res:-1]
     [=:stop:0]
     [=:i:hi]
-    [L:step:i32:0:16384:
+    [L:step:i32:0:[+:hi:1]:
       [I:[&:[==:stop:0]:[>=:i:0]]:
         [Seq:
           [=:ok:1]
@@ -639,7 +722,7 @@
     [=:cnt:0]
     [=:pos:0]
     [=:stop:0]
-    [L:it:i32:0:16384:
+    [L:it:i32:0:[+:[C:ptr_load32:bp:0]:1]:
       [I:[==:stop:0]:
         [Seq:
           [=:m:[C:ed_find_from:bp:needle:pos]]

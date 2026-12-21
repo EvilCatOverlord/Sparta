@@ -1125,3 +1125,70 @@ and MSDF typography so code and prose stop sharing the HUD pixel font.
   mtimes, crash-consistency beyond the single atomic TXG commit, or RDFS
   path namespace mapping; every `fsync_path` writes the whole snapshot;
   compiler jobs, UI/presentation, clipboard/IME and themes remain Linux-side.
+
+## 31. Slice-4p uncapped dynamic storage (no artificial limits)
+
+The founding requirement is *unlimited* documents, tabs, nesting, and page
+size (a 300+ document account must load whole). Slice 4p removes every
+artificial storage cap properly — dynamic arrays, not bigger constants —
+while keeping deliberate budget/display gates (compiler ≤16 KiB, preview
+first-16 KiB display, hub top-64 ranked hits, overlay pools) documented as
+such.
+
+- **Store (`src/core/store.ast`):** fixed `[R:sp_tabs:512]` / `[R:sp_docs:64]`
+  regions replaced by doubling `ptr_alloc` arrays owned by `SpState`
+  (`docs`/`tabs`/`hits` pointers + capacities; SpTab stride 64, SpDoc/SpHit
+  stride 32). ~180 typed-region accesses became inline `ptr_load/store`
+  with `sp_as_str` (typed-region roundtrip) for string reads and `str_ptr`
+  for writes. Growable Asterism regions were evaluated and rejected for
+  the store (writes outside an active scope fault; `region_alloc` bases do
+  not match dense indices after deletes/resets). `sp_reset` frees arrays.
+  `sp_save_doc` now streams manifest pieces to the temp file
+  (`sp_fd_put`) instead of concatenating the whole manifest in the string
+  arena (O(manifest²) arena bytes capped tab counts in practice), and
+  `sp_write_file_buf` writes raw buffers atomically for editor autosave.
+- **Search (`src/core/search.ast`):** dynamic top-K hit array
+  (`sp_ensure_hits` sizes it to the caller's limit; insertion is top-K
+  against the live capacity). The hub still requests/renders the top 64.
+- **Editor (`src/core/editor.ast`):** 128-byte header with growable text
+  (`ed_ensure_cap`, doubling) and growable undo/redo snapshot-pointer
+  stacks; snapshots are variable-size allocations
+  (`[len][caret][8 reserved][bytes]`). Range/line/full-text extraction is
+  divide-and-conquer (`ed_range_rec`, ≤64-byte leaves) instead of
+  per-character concatenation, and `ed_equals_str` compares buffer-directly
+  so watchers never materialize large buffers in the arena.
+- **App (`src/app.ast`):** repository listings moved from the
+  newline-joined `rentries` string (per-insert rebuilds exhausted the
+  arena; scan gates capped flat at 48 / tree at 120 entries) to a growable
+  entry-pointer array with parallel is-dir flags (insert compares stored
+  flags; `spa_repo_entries_str` materializes the old format only for
+  tests). Tree scans no longer descend symlinked directories. Files of
+  any size open editable (the >64 KiB reject and 16–64 KiB read-only
+  preview are gone); repo autosave writes the editor buffer directly;
+  watcher adoption uses `ed_equals_str`; word-at reads buffer bytes
+  directly. Remaining fixed loops became len/count-driven (workspace sig,
+  preview renderers, chunk counting via division, unique-name probing,
+  repo dir scans).
+- **Proof (`tests/test_nocaps.ast` + repo UI section 12):** creates 320
+  documents and a 600-deep tab chain, reloads from disk, verifies depth
+  599, retains 400 search hits, deep-title top hit, and edits/saves/
+  reloads a 160 KiB page byte-for-byte; repository flat listing grows by
+  150 files and tree by a populated subdirectory beyond the old caps.
+- **Upstream fix exposed:** the manual arrays store negative i32 sentinels
+  (parent = −1) read back via `ptr_load32`. CosmOS `crt0_r3.S`
+  zero-extended `rt_ptr_load32` (`movl`) where the native Asterism runtime
+  sign-extends (`movsxd`), turning −1 into 4294967295 and crashing the
+  Ring-3 gate in `sp_chain_depth`. CosmOS upstream now uses `movslq`;
+  the two-boot gate passes again.
+- **Verification:** `tools/check.sh --gpu` passes (6 headless suites +
+  `test_nocaps`, UI/repo UI tests, portability, 23 GPU frames; 10 tracked
+  screenshots refreshed for JIT Run/GUI buttons and the updated repo
+  sidebar copy, the rest pixel-identical), live Wayland smokes exit 0
+  (hub dark, repo launch, light), and `tools/cosmos_check.sh` passes the
+  two-boot RDFS persistence gate (Photon by default, QEMU preserved).
+- **Debt:** CosmOS runtime FS/SPFS caps (128 entries, 1 MiB snapshot,
+  64 KiB files) remain and need a dynamic-FS follow-up before the core can
+  hold 320 docs on CosmOS; hub/sidebar render retained nodes for every
+  document/tab (virtualization deferred); `ed_range_text` on huge ranges
+  is O(n log n) arena allocations, and Nebula clipboard paste internally
+  caps at 32767 bytes.
