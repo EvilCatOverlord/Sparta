@@ -6,6 +6,8 @@
 ;   +4  entries[32], stride 12: line i32, col i32, code i32
 ;       code 1 = unmatched closing bracket
 ;       code 2 = unclosed opening bracket
+;       code 3 = ERR:UNKNOWN_OP, operator glued to operand ([<delta:...])
+;       code 4 = unknown op [Cont] (not implemented)
 ;
 ; Bracket stack with ';' line comments ignored. Runs on every edit/preview
 ; rebuild without spawning a compiler; authoritative asterism-s2 phase/type
@@ -22,6 +24,39 @@
   [Seq:
     [I:[!=:rp:0]:[C:ptr_free:rp:512]:[N:]]
     [X:]]]
+
+; Classify the bracket head at src[i] == '['. Returns 0 (fine), 3 (glued
+; operator, mirrors Asterism checker_op_glued + UNKNOWN_OP: head token
+; len>1, first char an operator char, second char not '*' (fold form),
+; token not in {<=,>=,==,!=,<<,>>}; negative literals exempt), or 4 ([Cont]).
+[F:ast_head_code@3:src:s:i:i32:i32:
+  [Seq:
+    [=:t:[+:i:1]]
+    [=:tl:0]
+    [=:n:[C:len:src]]
+    [L:q:i32:0:256:
+      [Seq:
+        [I:[>=:t:n]:[Break]:[N:]]
+        [=:ch:[C:byte:src:t]]
+        [I:[|:[==:ch:91]:[|:[==:ch:93]:[|:[==:ch:58]:[|:[==:ch:59]:[|:[==:ch:10]:[|:[==:ch:13]:[|:[==:ch:32]:[==:ch:9]]]]]]]]:[Break]:[N:]]
+        [=:t:[+:t:1]]
+        [=:tl:[+:tl:1]]]]
+    [I:[&:[==:tl:4]:[&:[==:[C:byte:src:[+:i:1]]:67]:[&:[==:[C:byte:src:[+:i:2]]:111]:[&:[==:[C:byte:src:[+:i:3]]:110]:[==:[C:byte:src:[+:i:4]]:116]]]]]:[X:4]:[N:]]
+    [I:[<=:tl:1]:[X:0]:[N:]]
+    [=:c0:[C:byte:src:[+:i:1]]]
+    [=:c1:[C:byte:src:[+:i:2]]]
+    [I:[==:c1:42]:[X:0]:[N:]]
+    [I:[&:[==:c0:45]:[|:[&:[>=:c1:48]:[<=:c1:57]]:[==:c1:46]]]:[X:0]:[N:]]
+    [I:[|:[==:c0:60]:[|:[==:c0:62]:[|:[==:c0:61]:[|:[==:c0:33]:[|:[==:c0:38]:[|:[==:c0:124]:[|:[==:c0:126]:[|:[==:c0:94]:[|:[==:c0:43]:[|:[==:c0:45]:[|:[==:c0:42]:[|:[==:c0:47]:[==:c0:37]]]]]]]]]]]]]:[N:]:[X:0]]
+    [I:[==:tl:2]:
+      [Seq:
+        [I:[&:[==:c0:60]:[|:[==:c1:61]:[==:c1:60]]]:[X:0]:[N:]]
+        [I:[&:[==:c0:62]:[|:[==:c1:61]:[==:c1:62]]]:[X:0]:[N:]]
+        [I:[&:[==:c0:61]:[==:c1:61]]:[X:0]:[N:]]
+        [I:[&:[==:c0:33]:[==:c1:61]]:[X:0]:[N:]]
+        [X:3]]
+      [N:]]
+    [X:3]]]
 
 [F:ast_add@3:rp:i64:line:i32:col:i32:code:i32:void:
   [Seq:
@@ -63,7 +98,9 @@
                       [C:ptr_store32:st:[*:sp:8]:line]
                       [C:ptr_store32:st:[+:[:*:sp:8]:4]:col]
                       [=:sp:[+:sp:1]]]
-                    [N:]]]
+                    [N:]]
+                  [=:hc:[C:ast_head_code:src:i]]
+                  [I:[!=:hc:0]:[C:ast_add:rp:line:col:hc]:[N:]]]
                 [N:]]
               [I:[==:c:93]:
                 [Seq:
@@ -103,6 +140,8 @@
     [=:c:[C:ptr_load32:rp:[+:12:[*:i:12]]]]
     [I:[==:c:1]:[X:[Ch:\117\110\109\97\116\99\104\101\100\32\99\108\111\115\105\110\103\32\98\114\97\99\107\101\116]]:[N:]]
     [I:[==:c:2]:[X:[Ch:\117\110\99\108\111\115\101\100\32\111\112\101\110\105\110\103\32\98\114\97\99\107\101\116]]:[N:]]
+    [I:[==:c:3]:[X:[Ch:\117\110\107\110\111\119\110\32\111\112\101\114\97\116\111\114\32\40\109\105\115\115\105\110\103\32\39\58\39\32\115\101\112\97\114\97\116\111\114\63\41]]:[N:]]
+    [I:[==:c:4]:[X:[Ch:\117\110\107\110\111\119\110\32\111\112\32\91\67\111\110\116\93\32\40\110\111\116\32\105\109\112\108\101\109\101\110\116\101\100\41]]:[N:]]
     [X:]]]
 
 ; ---- Compiler log parsing -------------------------------------------------
