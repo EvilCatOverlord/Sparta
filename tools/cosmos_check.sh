@@ -4,7 +4,12 @@
 # Requires:
 #   deps/cosmos/build/kernel.elf   (built from current CosmOS sources, including
 #                                   the blocking-wait fix in nvme_boot_exec.ast)
-#   QEMU env or PATH (qemu-system-x86_64; KVM optional)
+#   A VMM backend selected by COSMOS_VMM:
+#     qemu   - QEMU env or PATH (qemu-system-x86_64; KVM optional)
+#     photon - ../Photon/build/photon (or $PHOTON; needs /dev/kvm rw).
+#              Photon snapshot-copies the NVMe image per boot, so boot2
+#              is fed boot1's snapshot copy to preserve RDFS Object 3
+#              writes across the two boots.
 # The ELF is compiled with upstream AsterismLang --emit-ring0-object, linked
 # with CosmOS user/crt0_r3.S + the Sparta ring-3 runtime shim, written as
 # Object 2 of an RDFS v2 NVMe image with upstream mkrdfs (Object 3 is the
@@ -18,10 +23,34 @@ cd "$ROOT"
 CC="$ROOT/deps/asterism/bin/asterism-s2"
 COSMOS="$ROOT/deps/cosmos"
 QEMU_BIN="${QEMU:-qemu-system-x86_64}"
+PHOTON_BIN="${PHOTON:-$ROOT/../Photon/build/photon}"
 KERNEL="$COSMOS/build/kernel.elf"
+VMM="${COSMOS_VMM:-auto}"
+# Default: Photon when available (built + /dev/kvm rw), else QEMU.
+# Confirmed stable 2026-12-20: two consecutive full two-boot passes.
+if [ "$VMM" = auto ]; then
+  if [ -x "$PHOTON_BIN" ] && [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+    VMM=photon
+  else
+    VMM=qemu
+  fi
+fi
 
-if ! command -v "$QEMU_BIN" >/dev/null 2>&1 && [ ! -x "$QEMU_BIN" ]; then
-  echo "sparta_cosmos_r3: QEMU not found (set QEMU=/path/to/qemu-system-x86_64)" >&2
+if [ "$VMM" = photon ]; then
+  if [ ! -x "$PHOTON_BIN" ]; then
+    echo "sparta_cosmos_r3: Photon not found at $PHOTON_BIN (build it first: make -C ../Photon, or set PHOTON=/path/to/photon)" >&2
+    exit 2
+  fi
+  if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
+    echo "sparta_cosmos_r3: Photon needs /dev/kvm readable+writable" >&2
+    exit 2
+  fi
+elif [ "$VMM" != qemu ]; then
+  echo "sparta_cosmos_r3: unknown COSMOS_VMM=$VMM (want photon|qemu|auto)" >&2
+  exit 2
+fi
+if [ "$VMM" = qemu ] && ! command -v "$QEMU_BIN" >/dev/null 2>&1 && [ ! -x "$QEMU_BIN" ]; then
+  echo "sparta_cosmos_r3: QEMU not found (set QEMU=/path/to/qemu-system-x86_64, or COSMOS_VMM=photon)" >&2
   exit 2
 fi
 if [ ! -x "$CC" ]; then
@@ -70,12 +99,49 @@ fi
 boot_once() {
   label="$1"
   marker="$2"
+  img="${3:-$OUT/sparta_boot.img}"
+  if [ "$VMM" = photon ]; then
+    # Photon: per-boot outdir; guest serial in $pout/serial.log, host
+    # stdout/journal in $log. Exit 1 conflates guest success
+    # (isa-debug-exit 0 -> (0<<1)|1) with host setup failure, so the
+    # PHOTON FAIL guard + marker greps carry the verdict.
+    pout="$OUT/photon-$label"
+    log="$OUT/photon-$label.log"
+    slog="$pout/serial.log"
+    set +e
+    timeout -k 2 "${COSMOS_TIMEOUT:-60}" "$PHOTON_BIN" boot \
+      --kernel "$OUT/kernel-nvbt.elf" --cmdline kernel-nvbt.elf \
+      --cpus 4 --mem-mb 128 --nvme "$img" --outdir "$pout" \
+      --timeout "${COSMOS_TIMEOUT:-60}" \
+      > "$log" 2>&1
+    prc=$?
+    set -e
+    if [ "$prc" -ne 1 ] || grep -aq "PHOTON FAIL" "$log" || [ ! -f "$slog" ]; then
+      tail -40 "$log" >&2 || true
+      tail -40 "$slog" >&2 || true
+      echo "FAIL sparta_cosmos_r3 $label photon_exit=$prc" >&2
+      exit 1
+    fi
+    if ! grep -aqF "[ASTR-K94] nvme_rdfs_boot_exec=OK" "$slog"; then
+      tail -40 "$slog" >&2 || true
+      echo "FAIL sparta_cosmos_r3 $label missing_k94_gate" >&2
+      exit 1
+    fi
+    if ! grep -aqF "[SPARTA-R3] core_ok=1" "$slog" ||
+       ! grep -aqF "$marker" "$slog" ||
+       grep -aqF "core_FAIL" "$slog"; then
+      tail -60 "$slog" >&2 || true
+      echo "FAIL sparta_cosmos_r3 $label core_checks" >&2
+      exit 1
+    fi
+    return 0
+  fi
   log="$OUT/qemu-$label.log"
   set +e
   timeout "${COSMOS_TIMEOUT:-60}" "$QEMU_BIN" "${KVM_ARGS[@]}" \
     -machine q35,kernel-irqchip=split -device intel-iommu -smp 4 -m 128M -net none \
     -kernel "$OUT/kernel-nvbt.elf" \
-    -drive "file=$OUT/sparta_boot.img,format=raw,if=none,id=nvme0" \
+    -drive "file=$img,format=raw,if=none,id=nvme0" \
     -device "nvme,serial=COSMOSNVME0,drive=nvme0" \
     -nographic -no-reboot -device isa-debug-exit,iobase=0xf4,iosize=0x04 \
     > "$log" 2>&1
@@ -104,5 +170,11 @@ boot_once() {
 # Boot 1 (fresh image): creates workspace, saves through RDFS Object 3, logs new_ok.
 boot_once boot1 "[SPARTA-R3] new_ok=1"
 # Boot 2 (same NVMe image, fresh process): loads Object 3 from RDFS and logs reload_ok.
-boot_once boot2 "[SPARTA-R3] reload_ok=1"
+# QEMU writes the image in place; Photon snapshot-copies per boot, so
+# boot2 consumes boot1's snapshot copy (which carries the Object 3 writes).
+if [ "$VMM" = photon ]; then
+  boot_once boot2 "[SPARTA-R3] reload_ok=1" "$OUT/photon-boot1/nvme-snapshot.img"
+else
+  boot_once boot2 "[SPARTA-R3] reload_ok=1"
+fi
 echo "ok sparta_cosmos_r3 (CosmOS Ring-3 headless core + RDFS reboot persistence gate passed)"
