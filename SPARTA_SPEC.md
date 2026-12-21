@@ -877,12 +877,13 @@ repository mode on launch via `spa_repo_open`.
       moves `rpath = par`, clears rfile/lmsg/modal/modal string, sets modal=0,
       editing=0, save_state=0, resets check state, reloads `spa_repo_list`
       for the parent and returns 1.
-    Folder rename/delete act on the **currently open folder**, not on a
-    selected row; folder delete is recursive (`spa_rm_r`, symlinks
-    unlinked never followed). `spa_build_repo` renders
+    Folder rename/delete act on the **currently open folder** or on a
+    listing row (per-row Rename/Delete buttons set the `rowtgt` context
+    that the same sheets/handlers consume); folder delete is recursive
+    (`spa_rm_r`, symlinks unlinked never followed). `spa_build_repo` renders
     sheets 10/11/12 via early return just like 7/8/9.
-  Only the currently open file or current folder can be renamed/deleted;
-  row-level actions and multi-select are not implemented.
+  Rename/delete act on the open file/folder or on a listing row (row
+  buttons, slice 4v); multi-select is not implemented.
 - **Tree/filter interactions and focus:** opening a folder from either view
   clears `rfilter`, sets `ap+240=0` and lists its flat contents; opening a
   file keeps the current tree/filter so `Files` (action 34) returns to the
@@ -979,8 +980,8 @@ repository mode on launch via `spa_repo_open`.
   run only in modes 1 and 0.
 - **Back to Hub:** sidebar action 3 clears mode/editing and returns to the
   document hub; repository browsing never copies files into the workspace.
-- **Known limits:** rename/delete operate on the currently open regular file
-  or current folder only (no row action menu or multi-select); folder delete
+- **Known limits:** rename/delete operate on the open file/folder or a
+  single listing row (no multi-select); folder delete
   is recursive and the repository root is protected; folder actions are
   hidden/disabled at the root and `Up` stops at the root; the filter is a
   120-byte case-insensitive substring (no glob/regex); binary-looking files
@@ -1551,8 +1552,8 @@ By explicit user direction AI waits until the app is largely complete.
    have no entry caps (dynamic entry array, window-virtualized rendering
    since slice 4t; symlinked directories are listed but not descended);
    filter is a 120-byte ASCII case-insensitive substring
-   (no glob/regex); rename/delete operate only on the currently open regular
-   file or current folder (no row action menu or multi-select) and use
+   (no glob/regex); rename/delete operate on the open file/folder or a
+   single listing row (no multi-select) and use
    native `rename`/`unlink`/`rmdir`; folder delete is recursive and the
    repository root cannot be renamed/deleted (`Up` stops there); files of
    any size edit (preview displays the first 16 KiB); binary files can

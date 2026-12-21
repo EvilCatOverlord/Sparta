@@ -23,7 +23,7 @@
 [Import:core/asterism_check.ast]
 [Import:jit_preview.ast]
 
-[D:SpaStrings:[query:s][modal:s][ws:s][tpath:s][wssig:s][rpath:s][rentries:s][rfile:s][clip:s][lmsg:s][ldiag:s][rroot:s][rfilter:s][find:s][guisrc:s]]
+[D:SpaStrings:[query:s][modal:s][ws:s][tpath:s][wssig:s][rpath:s][rentries:s][rfile:s][clip:s][lmsg:s][ldiag:s][rroot:s][rfilter:s][find:s][guisrc:s][rowtgt:s]]
 [R:spa_strings:1:SpaStrings]
 
 ; App pointer layout (512 bytes):
@@ -3557,9 +3557,31 @@
         [C:spa_repo_list:ap]
         [X:1]]]]]
 
-[F:spa_repo_rename_file@20:ap:i64:i32:
+; Row-action target: the listing row chosen by Rename/Delete buttons
+; (rowtgt), falling back to the open file/folder context.
+; Open the rename/delete sheet for listing row `ei` (actions 60/61):
+; sets rowtgt to the entry's full path and selects the file/folder sheet.
+[F:spa_repo_row_act@24:ap:i64:ei:i32:del:i32:void:
   [Seq:
-    [=:old:[.:rfile:[M:spa_strings:0]]]
+    [=:nm:[C:spa_repo_entry:ap:ei]]
+    [I:[==:[C:len:nm]:0]:[X:]:[N:]]
+    [=:full:[C:spa_path_join:[.:rpath:[M:spa_strings:0]]:nm]]
+    [=:st:[C:stat_mode:full:0]]
+    [I:[<:st:0]:[X:]:[N:]]
+    [=:isd:[I:[==:[&:st:61440]:16384]:1:0]]
+    [=:[.:rowtgt:[M:spa_strings:0]]:full]
+    [=:[.:lmsg:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:modal:[M:spa_strings:0]]:[C:spa_path_base:full]]
+    [C:ptr_store32:ap:136:[I:[==:del:1]:[I:[==:isd:1]:12:9]:[I:[==:isd:1]:11:8]]]
+    [X:]]]
+
+[F:spa_repo_pick@18:ap:i64:fallback:s:s:
+  [X:[I:[>:[C:len:[.:rowtgt:[M:spa_strings:0]]]:0]:[.:rowtgt:[M:spa_strings:0]]:fallback]]]
+
+[F:spa_repo_rename_file@21:ap:i64:i32:
+  [Seq:
+    [=:old:[C:spa_repo_pick:ap:[.:rfile:[M:spa_strings:0]]]]
+    [=:wasrow:[I:[>:[C:len:[.:rowtgt:[M:spa_strings:0]]]:0]:1:0]]
     [I:[==:[C:len:old]:0]:[X:0]:[N:]]
     [=:name:[.:modal:[M:spa_strings:0]]]
     [=:err:[C:spa_repo_name_err:name]]
@@ -3573,6 +3595,7 @@
       [Seq:
         [=:[.:lmsg:[M:spa_strings:0]]:[Ch:]]
         [=:[.:modal:[M:spa_strings:0]]:[Ch:]]
+        [=:[.:rowtgt:[M:spa_strings:0]]:[Ch:]]
         [C:ptr_store32:ap:136:0]
         [X:1]]
       [N:]]
@@ -3589,19 +3612,25 @@
         [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\117\110\97\98\108\101\32\116\111\32\114\101\110\97\109\101\32\102\105\108\101]]
         [X:0]]
       [N:]]
-    [=:[.:rfile:[M:spa_strings:0]]:np]
+    [I:[==:wasrow:0]:
+      [Seq:
+        [=:[.:rfile:[M:spa_strings:0]]:np]
+        [C:ptr_store64:ap:232:[C:spa_repo_file_sig:np]]
+        [C:spa_repo_reset_check:ap]
+        [=:sz:[C:stat_size:np:0]]
+        [I:[&:[C:spa_repo_ast:ap]:[<=:sz:16384]]:[C:spa_compile_check:ap]:[N:]]]
+      [N:]]
+    [=:[.:rowtgt:[M:spa_strings:0]]:[Ch:]]
     [=:[.:lmsg:[M:spa_strings:0]]:[Ch:]]
     [=:[.:modal:[M:spa_strings:0]]:[Ch:]]
     [C:ptr_store32:ap:136:0]
-    [C:ptr_store64:ap:232:[C:spa_repo_file_sig:np]]
-    [C:spa_repo_reset_check:ap]
-    [=:sz:[C:stat_size:np:0]]
-    [I:[&:[C:spa_repo_ast:ap]:[<=:sz:16384]]:[C:spa_compile_check:ap]:[N:]]
+    [I:[==:wasrow:1]:[C:spa_repo_list:ap]:[N:]]
     [X:1]]]
 
 [F:spa_repo_delete_file@21:ap:i64:i32:
   [Seq:
-    [=:old:[.:rfile:[M:spa_strings:0]]]
+    [=:old:[C:spa_repo_pick:ap:[.:rfile:[M:spa_strings:0]]]]
+    [=:wasrow:[I:[>:[C:len:[.:rowtgt:[M:spa_strings:0]]]:0]:1:0]]
     [I:[==:[C:len:old]:0]:[X:0]:[N:]]
     [=:rr:[C:spa_rm_one:old]]
     [I:[==:rr:0]:
@@ -3609,13 +3638,17 @@
         [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\117\110\97\98\108\101\32\116\111\32\100\101\108\101\116\101\32\102\105\108\101]]
         [X:0]]
       [N:]]
-    [=:[.:rfile:[M:spa_strings:0]]:[Ch:]]
+    [I:[==:wasrow:0]:
+      [Seq:
+        [=:[.:rfile:[M:spa_strings:0]]:[Ch:]]
+        [C:spa_repo_reset_check:ap]]
+      [N:]]
+    [=:[.:rowtgt:[M:spa_strings:0]]:[Ch:]]
     [=:[.:lmsg:[M:spa_strings:0]]:[Ch:]]
     [=:[.:modal:[M:spa_strings:0]]:[Ch:]]
     [C:ptr_store32:ap:136:0]
     [C:ptr_store32:ap:124:0]
     [C:ptr_store32:ap:144:0]
-    [C:spa_repo_reset_check:ap]
     [C:spa_repo_list:ap]
     [X:1]]]
 
@@ -3858,7 +3891,8 @@
 
 [F:spa_repo_rename_folder@21:ap:i64:i32:
   [Seq:
-    [=:old:[.:rpath:[M:spa_strings:0]]]
+    [=:old:[C:spa_repo_pick:ap:[.:rpath:[M:spa_strings:0]]]]
+    [=:wasrow:[I:[>:[C:len:[.:rowtgt:[M:spa_strings:0]]]:0]:1:0]]
     [I:[C:streq:old:[.:rroot:[M:spa_strings:0]]]:
       [Seq:
         [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\99\97\110\110\111\116\32\114\101\110\97\109\101\32\116\104\101\32\114\101\112\111\115\105\116\111\114\121\32\114\111\111\116]]
@@ -3876,6 +3910,7 @@
       [Seq:
         [=:[.:lmsg:[M:spa_strings:0]]:[Ch:]]
         [=:[.:modal:[M:spa_strings:0]]:[Ch:]]
+        [=:[.:rowtgt:[M:spa_strings:0]]:[Ch:]]
         [C:ptr_store32:ap:136:0]
         [X:1]]
       [N:]]
@@ -3897,7 +3932,8 @@
         [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\117\110\97\98\108\101\32\116\111\32\114\101\110\97\109\101\32\102\111\108\100\101\114]]
         [X:0]]
       [N:]]
-    [=:[.:rpath:[M:spa_strings:0]]:np]
+    [I:[==:wasrow:0]:[=:[.:rpath:[M:spa_strings:0]]:np]:[N:]]
+    [=:[.:rowtgt:[M:spa_strings:0]]:[Ch:]]
     [=:[.:rfile:[M:spa_strings:0]]:[Ch:]]
     [=:[.:lmsg:[M:spa_strings:0]]:[Ch:]]
     [=:[.:modal:[M:spa_strings:0]]:[Ch:]]
@@ -3910,7 +3946,8 @@
 
 [F:spa_repo_delete_folder@21:ap:i64:i32:
   [Seq:
-    [=:cur:[.:rpath:[M:spa_strings:0]]]
+    [=:cur:[C:spa_repo_pick:ap:[.:rpath:[M:spa_strings:0]]]]
+    [=:wasrow:[I:[>:[C:len:[.:rowtgt:[M:spa_strings:0]]]:0]:1:0]]
     [I:[C:streq:cur:[.:rroot:[M:spa_strings:0]]]:
       [Seq:
         [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\99\97\110\110\111\116\32\100\101\108\101\116\101\32\116\104\101\32\114\101\112\111\115\105\116\111\114\121\32\114\111\111\116]]
@@ -3928,7 +3965,8 @@
         [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\117\110\97\98\108\101\32\116\111\32\100\101\108\101\116\101\32\102\111\108\100\101\114]]
         [X:0]]
       [N:]]
-    [=:[.:rpath:[M:spa_strings:0]]:par]
+    [I:[==:wasrow:0]:[=:[.:rpath:[M:spa_strings:0]]:par]:[N:]]
+    [=:[.:rowtgt:[M:spa_strings:0]]:[Ch:]]
     [=:[.:rfile:[M:spa_strings:0]]:[Ch:]]
     [=:[.:lmsg:[M:spa_strings:0]]:[Ch:]]
     [=:[.:modal:[M:spa_strings:0]]:[Ch:]]
@@ -3964,6 +4002,7 @@
     [=:[.:rpath:[M:spa_strings:0]]:p]
     [=:[.:rroot:[M:spa_strings:0]]:p]
     [=:[.:rfilter:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:rowtgt:[M:spa_strings:0]]:[Ch:]]
     [C:ptr_store32:ap:240:0]
     [C:ptr_store32:ap:464:0]
     [C:ptr_store32:ap:264:0]
@@ -4204,7 +4243,7 @@
     [C:spa_style_card:ap:card]
     [C:spa_label:ap:card:[Ch:\68\69\76\69\84\69\32\70\79\76\68\69\82]:10.0:1:0.0:16.0:8]
     [C:spa_label:ap:card:[Ch:\68\101\108\101\116\101\32\116\104\105\115\32\102\111\108\100\101\114\63]:24.0:1:0.0:36.0:1]
-    [C:spa_label:ap:card:[C:cat:[Ch:\70\79\76\68\69\82\32]:[C:spa_path_base:[.:rpath:[M:spa_strings:0]]]]:16.0:1:0.0:24.0:2]
+    [C:spa_label:ap:card:[C:cat:[Ch:\70\79\76\68\69\82\32]:[C:spa_path_base:[C:spa_repo_pick:ap:[.:rpath:[M:spa_strings:0]]]]]:16.0:1:0.0:24.0:2]
     [C:spa_emit_wrapped:ap:card:[Ch:\84\104\101\32\102\111\108\100\101\114\32\97\110\100\32\101\118\101\114\121\116\104\105\110\103\32\105\110\115\105\100\101\32\105\116\32\97\114\101\32\112\101\114\109\97\110\101\110\116\108\121\32\114\101\109\111\118\101\100\32\102\114\111\109\32\100\105\115\107\46\32\84\104\101\32\98\114\111\119\115\101\114\32\114\101\116\117\114\110\115\32\116\111\32\105\116\115\32\112\97\114\101\110\116\46]:12.0:86:19.0:0:0:2]
     [=:row:[C:acc_panel:ui:card:1:1:0.0:0:40.0:0.0:10.0]]
     [C:spa_style_clear:ap:row]
@@ -4272,7 +4311,7 @@
     [C:spa_style_card:ap:card]
     [C:spa_label:ap:card:[Ch:\68\69\76\69\84\69\32\70\73\76\69]:10.0:1:0.0:16.0:8]
     [C:spa_label:ap:card:[Ch:\68\101\108\101\116\101\32\116\104\105\115\32\102\105\108\101\63]:24.0:1:0.0:36.0:1]
-    [C:spa_label:ap:card:[C:cat:[Ch:\70\73\76\69\32]:[C:spa_path_base:[.:rfile:[M:spa_strings:0]]]]:16.0:1:0.0:24.0:2]
+    [C:spa_label:ap:card:[C:cat:[Ch:\70\73\76\69\32]:[C:spa_path_base:[C:spa_repo_pick:ap:[.:rfile:[M:spa_strings:0]]]]]:16.0:1:0.0:24.0:2]
     [C:spa_emit_wrapped:ap:card:[Ch:\84\104\101\32\102\105\108\101\32\97\110\100\32\105\116\115\32\99\111\110\116\101\110\116\115\32\97\114\101\32\114\101\109\111\118\101\100\32\102\114\111\109\32\100\105\115\107\46\32\84\104\105\115\32\99\97\110\110\111\116\32\98\101\32\117\110\100\111\110\101\46]:12.0:86:19.0:0:0:2]
     [=:row:[C:acc_panel:ui:card:1:1:0.0:0:40.0:0.0:10.0]]
     [C:spa_style_clear:ap:row]
@@ -4369,10 +4408,16 @@
           [=:isd:1]
           [N:]]
         [=:lbl:[I:[==:isd:1]:[C:cat:name:[Ch:\47]]:name]]
-        [=:eb:[C:spa_button:ap:ui:inside:lbl:4:0.0:34.0:12.0]]
+        [=:rowp:[C:acc_panel:ui:inside:1:1:0.0:0:34.0:0.0:4.0]]
+        [C:spa_style_clear:ap:rowp]
+        [=:eb:[C:spa_button:ap:ui:rowp:lbl:4:0.0:34.0:12.0]]
         [C:acc_set_size:ui:eb:1:0.0:0:34.0]
         [C:spa_text_role:ap:eb:[I:[==:isd:1]:4:1]]
-        [C:spa_bind:ap:eb:32:ei]]]
+        [C:spa_bind:ap:eb:32:ei]
+        [=:enb:[C:spa_button:ap:ui:rowp:[Ch:\82\101\110\97\109\101]:2:64.0:34.0:11.0]]
+        [C:spa_bind:ap:enb:60:ei]
+        [=:edb:[C:spa_button:ap:ui:rowp:[Ch:\68\101\108\101\116\101]:5:64.0:34.0:11.0]]
+        [C:spa_bind:ap:edb:61:ei]]]
     [I:[<:rend:ecnt]:
       [Seq:
         [=:rem:[-:ecnt:rend]]
@@ -4958,6 +5003,7 @@
                 [I:[==:act:13]:
                   [Seq:
                     [I:[==:[C:ptr_load32:ap:8]:2]:[=:[.:lmsg:[M:spa_strings:0]]:[Ch:]]:[N:]]
+                    [=:[.:rowtgt:[M:spa_strings:0]]:[Ch:]]
                     [C:ptr_store32:ap:136:0]
                     [=:[.:modal:[M:spa_strings:0]]:[Ch:]]]
                   [N:]]
@@ -5134,6 +5180,7 @@
                   [N:]]
                 [I:[==:act:39]:
                   [Seq:
+                    [=:[.:rowtgt:[M:spa_strings:0]]:[Ch:]]
                     [I:[>:[C:len:[.:rfile:[M:spa_strings:0]]]:0]:
                       [Seq:
                         [C:ptr_store32:ap:136:8]
@@ -5143,6 +5190,7 @@
                   [N:]]
                 [I:[==:act:41]:
                   [Seq:
+                    [=:[.:rowtgt:[M:spa_strings:0]]:[Ch:]]
                     [I:[>:[C:len:[.:rfile:[M:spa_strings:0]]]:0]:
                       [Seq:
                         [C:ptr_store32:ap:136:9]
@@ -5161,6 +5209,7 @@
                   [N:]]
                 [I:[==:act:45]:
                   [Seq:
+                    [=:[.:rowtgt:[M:spa_strings:0]]:[Ch:]]
                     [I:[&:[==:[C:len:[.:rfile:[M:spa_strings:0]]]:0]:[==:[C:streq:[.:rpath:[M:spa_strings:0]]:[.:rroot:[M:spa_strings:0]]]:0]]:
                       [Seq:
                         [C:ptr_store32:ap:136:11]
@@ -5170,6 +5219,7 @@
                   [N:]]
                 [I:[==:act:47]:
                   [Seq:
+                    [=:[.:rowtgt:[M:spa_strings:0]]:[Ch:]]
                     [I:[&:[==:[C:len:[.:rfile:[M:spa_strings:0]]]:0]:[==:[C:streq:[.:rpath:[M:spa_strings:0]]:[.:rroot:[M:spa_strings:0]]]:0]]:
                       [Seq:
                         [C:ptr_store32:ap:136:12]
@@ -5177,6 +5227,14 @@
                         [=:[.:lmsg:[M:spa_strings:0]]:[Ch:]]]
                       [N:]]]
                   [N:]]
+                [I:[==:act:60]:
+                  [Seq:
+                    [C:spa_repo_row_act:ap:arg:0]]
+                    [N:]]
+                [I:[==:act:61]:
+                  [Seq:
+                    [C:spa_repo_row_act:ap:arg:1]]
+                    [N:]]
                 [I:[==:act:20]:
                   [Seq:
                     [=:bp:[C:ptr_load64:ap:128]]
@@ -7741,6 +7799,79 @@
     [=:ui:[C:ptr_load64:ap:24]]
     [I:[>=:[C:spa_find_node:ap:ui:32:150:0]:0]:[N:]:[=:bad:[+:bad:1]]]
     [I:[==:[C:spa_find_node:ap:ui:32:0:0]:-1]:[N:]:[=:bad:[+:bad:1]]]
+
+    ; 13. Row-level actions: rename/delete from the listing without opening.
+    [C:ptr_store32:ap:464:0]
+    [C:spa_repo_list:ap]
+    [=:rwp:[C:sp_write_file:[C:spa_path_join:[.:rroot:[M:spa_strings:0]]:[Ch:\114\111\119\100\101\108\46\116\120\116]]:[Ch:\120\10]]]
+    [I:[==:rwp:1]:[N:]:[=:bad:[+:bad:1]]]
+    [C:mkdir:[C:spa_path_join:[.:rroot:[M:spa_strings:0]]:[Ch:\114\111\119\100\105\114]]:493]
+    [=:rwp2:[C:sp_write_file:[C:spa_path_join:[C:spa_path_join:[.:rroot:[M:spa_strings:0]]:[Ch:\114\111\119\100\105\114]]:[Ch:\105\110\46\116\120\116]]:[Ch:\121\10]]]
+    [I:[==:rwp2:1]:[N:]:[=:bad:[+:bad:1]]]
+    [C:spa_repo_list:ap]
+    [=:ridx:-1]
+    [L:ri:i32:0:[C:ptr_load32:ap:384]:
+      [I:[&:[==:ridx:-1]:[C:streq:[C:spa_repo_entry:ap:ri]:[Ch:\114\111\119\100\101\108\46\116\120\116]]]:[=:ridx:ri]:[N:]]]
+    [I:[>=:ridx:0]:[N:]:[=:bad:[+:bad:1]]]
+    [C:ptr_store32:ap:464:ridx]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [C:acc_on_scroll:ui:[C:ptr_load32:ap:100]:[*:38.0:ridx]]
+    [=:rnb2:[C:spa_find_node:ap:ui:60:ridx:0]]
+    [I:[>=:rnb2:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:bad:[+:[C:spa_ui_click:ap:ui:rnb2]:bad]]
+    [I:[==:[C:ptr_load32:ap:136]:8]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[C:streq:[.:modal:[M:spa_strings:0]]:[Ch:\114\111\119\100\101\108\46\116\120\116]]:[N:]:[=:bad:[+:bad:1]]]
+    [=:[.:modal:[M:spa_strings:0]]:[Ch:\114\111\119\100\101\108\50\46\116\120\116]]
+    [I:[==:[C:spa_repo_rename_file:ap]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>=:[C:stat_mode:[C:spa_path_join:[.:rroot:[M:spa_strings:0]]:[Ch:\114\111\119\100\101\108\50\46\116\120\116]]:0]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[<:[C:stat_mode:[C:spa_path_join:[.:rroot:[M:spa_strings:0]]:[Ch:\114\111\119\100\101\108\46\116\120\116]]:0]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:len:[.:rfile:[M:spa_strings:0]]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:ridx:-1]
+    [L:ri:i32:0:[C:ptr_load32:ap:384]:
+      [I:[&:[==:ridx:-1]:[C:streq:[C:spa_repo_entry:ap:ri]:[Ch:\114\111\119\100\101\108\50\46\116\120\116]]]:[=:ridx:ri]:[N:]]]
+    [I:[>=:ridx:0]:[N:]:[=:bad:[+:bad:1]]]
+    [C:ptr_store32:ap:464:ridx]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [C:acc_on_scroll:ui:[C:ptr_load32:ap:100]:[*:38.0:ridx]]
+    [=:dlb2:[C:spa_find_node:ap:ui:61:ridx:0]]
+    [I:[>=:dlb2:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:bad:[+:[C:spa_ui_click:ap:ui:dlb2]:bad]]
+    [I:[==:[C:ptr_load32:ap:136]:9]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_repo_delete_file:ap]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[<:[C:stat_mode:[C:spa_path_join:[.:rroot:[M:spa_strings:0]]:[Ch:\114\111\119\100\101\108\50\46\116\120\116]]:0]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:ridx:-1]
+    [L:ri:i32:0:[C:ptr_load32:ap:384]:
+      [I:[&:[==:ridx:-1]:[C:streq:[C:spa_repo_entry:ap:ri]:[Ch:\114\111\119\100\105\114]]]:[=:ridx:ri]:[N:]]]
+    [I:[>=:ridx:0]:[N:]:[=:bad:[+:bad:1]]]
+    [C:ptr_store32:ap:464:0]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:rnb3:[C:spa_find_node:ap:ui:60:ridx:0]]
+    [I:[>=:rnb3:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:bad:[+:[C:spa_ui_click:ap:ui:rnb3]:bad]]
+    [I:[==:[C:ptr_load32:ap:136]:11]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[C:streq:[.:modal:[M:spa_strings:0]]:[Ch:\114\111\119\100\105\114]]:[N:]:[=:bad:[+:bad:1]]]
+    [=:[.:modal:[M:spa_strings:0]]:[Ch:\114\111\119\100\105\114\50]]
+    [I:[==:[C:spa_repo_rename_folder:ap]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>=:[C:stat_mode:[C:spa_path_join:[.:rroot:[M:spa_strings:0]]:[Ch:\114\111\119\100\105\114\50]]:0]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[<:[C:stat_mode:[C:spa_path_join:[.:rroot:[M:spa_strings:0]]:[Ch:\114\111\119\100\105\114]]:0]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[C:streq:[.:rpath:[M:spa_strings:0]]:[.:rroot:[M:spa_strings:0]]]:[N:]:[=:bad:[+:bad:1]]]
+    [=:ridx:-1]
+    [L:ri:i32:0:[C:ptr_load32:ap:384]:
+      [I:[&:[==:ridx:-1]:[C:streq:[C:spa_repo_entry:ap:ri]:[Ch:\114\111\119\100\105\114\50]]]:[=:ridx:ri]:[N:]]]
+    [I:[>=:ridx:0]:[N:]:[=:bad:[+:bad:1]]]
+    [C:ptr_store32:ap:464:0]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:dlb3:[C:spa_find_node:ap:ui:61:ridx:0]]
+    [I:[>=:dlb3:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:bad:[+:[C:spa_ui_click:ap:ui:dlb3]:bad]]
+    [I:[==:[C:ptr_load32:ap:136]:12]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_repo_delete_folder:ap]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[<:[C:stat_mode:[C:spa_path_join:[.:rroot:[M:spa_strings:0]]:[Ch:\114\111\119\100\105\114\50]]:0]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[C:streq:[.:rpath:[M:spa_strings:0]]:[.:rroot:[M:spa_strings:0]]]:[N:]:[=:bad:[+:bad:1]]]
 
     [C:acc_destroy:[C:ptr_load64:ap:24]]
     [C:theme_destroy:[C:ptr_load64:ap:64]]

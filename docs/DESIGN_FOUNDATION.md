@@ -1359,3 +1359,35 @@ subtrees:
 - **Debt:** row-level repo actions (rename/delete without entering),
   compiler job service, Accretion-B presentation/input/themes, IME and
   true MSDF typography remain.
+
+## 37. Slice-4v repository row-level actions
+
+Rename/Delete previously required opening a file (or entering a folder)
+first, because the sheets/handlers were wired only to `rfile`/`rpath`.
+Listing rows now carry their own actions:
+
+- **Row layout:** each virtualized listing row is a horizontal panel with
+  the open button (fill), a 64px Rename button (action 60), and a 64px
+  Delete button (action 61), all bound to the entry index. Pitch and
+  window math are unchanged (row panel is still 34px in the 38px pitch).
+- **Target context:** new `SpaStrings.rowtgt` holds the chosen row's full
+  path; `spa_repo_pick` falls back to `rfile`/`rpath` when empty.
+  `spa_repo_row_act` (actions 60/61) resolves the entry, stats it, sets
+  `rowtgt` + prefilled modal basename, and opens the file/folder sheet
+  (8/9/11/12) exactly as the open-file/folder buttons do. The four
+  rename/delete handlers were generalized through `spa_repo_pick` with a
+  `wasrow` flag: row operations keep `rfile`/`rpath` untouched, refresh
+  the listing, and clear `rowtgt` on success/no-op; open-file/folder
+  flows clear it when their sheets open, as does Cancel and repo open.
+  Delete-confirmation sheets display the picked target's basename.
+  (`spa_repo_rename_file` tier bumped 20→21 for the new `spa_repo_list`
+  call on the row path.)
+- **Proof:** repo-UI sec13 creates `rowdel.txt` and `rowdir/in.txt`,
+  scrolls the window to the row, clicks Rename (sheet 8, prefilled),
+  renames to `rowdel2.txt` (old gone, `rfile` still empty), clicks
+  Delete (sheet 9) and removes it; then folder-row Rename (sheet 11) to
+  `rowdir2` and Delete (sheet 12) removes the subtree with `rpath` still
+  at the root. Repo-list/tree/filter/folder screenshots refreshed.
+- **Debt:** multi-select remains unimplemented; compiler job service,
+  Accretion-B presentation/input/themes, IME and true MSDF typography
+  remain (IME/MSDF upstream-bound).
