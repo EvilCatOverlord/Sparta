@@ -30,11 +30,16 @@
 
 ; Activate the module's regions and clear logical state. Call once at startup
 ; (and between independent tests). Indexing counts are all that need clearing;
-; region bytes are overwritten before read.
+; region bytes are overwritten before read. Activation is by region_id name,
+; never by numeric id: layout ordinals shift whenever imports change (an
+; unmanaged region landing at a low ordinal has a zero-byte descriptor and
+; the activate door would mmap(0) and exit 12).
 [F:sp_reset@1:void:
   [Seq:
-    [L:r:i32:0:64:
-      [C:region_activate:r:0]]
+    [C:region_activate:[C:region_id:sp_tabs]:0]
+    [C:region_activate:[C:region_id:sp_docs]:0]
+    [C:region_activate:[C:region_id:sp_hits]:0]
+    [C:region_activate:[C:region_id:sp_state]:0]
     [=:[.:ndocs:[M:sp_state:0]]:0]
     [=:[.:ntabs:[M:sp_state:0]]:0]
     [=:[.:nhits:[M:sp_state:0]]:0]
