@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 4s is implemented and runnable (2026-12-21).
+> **Status:** slice 4t is implemented and runnable (2026-12-21).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -631,7 +631,11 @@ deps/                        tracked symlinks to sibling repos
    (no 128-entry / 32-handle / 64 KiB caps; SPFS snapshot budget is now the
    16 MiB arena cap, format unchanged at v1); the two-boot gate proves
    200 created files and a 160 KiB file survive a reboot.
-4t. **Next:** CosmOS Ring-3 adapters III (remaining) — compiler/check job
+4t. **Slice 4t (done):** repository listing virtualization — flat/tree
+   entry rows render as a scroll window (extracted `spa_repo_listing`,
+   spacers preserve scroll height; live wheel rebuilds/restores), so
+   190+ entry folders stay bounded; proven in repo-UI sec12.
+4u. **Next:** CosmOS Ring-3 adapters III (remaining) — compiler/check job
    service bridge, Accretion-B presentation/input + theme assets; editor
    polish: input method (IME), true MSDF typography.
 5. **AI (deferred want, not a need):** after the app is largely complete —

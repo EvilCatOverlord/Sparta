@@ -66,6 +66,8 @@
 ;   +424 tree trav target idx +428 trav seen +432 trav found tab +436 trav found depth
 ;   +440 tree trav target tab +444 trav result idx +448/+452 sidebar last doc/tab
 ;   +456 sidebar scroll-restore pending i32 (set on auto-center, cleared in spa_build)
+;   +464 repo listing window start (entry idx) +468 repo scroll offset px (restore)
+;   +472.. editor virtualization uses no stored state (caret-anchored per build)
 
 ; ---------------------------------------------------------------------------
 ; Small shared helpers
@@ -3932,6 +3934,7 @@
     [=:[.:rroot:[M:spa_strings:0]]:p]
     [=:[.:rfilter:[M:spa_strings:0]]:[Ch:]]
     [C:ptr_store32:ap:240:0]
+    [C:ptr_store32:ap:464:0]
     [C:ptr_store32:ap:264:0]
     [C:spa_find_reset:ap]
     [=:[.:rfile:[M:spa_strings:0]]:[Ch:]]
@@ -4285,6 +4288,70 @@
     [C:spa_label:ap:sb:[Ch:\80\76\65\73\78\32\70\73\76\69\83\32\47\32\65\85\84\79\45\83\65\86\69\68]:9.0:1:0.0:14.0:3]
     [X:]]]
 
+; Repository listing window size (rows of 34px + 4px gap = 38px pitch).
+[F:spa_repo_vis@18:ap:i64:i32:
+  [X:[C:spa_clamp_i:[+ :[/:[C:ptr_load32:ap:108]:38]:8]:16:80]]]
+
+; Virtualized repository listing: render only a window of entry rows
+; around the stored start (+464) with spacer panels preserving total
+; scroll height (38px pitch inside the pad-18/gap-4 scroll content).
+[F:spa_repo_listing@21:ap:i64:inside:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:ecnt:[C:ptr_load32:ap:384]]
+    [I:[>:[C:len:[.:lmsg:[M:spa_strings:0]]]:0]:
+      [C:spa_label:ap:inside:[.:lmsg:[M:spa_strings:0]]:12.0:1:0.0:20.0:8]
+      [N:]]
+    [=:elbl:[Ch:\69\109\112\116\121\32\102\111\108\100\101\114]]
+    [I:[>:[C:len:[.:rfilter:[M:spa_strings:0]]]:0]:
+      [=:elbl:[Ch:\78\111\32\109\97\116\99\104\105\110\103\32\101\110\116\114\105\101\115]]
+      [N:]]
+    [I:[&:[==:[C:len:[.:rfilter:[M:spa_strings:0]]]:0]:[!=:[C:ptr_load32:ap:240]:0]]:
+      [=:elbl:[Ch:\78\111\32\102\105\108\101\115\32\105\110\32\116\104\105\115\32\102\111\108\100\101\114\32\116\114\101\101]]
+      [N:]]
+    [I:[==:ecnt:0]:
+      [C:spa_label:ap:inside:elbl:14.0:1:0.0:24.0:2]
+      [N:]]
+    [=:rvis:[C:spa_repo_vis:ap]]
+    [=:rstart:[C:ptr_load32:ap:464]]
+    [=:rmax:[-:ecnt:rvis]]
+    [I:[<:rmax:0]:[=:rmax:0]:[N:]]
+    [I:[<:rstart:0]:[=:rstart:0]:[N:]]
+    [I:[>:rstart:rmax]:[=:rstart:rmax]:[N:]]
+    [C:ptr_store32:ap:464:rstart]
+    [=:rend:[+:rstart:rvis]]
+    [I:[>:rend:ecnt]:[=:rend:ecnt]:[N:]]
+    [I:[>:rstart:0]:
+      [Seq:
+        [=:thf:[*:38.0:rstart]]
+        [I:[>=:rend:ecnt]:[=:thf:[-:thf:4.0]]:[N:]]
+        [=:spw:[C:acc_panel:ui:inside:2:1:0.0:0:thf:0.0:0.0]]
+        [C:spa_style_clear:ap:spw]]
+      [N:]]
+    [L:ei:i32:rstart:rend:
+      [Seq:
+        [=:name:[C:spa_repo_entry:ap:ei]]
+        [=:full:[C:spa_path_join:[.:rpath:[M:spa_strings:0]]:name]]
+        [=:est:[C:stat_mode:full:0]]
+        [=:isd:0]
+        [I:[&:[>=:est:0]:[==:[&:est:61440]:16384]]:
+          [=:isd:1]
+          [N:]]
+        [=:lbl:[I:[==:isd:1]:[C:cat:name:[Ch:\47]]:name]]
+        [=:eb:[C:spa_button:ap:ui:inside:lbl:4:0.0:34.0:12.0]]
+        [C:acc_set_size:ui:eb:1:0.0:0:34.0]
+        [C:spa_text_role:ap:eb:[I:[==:isd:1]:4:1]]
+        [C:spa_bind:ap:eb:32:ei]]]
+    [I:[<:rend:ecnt]:
+      [Seq:
+        [=:rem:[-:ecnt:rend]]
+        [=:thf:[*:38.0:rem]]
+        [I:[>:rstart:0]:[=:thf:[-:thf:8.0]]:[=:thf:[-:thf:4.0]]]
+        [=:spw:[C:acc_panel:ui:inside:2:1:0.0:0:thf:0.0:0.0]]
+        [C:spa_style_clear:ap:spw]]
+      [N:]]
+    [X:]]]
+
 [F:spa_build_repo@22:ap:i64:root:i32:void:
   [Seq:
     [=:ui:[C:ptr_load64:ap:24]]
@@ -4501,35 +4568,7 @@
               [I:[==:kind:1]:
                 [C:spa_md_render:ap:inside:rbody:bchars:hchars]
                 [C:spa_code_render:ap:inside:rbody:cchars]]]]]
-        [Seq:
-          [=:ecnt:[C:ptr_load32:ap:384]]
-          [I:[>:[C:len:[.:lmsg:[M:spa_strings:0]]]:0]:
-            [C:spa_label:ap:inside:[.:lmsg:[M:spa_strings:0]]:12.0:1:0.0:20.0:8]
-            [N:]]
-          [=:elbl:[Ch:\69\109\112\116\121\32\102\111\108\100\101\114]]
-          [I:[>:[C:len:[.:rfilter:[M:spa_strings:0]]]:0]:
-            [=:elbl:[Ch:\78\111\32\109\97\116\99\104\105\110\103\32\101\110\116\114\105\101\115]]
-            [N:]]
-          [I:[&:[==:[C:len:[.:rfilter:[M:spa_strings:0]]]:0]:[!=:[C:ptr_load32:ap:240]:0]]:
-            [=:elbl:[Ch:\78\111\32\102\105\108\101\115\32\105\110\32\116\104\105\115\32\102\111\108\100\101\114\32\116\114\101\101]]
-            [N:]]
-          [I:[==:ecnt:0]:
-            [C:spa_label:ap:inside:elbl:14.0:1:0.0:24.0:2]
-            [N:]]
-          [L:ei:i32:0:ecnt:
-            [Seq:
-              [=:name:[C:spa_repo_entry:ap:ei]]
-              [=:full:[C:spa_path_join:[.:rpath:[M:spa_strings:0]]:name]]
-              [=:est:[C:stat_mode:full:0]]
-              [=:isd:0]
-              [I:[&:[>=:est:0]:[==:[&:est:61440]:16384]]:
-                [=:isd:1]
-                [N:]]
-              [=:lbl:[I:[==:isd:1]:[C:cat:name:[Ch:\47]]:name]]
-              [=:eb:[C:spa_button:ap:ui:inside:lbl:4:0.0:34.0:12.0]]
-              [C:acc_set_size:ui:eb:1:0.0:0:34.0]
-              [C:spa_text_role:ap:eb:[I:[==:isd:1]:4:1]]
-              [C:spa_bind:ap:eb:32:ei]]]]]]
+        [C:spa_repo_listing:ap:inside]]]
     [X:]]]
 
 [F:spa_build@24:ap:i64:void:
@@ -5833,13 +5872,37 @@
                       [C:spa_sel_overlay:ap:ui]]
                     [N:]]]]]
             [I:[==:[C:ptr_load32:ap:8]:2]:
-              [Seq:
-                [=:sv:[C:ptr_load32:ap:100]]
-                [I:[>=:sv:0]:
-                  [Seq:
-                    [C:acc_on_scroll:ui:sv:[*:dy:0.75]]
-                    [C:spa_sel_overlay:ap:ui]]
-                  [N:]]]
+              [I:[==:[C:len:[.:rfile:[M:spa_strings:0]]]:0]:
+                [Seq:
+                  [=:sv:[C:ptr_load32:ap:100]]
+                  [I:[>=:sv:0]:
+                    [Seq:
+                      [C:acc_on_scroll:ui:sv:[*:dy:0.75]]
+                      [=:roff:[C:spa_gui_f2i:[C:acc_f32_to_f64:[C:acc_load_f32:[C:acc_node_ptr:ui:sv]:204]]]]
+                      [=:rvis2:[C:spa_repo_vis:ap]]
+                      [=:rmax2:[-:[C:ptr_load32:ap:384]:rvis2]]
+                      [I:[<:rmax2:0]:[=:rmax2:0]:[N:]]
+                      [=:rs2:[C:spa_clamp_i:[-:[/:roff:38]:2]:0:rmax2]]
+                      [I:[!=:rs2:[C:ptr_load32:ap:464]]:
+                        [Seq:
+                          [C:ptr_store32:ap:468:roff]
+                          [C:ptr_store32:ap:464:rs2]
+                          [C:spa_build:ap]
+                          [=:ui:[C:ptr_load64:ap:24]]
+                          [I:[>=:[C:ptr_load32:ap:100]:0]:
+                            [Seq:
+                              [C:acc_scroll_set:ui:[C:ptr_load32:ap:100]:[*:1.0:[C:ptr_load32:ap:468]]]
+                              [C:acc_layout_solve:ui]]
+                            [N:]]]
+                        [N:]]]
+                    [N:]]]
+                [Seq:
+                  [=:sv:[C:ptr_load32:ap:100]]
+                  [I:[>=:sv:0]:
+                    [Seq:
+                      [C:acc_on_scroll:ui:sv:[*:dy:0.75]]
+                      [C:spa_sel_overlay:ap:ui]]
+                    [N:]]]]
               [Seq:
                 [=:hsv:[C:ptr_load32:ap:212]]
                 [I:[>=:hsv:0]:
@@ -7623,6 +7686,20 @@
     [C:spa_repo_list:ap]
     [I:[==:[C:ptr_load32:ap:384]:[+:sct0:41]]:[N:]:[=:bad:[+:bad:1]]]
     [I:[>=:[C:sp_find_lit:[C:spa_repo_entries_str:ap]:[Ch:\98\117\108\107\100\105\114\47\98\102\51\57\46\109\100]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    ; Virtualized listing: flat view renders a window despite 190 entries.
+    [C:ptr_store32:ap:240:0]
+    [C:spa_repo_list:ap]
+    [C:ptr_store32:ap:464:0]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [I:[>=:[C:spa_find_node:ap:ui:32:0:0]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_find_node:ap:ui:32:150:0]:-1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[<:[C:ptr_load32:ui:8]:400]:[N:]:[=:bad:[+:bad:1]]]
+    [C:ptr_store32:ap:464:150]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [I:[>=:[C:spa_find_node:ap:ui:32:150:0]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_find_node:ap:ui:32:0:0]:-1]:[N:]:[=:bad:[+:bad:1]]]
 
     [C:acc_destroy:[C:ptr_load64:ap:24]]
     [C:theme_destroy:[C:ptr_load64:ap:64]]

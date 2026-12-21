@@ -1305,3 +1305,33 @@ uncapped Linux core (320 docs) could not be represented on CosmOS at all.
   IME and theme assets remain unbridged on CosmOS; per-file RDFS objects
   (vs the whole-FS snapshot) still need upstream RDFS path operations;
   wheel-scrolling far from the caret shows spacer until the caret moves.
+
+## 35. Slice-4t repository listing virtualization
+
+The repository browser was the last unbounded retained-node list: every
+flat/tree entry became a button (190-entry scale folders already meant
+~400 nodes before chrome). It now renders like the hub/sidebar windows.
+
+- **`spa_repo_listing` (extracted):** the listing render moved out of the
+  giant `spa_build_repo` into its own function (which also keeps the
+  build functions under the compiler's per-function MIR vreg budget).
+  It renders `spa_repo_vis` rows (height/38 + 8, clamped 16–80; 38px
+  pitch = 34px button + 4px gap in the pad-18 scroll content) starting
+  at the stored entry index `ap+464`, with pitch-exact top/bottom spacer
+  panels; the start is clamped and stored back on every render, and
+  `spa_repo_open` resets it to 0.
+- **Live wheel:** in mode 2 with no file open, wheel events scroll the
+  listing, recompute the window start from the absolute offset, rebuild,
+  and restore the offset. (An extracted `spa_repo_wheel` helper was tried
+  first and reverted: its mere presence perturbed upstream MIR layout
+  enough to flip two sec11 find-in-page asserts in the repo UI test —
+  the inline live-loop version is deterministic across repeated runs.
+  Worth an upstream look if the compiler grows a layout-sensitivity
+  regression test.)
+- **Proof:** repo-UI sec12 extension builds the flat view over the
+  190-entry scale folder and asserts entry 0 present / entry 150 absent
+  with bounded scene nodes (< 400), then start=150 flips both. Small
+  listings (all existing shots) remain pixel-identical.
+- **Debt:** compiler job service, Accretion-B presentation/input/themes,
+  IME and true MSDF typography remain; per-file RDFS objects still need
+  upstream RDFS path operations.

@@ -1548,8 +1548,9 @@ By explicit user direction AI waits until the app is largely complete.
    sheets.** Theme invalid paths fall back to no-op on toggle; custom themes
    without a `dark.m10theme`/`light.m10theme` suffix cannot toggle.
 7. **Repository workspace:** folders-first flat listing and recursive tree
-   have no entry caps (dynamic entry array; symlinked directories are listed
-   but not descended); filter is a 120-byte ASCII case-insensitive substring
+   have no entry caps (dynamic entry array, window-virtualized rendering
+   since slice 4t; symlinked directories are listed but not descended);
+   filter is a 120-byte ASCII case-insensitive substring
    (no glob/regex); rename/delete operate only on the currently open regular
    file or current folder (no row action menu or multi-select) and use
    native `rename`/`unlink`/`rmdir`; folder delete is empty-only and the
