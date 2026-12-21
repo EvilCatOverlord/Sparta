@@ -1192,3 +1192,48 @@ such.
   document/tab (virtualization deferred); `ed_range_text` on huge ranges
   is O(n log n) arena allocations, and Nebula clipboard paste internally
   caps at 32767 bytes.
+
+## 32. Slice-4q render virtualization (hub / sidebar tree / breadcrumbs)
+
+Uncapped storage (4p) still built retained Accretion nodes for every
+document/tab/page line, so a 320-doc hub or 600-tab sidebar exceeded the
+scene budget and deep-chain breadcrumbs overflowed the heading row. Slice
+4q windows all three lists; scene node counts now depend on the viewport,
+not the workspace size.
+
+- **Hub cards (`spa_hub_cards`):** render `vis` rows (window-height/260 + 4,
+  clamped 4–16) starting at the stored row `ap+412`, with single spacer
+  panels above/below whose pitch-inclusive heights (260px rows + 10px
+  gaps, boundary-gap compensated) keep total content height — and thus
+  the scrollbar range — exact. Live wheel scrolling recomputes the start
+  from the node offset, rebuilds, and restores the offset
+  (`acc_scroll_set` + layout solve).
+- **Sidebar tree (`spa_tree_emit_window`):** the recursive emit became a
+  flat DFS window: `spa_tree_find`/`spa_tree_index` walk the tree with
+  allocation-free traversal state in `ap+424..444` (the old `spa_tree_emit`
+  recursion is gone; `spa_tree_row` renders one row). The window
+  (`ap+408`, vis = height/34 + 8 clamped 12–80, 34px pitch) auto-centers
+  on the current tab after a doc/tab change (`ap+448/452` tracking) and
+  sets a restore-pending flag (`ap+456` + offset `ap+420`) applied at the
+  end of `spa_build` after layout solve. Wheel events over the sidebar
+  (x < 252) scroll the tree and rebuild the window the same way; wheel
+  elsewhere in doc mode still scrolls the editor/repo view. Row
+  indentation is capped at depth 6 (`spa_indent`) so deep titles stay
+  visible.
+- **Breadcrumbs (`spa_breadcrumbs`):** past 7 ancestor levels, render the
+  root, an ellipsis, and the last five ancestors (`spa_crumb` helper)
+  instead of one button per level.
+- **Proof:** UI-test section 17 builds 40 extra docs and an 80-deep tab
+  chain in the harness workspace and asserts hub window presence/absence
+  (doc 0 vs doc 39), bounded scene node count (< 400), sidebar auto-center
+  start (49) with exactly the window row count (31 outliner rows), and
+  manual start 0. Shot/live checks against the 320-doc / 600-tab nocaps
+  workspace render the first hub window and the deep-tab sidebar window
+  correctly; small-fixture shots remain pixel-identical to tracked PNGs.
+- **Debt:** the editor view still renders every line/chunk of the open
+  page (a 160 KiB single-line page attempts ~1900 chunk labels; Accretion
+  simply refuses nodes past its budget) — editor virtualization interacts
+  with selection records, mouse hit-testing, and caret-follow scroll and
+  is the next rendering slice; CosmOS dynamic FS/SPFS v2, compiler job
+  service, presentation/input/themes, IME, and true MSDF typography
+  remain (IME/MSDF upstream-bound).

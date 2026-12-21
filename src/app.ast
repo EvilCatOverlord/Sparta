@@ -61,6 +61,11 @@
 ;   +328..+368 JIT GUI session fields (see spa_gui_apply)
 ;   +376 repo entries ptr (i64) +384 entry count i32 +388 entry cap i32
 ;   +392 entry is-dir flags ptr (i64 array, parallel to entries) +400 flags cap i32
+;   +404 sidebar scroll node i32 +408 sidebar window start (flat tree idx, -1 = auto)
+;   +412 hub window start row i32 +416/+420 hub/sidebar scroll offsets (px, restore)
+;   +424 tree trav target idx +428 trav seen +432 trav found tab +436 trav found depth
+;   +440 tree trav target tab +444 trav result idx +448/+452 sidebar last doc/tab
+;   +456 sidebar scroll-restore pending i32 (set on auto-center, cleared in spa_build)
 
 ; ---------------------------------------------------------------------------
 ; Small shared helpers
@@ -134,7 +139,8 @@
 [F:spa_indent@16:d:i32:s:
   [Seq:
     [=:out:[Ch:]]
-    [L:i:i32:0:d:
+    [=:dd:[I:[>:d:6]:6:d]]
+    [L:i:i32:0:dd:
       [=:out:[C:cat:out:[Ch:32\32]]]]
     [X:out]]]
 
@@ -758,6 +764,22 @@
     [C:spa_bind:ap:btn:1:d]
     [X:]]]
 
+; Hub grid virtualization helpers: column count from window width and the
+; number of card rows rendered around the stored window start (+412).
+; Rows are 250px panels with 10px gaps (260px pitch); skipped rows above /
+; below the window are single spacer panels so total content height (and
+; therefore the scrollbar range) stays exact.
+[F:spa_hub_cols@18:ap:i64:i32:
+  [Seq:
+    [=:ww:[C:ptr_load32:ap:104]]
+    [=:cols:3]
+    [I:[<:ww:1100]:[=:cols:2]:[N:]]
+    [I:[<:ww:760]:[=:cols:1]:[N:]]
+    [X:cols]]]
+
+[F:spa_hub_vis@18:ap:i64:i32:
+  [X:[C:spa_clamp_i:[+ :[/:[C:ptr_load32:ap:108]:260]:4]:4:16]]]
+
 [F:spa_hub_cards@22:ap:i64:content:i32:void:
   [Seq:
     [=:ui:[C:ptr_load64:ap:24]]
@@ -767,19 +789,32 @@
         [=:empty:[C:acc_panel:ui:content:2:1:0.0:0:190.0:22.0:8.0]]
         [C:spa_style_card:ap:empty]
         [C:spa_label:ap:empty:[Ch:\78\111\32\100\111\99\117\109\101\110\116\115\32\105\110\32\116\104\105\115\32\119\111\114\107\115\112\97\99\101]:20.0:1:0.0:34.0:1]
-        [C:spa_label:ap:empty:[Ch:\67\114\101\97\116\101\32\97\32\102\111\108\100\101\114\32\119\105\116\104\32\46\115\112\97\114\116\97\47\109\97\110\105\102\101\115\116\46\106\115\111\110\32\97\110\100\32\112\108\97\105\110\32\112\97\103\101\32\102\105\108\101\115\46]:12.0:1:0.0:20.0:2]]
+        [C:spa_label:ap:empty:[Ch:\67\114\101\97\116\101\32\97\32\100\111\99\117\109\101\110\116\115\32\102\111\108\100\101\114\32\119\105\116\104\32\46\115\112\97\114\116\97\47\109\97\110\105\102\101\115\116\46\106\115\111\110\32\97\110\100\32\112\108\97\101\32\102\105\108\101\115\46]:12.0:1:0.0:20.0:2]]
       [Seq:
-        [=:ww:[C:ptr_load32:ap:104]]
-        [=:cols:3]
-        [I:[<:ww:1100]:[=:cols:2]:[N:]]
-        [I:[<:ww:760]:[=:cols:1]:[N:]]
+        [=:cols:[C:spa_hub_cols:ap]]
         [=:rows:[/:[+:[C:sp_doc_count]:[-:cols:1]]:cols]]
         [=:sv:[C:acc_scroll_view:ui:content:1:0.0:1:0.0:0.0:0.0]]
         [C:ptr_store32:ap:212:sv]
         [C:spa_style_clear:ap:sv]
         [=:cards:[C:acc_panel:ui:sv:2:1:0.0:3:0.0:0.0:10.0]]
         [C:spa_style_clear:ap:cards]
-        [L:r:i32:0:rows:
+        [=:vis:[C:spa_hub_vis:ap]]
+        [=:start:[C:ptr_load32:ap:412]]
+        [=:maxstart:[-:rows:vis]]
+        [I:[<:maxstart:0]:[=:maxstart:0]:[N:]]
+        [I:[<:start:0]:[=:start:0]:[N:]]
+        [I:[>:start:maxstart]:[=:start:maxstart]:[N:]]
+        [C:ptr_store32:ap:412:start]
+        [=:end:[+:start:vis]]
+        [I:[>:end:rows]:[=:end:rows]:[N:]]
+        [I:[>:start:0]:
+          [Seq:
+            [=:thf:[*:260.0:start]]
+            [I:[>=:end:rows]:[=:thf:[-:thf:10.0]]:[N:]]
+            [=:sp:[C:acc_panel:ui:cards:2:1:0.0:0:thf:0.0:0.0]]
+            [C:spa_style_clear:ap:sp]]
+          [N:]]
+        [L:r:i32:start:end:
           [Seq:
             [=:row:[C:acc_panel:ui:cards:1:1:0.0:0:250.0:0.0:14.0]]
             [C:spa_style_clear:ap:row]
@@ -791,9 +826,16 @@
                     [C:spa_hub_card:ap:row:d:d]]
                   [Seq:
                     [=:sp:[C:acc_panel:ui:row:0:1:0.0:1:0.0:0.0:0.0]]
-                    [C:spa_style_clear:ap:sp]]]]]]]]]
-    [X:]]]
-
+                    [C:spa_style_clear:ap:sp]]]]]]]
+        [I:[<:end:rows]:
+          [Seq:
+            [=:rem:[-:rows:end]]
+            [=:thf:[*:260.0:rem]]
+            [I:[>:start:0]:[=:thf:[-:thf:20.0]]:[=:thf:[-:thf:10.0]]]
+            [=:sp:[C:acc_panel:ui:cards:2:1:0.0:0:thf:0.0:0.0]]
+            [C:spa_style_clear:ap:sp]]
+          [N:]]
+    [X:]]]]]
 
 [F:spa_hub_hits@21:ap:i64:content:i32:nh:i32:void:
   [Seq:
@@ -904,52 +946,184 @@
 ; Document workspace
 ; ---------------------------------------------------------------------------
 
-[F:spa_breadcrumbs@20:ap:i64:parent:i32:tab:i32:void:
+[F:spa_crumb@20:ap:i64:parent:i32:tab:i32:anc:i32:sep:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:title:[C:sp_tab_title:anc]]
+    [=:w:[C:spa_btn_w:title]]
+    [=:style:2]
+    [I:[==:anc:tab]:[=:style:3]:[N:]]
+    [=:btn:[C:spa_button:ap:ui:parent:title:style:[*:1.0:w]:30.0:11.0]]
+    [C:spa_bind:ap:btn:2:anc]
+    [I:[==:sep:1]:
+      [C:spa_label:ap:parent:[Ch:47]:12.0:0:18.0:30.0:3]
+      [N:]]
+    [X:]]]
+
+; Breadcrumb ancestors, windowed for deep chains: past 7 levels render the
+; root, an ellipsis, and the last five ancestors instead of every level.
+[F:spa_breadcrumbs@21:ap:i64:parent:i32:tab:i32:void:
   [Seq:
     [=:ui:[C:ptr_load64:ap:24]]
     [=:d:[C:sp_tab_depth:tab]]
     [=:tot:[+:d:1]]
-    [L:t:i32:0:tot:
+    [I:[<=:tot:7]:
       [Seq:
-        [=:anc:[C:spa_ancestor_at:tab:t]]
-        [=:title:[C:sp_tab_title:anc]]
-        [=:w:[C:spa_btn_w:title]]
-        [=:style:2]
-        [I:[==:anc:tab]:[=:style:3]:[N:]]
-        [=:btn:[C:spa_button:ap:ui:parent:title:style:[*:1.0:w]:30.0:11.0]]
-        [C:spa_bind:ap:btn:2:anc]
-        [I:[<:t:d]:
-          [C:spa_label:ap:parent:[Ch:47]:12.0:0:18.0:30.0:3]
-          [N:]]]]
+        [L:t:i32:0:tot:
+          [Seq:
+            [=:anc:[C:spa_ancestor_at:tab:t]]
+            [C:spa_crumb:ap:parent:tab:anc:[I:[<:t:d]:1:0]]]]]
+      [Seq:
+        [C:spa_crumb:ap:parent:tab:[C:spa_ancestor_at:tab:0]:1]
+        [C:spa_label:ap:parent:[Ch:\46\46\46]:12.0:0:30.0:30.0:3]
+        [C:spa_label:ap:parent:[Ch:47]:12.0:0:18.0:30.0:3]
+        [L:t:i32:[-:tot:5]:tot:
+          [Seq:
+            [=:anc:[C:spa_ancestor_at:tab:t]]
+            [C:spa_crumb:ap:parent:tab:anc:[I:[<:t:d]:1:0]]]]]]
     [X:]]]
 
-[F:spa_tree_emit@19:ap:i64:parent:i32:doc:i32:pt:i32:depth:i32:cur:i32:void:
+[F:spa_tree_row@19:ap:i64:parent:i32:t:i32:depth:i32:cur:i32:void:
   [Seq:
     [=:ui:[C:ptr_load64:ap:24]]
     [=:th:[C:ptr_load64:ap:64]]
+    [=:raw:[C:sp_tab_title:t]]
+    [=:label:[C:cat:[C:spa_indent:depth]:raw]]
+    [=:nid:[C:acc_outliner_row:ui:parent:label:depth:0:30.0]]
+    [C:acc_set_text:ui:nid:label:12.0]
+    [=:trole:[I:[==:t:cur]:1:2]]
+    [C:spa_text_role:ap:nid:trole]
+    [=:lgt:[C:spa_light:ap]]
+    [I:[==:t:cur]:
+      [Seq:
+        [C:acc_set_fill:ui:nid:[I:[==:lgt:1]:[+:0.72:[*:0.22:[C:theme_color:th:0:0]]]:[*:0.34:[C:theme_color:th:0:0]]]:[I:[==:lgt:1]:[+:0.80:[*:0.16:[C:theme_color:th:0:1]]]:[*:0.36:[C:theme_color:th:0:1]]]:[I:[==:lgt:1]:[+:0.90:[*:0.10:[C:theme_color:th:0:2]]]:[*:0.42:[C:theme_color:th:0:2]]]:[I:[==:lgt:1]:0.95:0.94]]
+        [C:acc_set_stroke:ui:nid:1.4:[C:spa_clamp01:[+:0.04:[C:theme_color:th:0:0]]]:[C:spa_clamp01:[+:0.06:[C:theme_color:th:0:1]]]:[C:spa_clamp01:[+:0.02:[C:theme_color:th:0:2]]]:0.9]]
+      [Seq:
+        [C:acc_set_fill:ui:nid:[I:[==:lgt:1]:0.92:0.065]:[I:[==:lgt:1]:0.945:0.09]:[I:[==:lgt:1]:0.985:0.145]:[I:[==:lgt:1]:0.92:0.82]]
+        [C:acc_set_stroke:ui:nid:1.0:[I:[==:lgt:1]:0.78:0.17]:[I:[==:lgt:1]:0.83:0.23]:[I:[==:lgt:1]:0.90:0.35]:[I:[==:lgt:1]:0.86:0.52]]]]
+    [C:acc_set_shadow:ui:nid:0.0:0.0]
+    [C:acc_set_radius:ui:nid:8.0]
+    [C:spa_bind:ap:nid:2:t]
+    [X:]]]
+
+; DFS flat-index lookup for the virtualized sidebar tree. Traversal state
+; lives in ap fields (+424 target idx, +428 seen, +432 found tab, +436
+; found depth) so the recursive walk stays allocation-free.
+[F:spa_tree_find_rec@18:ap:i64:doc:i32:pt:i32:depth:i32:void:
+  [Seq:
     [=:cnt:[C:sp_child_count:doc:pt]]
     [L:k:i32:0:cnt:
       [Seq:
-        [=:t:[C:sp_child_at:doc:pt:k]]
-        [=:raw:[C:sp_tab_title:t]]
-        [=:label:[C:cat:[C:spa_indent:depth]:raw]]
-        [=:nid:[C:acc_outliner_row:ui:parent:label:depth:0:30.0]]
-        [C:acc_set_text:ui:nid:label:12.0]
-        [=:trole:[I:[==:t:cur]:1:2]]
-        [C:spa_text_role:ap:nid:trole]
-        [=:lgt:[C:spa_light:ap]]
-        [I:[==:t:cur]:
+        [I:[<:[C:ptr_load32:ap:432]:0]:
           [Seq:
-            [C:acc_set_fill:ui:nid:[I:[==:lgt:1]:[+:0.72:[*:0.22:[C:theme_color:th:0:0]]]:[*:0.34:[C:theme_color:th:0:0]]]:[I:[==:lgt:1]:[+:0.80:[*:0.16:[C:theme_color:th:0:1]]]:[*:0.36:[C:theme_color:th:0:1]]]:[I:[==:lgt:1]:[+:0.90:[*:0.10:[C:theme_color:th:0:2]]]:[*:0.42:[C:theme_color:th:0:2]]]:[I:[==:lgt:1]:0.95:0.94]]
-            [C:acc_set_stroke:ui:nid:1.4:[C:spa_clamp01:[+:0.04:[C:theme_color:th:0:0]]]:[C:spa_clamp01:[+:0.06:[C:theme_color:th:0:1]]]:[C:spa_clamp01:[+:0.02:[C:theme_color:th:0:2]]]:0.9]]
+            [=:t:[C:sp_child_at:doc:pt:k]]
+            [I:[==:[C:ptr_load32:ap:428]:[C:ptr_load32:ap:424]]:
+              [Seq:
+                [C:ptr_store32:ap:432:t]
+                [C:ptr_store32:ap:436:depth]]
+              [Seq:
+                [C:ptr_store32:ap:428:[+:[C:ptr_load32:ap:428]:1]]
+                [C:spa_tree_find_rec:ap:doc:t:[+:depth:1]]]]
+            [N:]]
+          [N:]]
+          ]
+          ]
+    [X:]]]
+
+[F:spa_tree_find@19:ap:i64:doc:i32:idx:i32:i32:
+  [Seq:
+    [C:ptr_store32:ap:424:idx]
+    [C:ptr_store32:ap:428:0]
+    [C:ptr_store32:ap:432:-1]
+    [C:ptr_store32:ap:436:0]
+    [C:spa_tree_find_rec:ap:doc:-1:0]
+    [X:[C:ptr_load32:ap:432]]]]
+
+[F:spa_tree_index_rec@18:ap:i64:doc:i32:pt:i32:void:
+  [Seq:
+    [=:cnt:[C:sp_child_count:doc:pt]]
+    [L:k:i32:0:cnt:
+      [Seq:
+        [I:[<:[C:ptr_load32:ap:444]:0]:
           [Seq:
-            [C:acc_set_fill:ui:nid:[I:[==:lgt:1]:0.92:0.065]:[I:[==:lgt:1]:0.945:0.09]:[I:[==:lgt:1]:0.985:0.145]:[I:[==:lgt:1]:0.92:0.82]]
-            [C:acc_set_stroke:ui:nid:1.0:[I:[==:lgt:1]:0.78:0.17]:[I:[==:lgt:1]:0.83:0.23]:[I:[==:lgt:1]:0.90:0.35]:[I:[==:lgt:1]:0.86:0.52]]]]
-        [C:acc_set_shadow:ui:nid:0.0:0.0]
-        [C:acc_set_radius:ui:nid:8.0]
-        [C:spa_bind:ap:nid:2:t]
-        [=:cc:[C:sp_child_count:doc:t]]
-        [I:[>:cc:0]:[C:spa_tree_emit:ap:parent:doc:t:[+:depth:1]:cur]:[N:]]]]
+            [=:t:[C:sp_child_at:doc:pt:k]]
+            [I:[==:t:[C:ptr_load32:ap:440]]:
+              [Seq:
+                [C:ptr_store32:ap:444:[C:ptr_load32:ap:428]]]
+              [Seq:
+                [C:ptr_store32:ap:428:[+:[C:ptr_load32:ap:428]:1]]
+                [C:spa_tree_index_rec:ap:doc:t]]]
+            [N:]]
+          [N:]]
+          ]
+          ]
+    [X:]]]
+
+[F:spa_tree_index@19:ap:i64:doc:i32:target:i32:i32:
+  [Seq:
+    [C:ptr_store32:ap:440:target]
+    [C:ptr_store32:ap:428:0]
+    [C:ptr_store32:ap:444:-1]
+    [C:spa_tree_index_rec:ap:doc:-1]
+    [X:[C:ptr_load32:ap:444]]]]
+
+[F:spa_side_vis@18:ap:i64:i32:
+  [X:[C:spa_clamp_i:[+ :[/:[C:ptr_load32:ap:108]:34]:8]:12:80]]]
+
+; Virtualized sidebar tree: render only a window of flat DFS rows around
+; the stored start (+408, -1 = auto-center on the current tab after a
+; doc/tab change), with spacer panels preserving total scroll height.
+; Rows are 30px with 4px gaps (34px pitch) inside a pad-4 panel.
+[F:spa_tree_emit_window@20:ap:i64:parent:i32:doc:i32:cur:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:total:[C:sp_doc_tabs:doc]]
+    [I:[<=:total:0]:[X:]:[N:]]
+    [I:[|:[!=:[C:ptr_load32:ap:448]:doc]:[!=:[C:ptr_load32:ap:452]:cur]]:
+      [Seq:
+        [C:ptr_store32:ap:408:-1]
+        [C:ptr_store32:ap:448:doc]
+        [C:ptr_store32:ap:452:cur]]
+      [N:]]
+    [=:vis:[C:spa_side_vis:ap]]
+    [=:maxstart:[-:total:vis]]
+    [I:[<:maxstart:0]:[=:maxstart:0]:[N:]]
+    [=:start:[C:ptr_load32:ap:408]]
+    [I:[<:start:0]:
+      [Seq:
+        [=:ci:[C:spa_tree_index:ap:doc:cur]]
+        [I:[<:ci:0]:[=:ci:0]:[N:]]
+        [=:start:[C:spa_clamp_i:[-:ci:[/:vis:2]]:0:maxstart]]
+        [C:ptr_store32:ap:408:start]
+        [C:ptr_store32:ap:420:[*:start:34]]
+        [C:ptr_store32:ap:456:1]]
+      [N:]]
+    [I:[>=:start:0]:
+      [Seq:
+        [=:start:[C:spa_clamp_i:start:0:maxstart]]
+        [C:ptr_store32:ap:408:start]]
+      [N:]]
+    [=:end:[+:start:vis]]
+    [I:[>:end:total]:[=:end:total]:[N:]]
+    [I:[>:start:0]:
+      [Seq:
+        [=:thf:[*:34.0:start]]
+        [I:[>=:end:total]:[=:thf:[-:thf:4.0]]:[N:]]
+        [=:sp:[C:acc_panel:ui:parent:2:1:0.0:0:thf:0.0:0.0]]
+        [C:spa_style_clear:ap:sp]]
+      [N:]]
+    [L:fi:i32:start:end:
+      [Seq:
+        [=:ft:[C:spa_tree_find:ap:doc:fi]]
+        [I:[>=:ft:0]:[C:spa_tree_row:ap:parent:ft:[C:ptr_load32:ap:436]:cur]:[N:]]]]
+    [I:[<:end:total]:
+      [Seq:
+        [=:rem:[-:total:end]]
+        [=:thf:[*:34.0:rem]]
+        [I:[>:start:0]:[=:thf:[-:thf:8.0]]:[=:thf:[-:thf:4.0]]]
+        [=:sp:[C:acc_panel:ui:parent:2:1:0.0:0:thf:0.0:0.0]]
+        [C:spa_style_clear:ap:sp]]
+      [N:]]
     [X:]]]
 
 [F:spa_sidebar_doc@21:ap:i64:root:i32:void:
@@ -970,8 +1144,9 @@
     [=:tcnt:[C:sp_doc_tabs:doc]]
     [=:tl:[C:cat:[Ch:\84\65\66\83\32\47\32]:[C:sp_i2s:tcnt]]]
     [C:spa_label:ap:sb:tl:10.0:1:0.0:16.0:3]
-    ; Scrollable full tree (all levels, indentation from depth)
+    ; Scrollable tree, virtualized to a window around the current tab
     [=:sv:[C:acc_scroll_view:ui:sb:1:0.0:1:0.0:8.0:4.0]]
+    [C:ptr_store32:ap:404:sv]
     [=:lgt:[C:spa_light:ap]]
     [C:acc_set_fill:ui:sv:[I:[==:lgt:1]:0.955:0.035]:[I:[==:lgt:1]:0.97:0.05]:[I:[==:lgt:1]:0.995:0.082]:[I:[==:lgt:1]:0.92:0.82]]
     [C:acc_set_stroke:ui:sv:1.0:[I:[==:lgt:1]:0.77:0.17]:[I:[==:lgt:1]:0.82:0.23]:[I:[==:lgt:1]:0.90:0.35]:[I:[==:lgt:1]:0.86:0.55]]
@@ -979,7 +1154,7 @@
     [=:inside:[C:acc_panel:ui:sv:2:1:0.0:3:0.0:4.0:4.0]]
     [C:spa_style_clear:ap:inside]
     [C:acc_set_clip_children:ui:inside:0]
-    [C:spa_tree_emit:ap:inside:doc:-1:0:tab]
+    [C:spa_tree_emit_window:ap:inside:doc:tab]
     [=:tlbl:[Ch:\83\119\105\116\99\104\32\116\111\32\76\105\103\104\116]]
     [I:[!=:[C:theme_mode:th]:0]:[=:tlbl:[Ch:\83\119\105\116\99\104\32\116\111\32\68\97\114\107]]:[N:]]
     [=:tmb:[C:spa_button:ap:ui:sb:tlbl:2:0.0:34.0:11.0]]
@@ -4332,6 +4507,7 @@
     [C:ptr_store32:ap:100:-1]
     [C:ptr_store32:ap:140:-1]
     [C:ptr_store32:ap:212:-1]
+    [C:ptr_store32:ap:404:-1]
     [C:ptr_store32:ap:244:-1]
     [C:ptr_store32:ap:248:-1]
     [=:mode:[C:ptr_load32:ap:8]]
@@ -4340,6 +4516,16 @@
       [I:[==:mode:2]:[C:spa_build_repo:ap:root]:[C:spa_build_doc:ap:root]]]
     [C:spa_theme_text:ap:ui]
     [C:acc_layout_solve:ui]
+    ; Sidebar virtualization: jump to the auto-centered window on doc/tab change.
+    [I:[==:[C:ptr_load32:ap:456]:1]:
+      [Seq:
+        [C:ptr_store32:ap:456:0]
+        [I:[>=:[C:ptr_load32:ap:404]:0]:
+          [Seq:
+            [C:acc_scroll_set:ui:[C:ptr_load32:ap:404]:[*:1.0:[C:ptr_load32:ap:420]]]
+            [C:acc_layout_solve:ui]]
+          [N:]]]
+      [N:]]
     [=:modal:[C:ptr_load32:ap:136]]
     [=:editing:[C:ptr_load32:ap:124]]
     ; Keep the edit caret in view (may re-solve once after scrolling).
@@ -5562,17 +5748,70 @@
 
         [=:dy:[C:nrt_wl_scroll_dy:wl]]
         [I:[!=:dy:0.0]:
-          [I:[|:[==:[C:ptr_load32:ap:8]:1]:[==:[C:ptr_load32:ap:8]:2]]:
+          [I:[==:[C:ptr_load32:ap:8]:1]:
             [Seq:
-              [=:sv:[C:ptr_load32:ap:100]]
-              [I:[>=:sv:0]:
+              [I:[&:[<:px:252.0]:[>=:[C:ptr_load32:ap:404]:0]]:
                 [Seq:
-                  [C:acc_on_scroll:ui:sv:[*:dy:0.75]]
-                  [C:spa_sel_overlay:ap:ui]]
-                [N:]]]
-            [Seq:
-              [=:hsv:[C:ptr_load32:ap:212]]
-              [I:[>=:hsv:0]:[C:acc_on_scroll:ui:hsv:[*:dy:0.75]]:[N:]]]]
+                  [=:ssv:[C:ptr_load32:ap:404]]
+                  [C:acc_on_scroll:ui:ssv:[*:dy:0.75]]
+                  [=:soff:[C:spa_gui_f2i:[C:acc_f32_to_f64:[C:acc_load_f32:[C:acc_node_ptr:ui:ssv]:204]]]]
+                  [=:stot:[C:sp_doc_tabs:[C:ptr_load32:ap:0]]]
+                  [=:svis:[C:spa_side_vis:ap]]
+                  [=:smax:[-:stot:svis]]
+                  [I:[<:smax:0]:[=:smax:0]:[N:]]
+                  [=:sstart:[C:spa_clamp_i:[-:[/:soff:34]:4]:0:smax]]
+                  [I:[!=:sstart:[C:ptr_load32:ap:408]]:
+                    [Seq:
+                      [C:ptr_store32:ap:420:soff]
+                      [C:ptr_store32:ap:408:sstart]
+                      [C:spa_build:ap]
+                      [=:ui:[C:ptr_load64:ap:24]]
+                      [I:[>=:[C:ptr_load32:ap:404]:0]:
+                        [Seq:
+                          [C:acc_scroll_set:ui:[C:ptr_load32:ap:404]:[*:1.0:[C:ptr_load32:ap:420]]]
+                          [C:acc_layout_solve:ui]]
+                        [N:]]]
+                    [N:]]]
+                [Seq:
+                  [=:sv:[C:ptr_load32:ap:100]]
+                  [I:[>=:sv:0]:
+                    [Seq:
+                      [C:acc_on_scroll:ui:sv:[*:dy:0.75]]
+                      [C:spa_sel_overlay:ap:ui]]
+                    [N:]]]]]
+            [I:[==:[C:ptr_load32:ap:8]:2]:
+              [Seq:
+                [=:sv:[C:ptr_load32:ap:100]]
+                [I:[>=:sv:0]:
+                  [Seq:
+                    [C:acc_on_scroll:ui:sv:[*:dy:0.75]]
+                    [C:spa_sel_overlay:ap:ui]]
+                  [N:]]]
+              [Seq:
+                [=:hsv:[C:ptr_load32:ap:212]]
+                [I:[>=:hsv:0]:
+                  [Seq:
+                    [C:acc_on_scroll:ui:hsv:[*:dy:0.75]]
+                    [=:hoff:[C:spa_gui_f2i:[C:acc_f32_to_f64:[C:acc_load_f32:[C:acc_node_ptr:ui:hsv]:204]]]]
+                    [=:hcols:[C:spa_hub_cols:ap]]
+                    [=:hrows:[/:[+:[C:sp_doc_count]:[-:hcols:1]]:hcols]]
+                    [=:hvis:[C:spa_hub_vis:ap]]
+                    [=:hmax:[-:hrows:hvis]]
+                    [I:[<:hmax:0]:[=:hmax:0]:[N:]]
+                    [=:hstart:[C:spa_clamp_i:[-:[/:hoff:260]:1]:0:hmax]]
+                    [I:[!=:hstart:[C:ptr_load32:ap:412]]:
+                      [Seq:
+                        [C:ptr_store32:ap:416:hoff]
+                        [C:ptr_store32:ap:412:hstart]
+                        [C:spa_build:ap]
+                        [=:ui:[C:ptr_load64:ap:24]]
+                        [I:[>=:[C:ptr_load32:ap:212]:0]:
+                          [Seq:
+                            [C:acc_scroll_set:ui:[C:ptr_load32:ap:212]:[*:1.0:[C:ptr_load32:ap:416]]]
+                            [C:acc_layout_solve:ui]]
+                          [N:]]]
+                      [N:]]]
+                  [N:]]]]]
           [N:]]
 
         [=:kc:[C:nrt_wl_key_count:wl]]
@@ -6484,6 +6723,65 @@
     [=:bk3:[C:spa_find_node:ap:ui:3:0:1]]
     [=:bad:[+:[C:spa_ui_click:ap:ui:bk3]:bad]]
     [I:[==:[C:ptr_load32:ap:8]:0]:[N:]:[=:bad:[+:bad:1]]]
+
+    ; 17. Virtualized hub/sidebar rendering: windowed cards/rows stay bounded
+    ;     while stored starts move the window (nocaps GUI proof).
+    [L:vzi:i32:0:40:
+      [Seq:
+        [=:vzslug:[C:cat:[Ch:\118\122]:[C:sp_i2s:vzi]]]
+        [=:vzdoc:[C:sp_create_doc:[.:ws:[M:spa_strings:0]]:vzslug:[C:cat:[Ch:\86\90]:[C:sp_i2s:vzi]]]]
+        [I:[>=:vzdoc:0]:[N:]:[=:bad:[+:bad:1]]]]]
+    [C:ptr_store32:ap:104:1280]
+    [C:ptr_store32:ap:108:800]
+    [C:ptr_store32:ap:8:0]
+    [C:ptr_store32:ap:412:0]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [I:[>=:[C:spa_find_node:ap:ui:1:0:0]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_find_node:ap:ui:1:39:0]:-1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[<:[C:ptr_load32:ui:8]:400]:[N:]:[=:bad:[+:bad:1]]]
+    [C:ptr_store32:ap:412:999]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [I:[>=:[C:spa_find_node:ap:ui:1:39:0]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_find_node:ap:ui:1:0:0]:-1]:[N:]:[=:bad:[+:bad:1]]]
+    [C:ptr_store32:ap:412:0]
+    ; Sidebar: 80-deep chain doc; window auto-centers the current (deep) tab.
+    [=:vzbig:[C:sp_create_doc:[.:ws:[M:spa_strings:0]]:[Ch:\118\122\98\105\103]:[Ch:\86\90\66\105\103]]]
+    [I:[>=:vzbig:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:vzpar:-1]
+    [L:vzi:i32:0:80:
+      [Seq:
+        [=:vzid:[C:cat:[Ch:\118\122\116]:[C:sp_i2s:vzi]]]
+        [=:vztab:[C:sp_tab_add:vzbig:vzpar:vzid:vzid:[C:cat:vzid:[Ch:\46\109\100]]:0]]
+        [I:[>=:vztab:0]:[N:]:[=:bad:[+:bad:1]]]
+        [=:vzpar:vztab]]]
+    [=:vzfirst:[C:sp_doc_first:vzbig]]
+    [=:vzdeep:[+:vzfirst:79]]
+    [C:ptr_store32:ap:0:vzbig]
+    [C:ptr_store32:ap:4:vzdeep]
+    [C:ptr_store32:ap:8:1]
+    [C:ptr_store32:ap:124:0]
+    [C:ptr_store32:ap:408:-1]
+    [C:ptr_store32:ap:448:0]
+    [C:ptr_store32:ap:452:0]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [I:[==:[C:ptr_load32:ap:408]:49]:[N:]:[=:bad:[+:bad:1]]]
+    [=:vzrows:0]
+    [=:vznodes:[C:ptr_load32:ui:8]]
+    [L:vzni:i32:0:vznodes:
+      [I:[==:[C:ptr_load32:[C:acc_node_ptr:ui:vzni]:8]:11]:[=:vzrows:[+:vzrows:1]]:[N:]]]
+    [I:[==:vzrows:31]:[N:]:[=:bad:[+:bad:1]]]
+    [C:ptr_store32:ap:408:0]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [I:[==:[C:ptr_load32:ap:408]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:vzrows:0]
+    [=:vznodes:[C:ptr_load32:ui:8]]
+    [L:vzni:i32:0:vznodes:
+      [I:[==:[C:ptr_load32:[C:acc_node_ptr:ui:vzni]:8]:11]:[=:vzrows:[+:vzrows:1]]:[N:]]]
+    [I:[==:vzrows:31]:[N:]:[=:bad:[+:bad:1]]]
 
     [C:acc_destroy:[C:ptr_load64:ap:24]]
     [C:theme_destroy:[C:ptr_load64:ap:64]]
