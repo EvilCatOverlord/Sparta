@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 4t is implemented and runnable (2026-12-21).
+> **Status:** slice 4u is implemented and runnable (2026-12-21).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -416,8 +416,8 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   Remaining CosmOS adapters: compiler job service, Accretion-B
   presentation/input, and theme assets.
 - **Still ahead:** rename/delete act on the open file or current folder (no
-  row-level action menu or multi-select), folder delete is empty-only and the
-  repo root is protected, binary-looking files within size limits are
+  row-level action menu or multi-select), the repo root is protected,
+  binary-looking files within size limits are
   shown as text, external file detection keys on size + 1 s mtime before
   comparing content, and Back to Hub does not restore the previous
   repository view.
@@ -635,9 +635,14 @@ deps/                        tracked symlinks to sibling repos
    entry rows render as a scroll window (extracted `spa_repo_listing`,
    spacers preserve scroll height; live wheel rebuilds/restores), so
    190+ entry folders stay bounded; proven in repo-UI sec12.
-4u. **Next:** CosmOS Ring-3 adapters III (remaining) — compiler/check job
-   service bridge, Accretion-B presentation/input + theme assets; editor
-   polish: input method (IME), true MSDF typography.
+4u. **Slice 4u (done):** repository depth — Delete Folder now removes
+   non-empty subtrees recursively (`spa_rm_r`: symlinks unlinked, never
+   followed; cursor-safe dirent walk), with updated confirmation copy and
+   sec9 coverage (nested files + symlink target preservation).
+4v. **Next:** CosmOS Ring-3 adapters III (remaining) — compiler/check job
+   service bridge, Accretion-B presentation/input + theme assets; repo
+   row-level actions; editor polish: input method (IME), true MSDF
+   typography.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

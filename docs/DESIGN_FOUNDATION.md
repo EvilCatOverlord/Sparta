@@ -1335,3 +1335,27 @@ flat/tree entry became a button (190-entry scale folders already meant
 - **Debt:** compiler job service, Accretion-B presentation/input/themes,
   IME and true MSDF typography remain; per-file RDFS objects still need
   upstream RDFS path operations.
+
+## 36. Slice-4u recursive folder delete
+
+Delete Folder was empty-only (`spa_rmdir` on a non-empty directory always
+failed), forcing users to empty folders by hand. It now removes whole
+subtrees:
+
+- **`spa_rm_r`:** recursive removal over native `unlink`/`rmdir` (with
+  parent fsyncs via the existing helpers). The dirent cursor does not
+  advance past a deleted entry (indices shift on removal) and skips
+  `.`/`..`; symlinks are unlinked without following (readlink check
+  before recursing), so a tree containing a link to a sibling folder
+  cannot delete through it. The walk aborts at the first failed removal
+  instead of spinning. `spa_repo_delete_folder` keeps its root/parent
+  guards and confirmation sheet (copy updated: folder *and everything
+  inside it* are permanently removed); the empty-only pre-check is gone
+  (`spa_repo_dir_empty` remains for other callers/tests).
+- **Proof:** repo-UI sec9 builds `deltest/sub/f.txt` + `deltest/top.txt`
+  + a symlink `deltest/link -> renameddir`, deletes `deltest` through
+  the real modal buttons, and asserts the subtree is gone, browsing
+  returned to the parent, and the symlink target still exists.
+- **Debt:** row-level repo actions (rename/delete without entering),
+  compiler job service, Accretion-B presentation/input/themes, IME and
+  true MSDF typography remain.

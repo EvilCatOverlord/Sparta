@@ -2600,6 +2600,42 @@
     [I:[==:ok:1]:[C:fsync_path:[C:spa_path_parent:path]]:[N:]]
     [X:ok]]]
 
+; Recursively delete a folder subtree (files first, then subdirs via
+; spa_rmdir). Symlinks are unlinked, never followed. The dirent cursor
+; does not advance past a deleted entry (indices shift) and aborts on
+; the first failed removal. Returns 1 on full success, 0 otherwise.
+[F:spa_rm_r@19:path:s:i32:
+  [Seq:
+    [=:ok:1]
+    [=:stop:0]
+    [=:k:0]
+    [L:it:i32:0:1000000:
+      [I:[==:stop:0]:
+        [Seq:
+          [=:nm:[C:dirent:path:k]]
+          [I:[==:[C:len:nm]:0]:
+            [=:stop:1]
+            [Seq:
+              [I:[==:[C:spa_repo_dot_name:nm]:0]:
+                [Seq:
+                  [=:full:[C:spa_path_join:path:nm]]
+                  [=:st:[C:stat_mode:full:0]]
+                  [=:del:1]
+                  [I:[&:[>=:st:0]:[==:[&:st:61440]:16384]]:
+                    [I:[==:[C:len:[C:readlink:full]]:0]:
+                      [I:[==:[C:spa_rm_r:full]:0]:[=:del:0]:[N:]]
+                      [I:[==:[C:spa_rm_one:full]:0]:[=:del:0]:[N:]]]
+                    [I:[==:[C:spa_rm_one:full]:0]:[=:del:0]:[N:]]]
+                  [I:[==:del:0]:
+                    [Seq:
+                      [=:ok:0]
+                      [=:stop:1]]
+                    [N:]]]
+                [Seq:
+                  [=:k:[+:k:1]]]]]
+            [N:]]]]]
+    [I:[==:ok:1]:[X:[C:spa_rmdir:path]]:[X:0]]]]
+
 [F:spa_rm_one@18:path:s:i32:
   [Seq:
     [=:ok:[C:unlink:path]]
@@ -3886,12 +3922,7 @@
         [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\99\97\110\110\111\116\32\100\101\108\101\116\101\32\116\104\105\115\32\102\111\108\100\101\114]]
         [X:0]]
       [N:]]
-    [I:[==:[C:spa_repo_dir_empty:cur]:0]:
-      [Seq:
-        [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\102\111\108\100\101\114\32\105\115\32\110\111\116\32\101\109\112\116\121]]
-        [X:0]]
-      [N:]]
-    [=:rr:[C:spa_rmdir:cur]]
+    [=:rr:[C:spa_rm_r:cur]]
     [I:[==:rr:0]:
       [Seq:
         [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\117\110\97\98\108\101\32\116\111\32\100\101\108\101\116\101\32\102\111\108\100\101\114]]
@@ -4174,7 +4205,7 @@
     [C:spa_label:ap:card:[Ch:\68\69\76\69\84\69\32\70\79\76\68\69\82]:10.0:1:0.0:16.0:8]
     [C:spa_label:ap:card:[Ch:\68\101\108\101\116\101\32\116\104\105\115\32\102\111\108\100\101\114\63]:24.0:1:0.0:36.0:1]
     [C:spa_label:ap:card:[C:cat:[Ch:\70\79\76\68\69\82\32]:[C:spa_path_base:[.:rpath:[M:spa_strings:0]]]]:16.0:1:0.0:24.0:2]
-    [C:spa_emit_wrapped:ap:card:[Ch:\79\110\108\121\32\101\109\112\116\121\32\102\111\108\100\101\114\115\32\99\97\110\32\98\101\32\100\101\108\101\116\101\100\46\32\84\104\101\32\102\111\108\100\101\114\32\105\115\32\114\101\109\111\118\101\100\32\102\114\111\109\32\100\105\115\107\32\97\110\100\32\116\104\101\32\98\114\111\119\115\101\114\32\114\101\116\117\114\110\115\32\116\111\32\105\116\115\32\112\97\114\101\110\116\46]:12.0:86:19.0:0:0:2]
+    [C:spa_emit_wrapped:ap:card:[Ch:\84\104\101\32\102\111\108\100\101\114\32\97\110\100\32\101\118\101\114\121\116\104\105\110\103\32\105\110\115\105\100\101\32\105\116\32\97\114\101\32\112\101\114\109\97\110\101\110\116\108\121\32\114\101\109\111\118\101\100\32\102\114\111\109\32\100\105\115\107\46\32\84\104\101\32\98\114\111\119\115\101\114\32\114\101\116\117\114\110\115\32\116\111\32\105\116\115\32\112\97\114\101\110\116\46]:12.0:86:19.0:0:0:2]
     [=:row:[C:acc_panel:ui:card:1:1:0.0:0:40.0:0.0:10.0]]
     [C:spa_style_clear:ap:row]
     [=:b1:[C:spa_button:ap:ui:row:[Ch:\68\101\108\101\116\101\32\70\111\108\100\101\114]:5:180.0:40.0:12.0]]
@@ -7235,8 +7266,8 @@
     [I:[==:txd:1]:[N:]:[=:bad:[+:bad:1]]]
     [I:[<:[C:stat_mode:txp:0]:0]:[N:]:[=:bad:[+:bad:1]]]
 
-    ; 9. Folder management: New Folder, Rename Folder, empty-only Delete Folder,
-    ;    non-empty protection, root protection and Up stopping at the root.
+    ; 9. Folder management: New Folder, Rename Folder, recursive Delete
+    ;    Folder, root protection and Up stopping at the root.
     [C:spa_build:ap]
     [=:ui:[C:ptr_load64:ap:24]]
     [I:[>=:[C:spa_find_node:ap:ui:43:0:1]:0]:[N:]:[=:bad:[+:bad:1]]]
@@ -7304,7 +7335,20 @@
     [=:bad:[+:[C:spa_ui_click:ap:ui:upb]:bad]]
     [I:[C:streq:[.:rpath:[M:spa_strings:0]]:arp]:[N:]:[=:bad:[+:bad:1]]]
     [I:[C:sp_starts_with:[C:spa_repo_entries_str:ap]:[Ch:\114\101\110\97\109\101\100\100\105\114\10\122\122\122\10]]:[N:]:[=:bad:[+:bad:1]]]
-    ; Non-empty folder delete is refused and the sheet stays open.
+    ; Non-empty folder delete removes the subtree recursively (symlinks
+    ; are unlinked, never followed).
+    [=:dtestp:[C:spa_path_join:arp:[Ch:\100\101\108\116\101\115\116]]]
+    [C:mkdir:dtestp:493]
+    [=:dsubp:[C:spa_path_join:dtestp:[Ch:\115\117\98]]]
+    [C:mkdir:dsubp:493]
+    [=:dw1:[C:sp_write_file:[C:spa_path_join:dsubp:[Ch:\102\46\116\120\116]]:[Ch:\120\10]]]
+    [I:[==:dw1:1]:[N:]:[=:bad:[+:bad:1]]]
+    [=:dw2:[C:sp_write_file:[C:spa_path_join:dtestp:[Ch:\116\111\112\46\116\120\116]]:[Ch:\121\10]]]
+    [I:[==:dw2:1]:[N:]:[=:bad:[+:bad:1]]]
+    [=:dlk:[C:symlink:newdirp:[C:spa_path_join:dtestp:[Ch:\108\105\110\107]]]]
+    [I:[==:dlk:1]:[N:]:[=:bad:[+:bad:1]]]
+    [=:[.:rpath:[M:spa_strings:0]]:dtestp]
+    [C:spa_repo_list:ap]
     [C:spa_build:ap]
     [=:ui:[C:ptr_load64:ap:24]]
     [=:dfdb:[C:spa_find_node:ap:ui:47:0:1]]
@@ -7314,14 +7358,11 @@
     [=:ui:[C:ptr_load64:ap:24]]
     [=:dffb:[C:spa_find_node:ap:ui:48:0:1]]
     [=:bad:[+:[C:spa_ui_click:ap:ui:dffb]:bad]]
-    [I:[==:[C:ptr_load32:ap:136]:12]:[N:]:[=:bad:[+:bad:1]]]
-    [I:[>=:[C:sp_find_lit:[.:lmsg:[M:spa_strings:0]]:[Ch:\102\111\108\100\101\114\32\105\115\32\110\111\116\32\101\109\112\116\121]]:0]:[N:]:[=:bad:[+:bad:1]]]
-    [I:[C:streq:[.:rpath:[M:spa_strings:0]]:arp]:[N:]:[=:bad:[+:bad:1]]]
-    [=:ui:[C:ptr_load64:ap:24]]
-    [=:cnlb:[C:spa_find_node:ap:ui:13:0:1]]
-    [=:bad:[+:[C:spa_ui_click:ap:ui:cnlb]:bad]]
     [I:[==:[C:ptr_load32:ap:136]:0]:[N:]:[=:bad:[+:bad:1]]]
-    [I:[==:[C:len:[.:lmsg:[M:spa_strings:0]]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[C:streq:[.:rpath:[M:spa_strings:0]]:arp]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[<:[C:stat_mode:dtestp:0]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[<:[C:stat_mode:dsubp:0]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>=:[C:stat_mode:newdirp:0]:0]:[N:]:[=:bad:[+:bad:1]]]
     ; Enter renameddir and delete the empty folder.
     [=:erd:[C:spa_repo_enter_entry:ap:0]]
     [I:[==:erd:1]:[N:]:[=:bad:[+:bad:1]]]
