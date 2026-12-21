@@ -1,0 +1,13 @@
+[Ext:strdup:i64:s]
+[Ext:free:void:i64]
+[F:main@19:i32:
+  [Seq:
+    [=:p:[C:strdup:hello]]
+    [C:print:[C:cstr_len:p]]
+    [C:free:p]
+    [=:a:[C:sym_addr:strdup]]
+    [C:print:[> :a:0]]
+    [=:q:[C:call_ptr1:a:[C:str_ptr:world]]]
+    [C:print:[C:cstr_len:q]]
+    [C:free:q]
+    [X:0]]]

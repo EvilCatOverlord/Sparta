@@ -2,8 +2,10 @@
 ; programs through src/jit_preview.ast. Run from the Sparta root.
 ; Prints one "ok" line per case and exits nonzero on any failure.
 [Import:../src/jit_preview.ast]
+[Ext:sched_yield:i32]
 [F:main@22:i32:
   [Seq:
+    [C:sched_yield]
     [=:bad:0]
     [=:r:[C:spa_jit_run_file:tests/jit_fixture_prog.ast:/tmp/sparta_jit_test1.out]]
     [=:t1:[C:readfile:/tmp/sparta_jit_test1.out]]
@@ -38,6 +40,16 @@
       [C:put:[Ch:111\107\32\109\105\115\115\105\110\103\45\115\111\117\114\99\101\10]]
       [Seq:
         [C:put:[Ch:70\65\73\76\32\109\105\115\115\105\110\103\63\10]]
+        [= :bad:[+:bad:1]]
+      ]
+    ]
+    [=:r4:[C:spa_jit_run_file:tests/jit_ffi_fixture.ast:/tmp/sparta_jit_test4.out]]
+    [=:t4:[C:readfile:/tmp/sparta_jit_test4.out]]
+    [=:s4:[C:spa_jit_status_of:t4]]
+    [I:[&:[==:r4:0]:[==:s4:0]]:
+      [C:put:[Ch:111\107\32\102\102\105\45\115\101\115\115\105\111\110\10]]
+      [Seq:
+        [C:put:[Ch:70\65\73\76\32\102\102\105\63\10]]
         [= :bad:[+:bad:1]]
       ]
     ]
