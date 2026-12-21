@@ -1,0 +1,45 @@
+; Headless JIT preview test: fork-isolated compile+run of fixture
+; programs through src/jit_preview.ast. Run from the Sparta root.
+; Prints one "ok" line per case and exits nonzero on any failure.
+[Import:../src/jit_preview.ast]
+[F:main@22:i32:
+  [Seq:
+    [=:bad:0]
+    [=:r:[C:spa_jit_run_file:tests/jit_fixture_prog.ast:/tmp/sparta_jit_test1.out]]
+    [=:t1:[C:readfile:/tmp/sparta_jit_test1.out]]
+    [=:s1:[C:spa_jit_status_of:t1]]
+    [I:[&:[==:r:0]:[==:s1:7]]:
+      [C:put:[Ch:111\107\32\114\117\110\45\101\120\105\116\55\10]]
+      [= :e1:[-:[C:len:t1]:3]]
+      [I:[|:[!=:[C:byte:t1:e1]:52]:[!=:[C:byte:t1:[+:e1:1]]:50]]:
+        [= :bad:[+:bad:1]]
+        [N:]]
+      [N:]]
+    [I:[|:[!=:r:0]:[!=:s1:7]]:
+      [Seq:
+        [C:put:[Ch:70\65\73\76\32\114\117\110\45\63\10]]
+        [= :bad:[+:bad:1]]
+      ]
+      [N:]]
+    [=:r2:[C:spa_jit_run_file:tests/jit_fixture_crash.ast:/tmp/sparta_jit_test2.out]]
+    [=:t2:[C:readfile:/tmp/sparta_jit_test2.out]]
+    [=:s2:[C:spa_jit_status_of:t2]]
+    [I:[==:s2:267]:
+      [C:put:[Ch:111\107\32\99\114\97\115\104\45\105\115\111\108\97\116\105\111\110\10]]
+      [Seq:
+        [C:put:[Ch:70\65\73\76\32\99\114\97\115\104\63\10]]
+        [= :bad:[+:bad:1]]
+      ]
+    ]
+    [=:r3:[C:spa_jit_run_file:tests/jit_missing_xyz.ast:/tmp/sparta_jit_test3.out]]
+    [=:t3:[C:readfile:/tmp/sparta_jit_test3.out]]
+    [=:s3:[C:spa_jit_status_of:t3]]
+    [I:[==:s3:125]:
+      [C:put:[Ch:111\107\32\109\105\115\115\105\110\103\45\115\111\117\114\99\101\10]]
+      [Seq:
+        [C:put:[Ch:70\65\73\76\32\109\105\115\115\105\110\103\63\10]]
+        [= :bad:[+:bad:1]]
+      ]
+    ]
+    [X:bad]
+  ]]

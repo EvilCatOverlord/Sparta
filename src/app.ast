@@ -21,8 +21,9 @@
 [Import:core/search.ast]
 [Import:core/editor.ast]
 [Import:core/asterism_check.ast]
+[Import:jit_preview.ast]
 
-[D:SpaStrings:[query:s][modal:s][ws:s][tpath:s][wssig:s][rpath:s][rentries:s][rfile:s][clip:s][lmsg:s][ldiag:s][rroot:s][rfilter:s][find:s]]
+[D:SpaStrings:[query:s][modal:s][ws:s][tpath:s][wssig:s][rpath:s][rentries:s][rfile:s][clip:s][lmsg:s][ldiag:s][rroot:s][rfilter:s][find:s][guisrc:s]]
 [R:spa_strings:1:SpaStrings]
 
 ; App pointer layout (512 bytes):
@@ -1018,7 +1019,11 @@
     [I:[==:kind:2]:
       [Seq:
         [=:cb:[C:spa_button:ap:ui:top:[Ch:\67\104\101\99\107]:2:80.0:32.0:11.0]]
-        [C:spa_bind:ap:cb:22:0]]
+        [C:spa_bind:ap:cb:22:0]
+        [=:rn2:[C:spa_button:ap:ui:top:[Ch:\82\117\110]:2:64.0:32.0:11.0]]
+        [C:spa_bind:ap:rn2:56:0]
+        [=:gb2:[C:spa_button:ap:ui:top:[Ch:\71\85\73]:2:64.0:32.0:11.0]]
+        [C:spa_bind:ap:gb2:57:0]]
       [N:]]
     [=:nt:[C:spa_button:ap:ui:top:[Ch:\78\101\119\32\84\97\98]:2:92.0:32.0:11.0]]
     [C:spa_bind:ap:nt:8:0]
@@ -1103,6 +1108,13 @@
     [C:spa_text_role:ap:mlid:mrole]
     [I:[&:[==:modal:0]:[&:[!=:editing:0]:[!=:[C:ptr_load32:ap:252]:0]]]:
       [C:spa_find_strip:ap:main]
+      [N:]]
+    [I:[&:[==:kind:2]:[!=:[C:ptr_load32:ap:348]:0]]:
+      [Seq:
+        [=:gn:[C:acc_add_image_node:ui:main:0]]
+        [C:ptr_store32:ap:344:gn]
+        [C:acc_set_size:ui:gn:1:0.0:0:240.0]
+      ]
       [N:]]
     ; Modal sheet replaces the body region while open.
     [I:[!=:modal:0]:
@@ -2397,6 +2409,235 @@
         [=:[.:ldiag:[M:spa_strings:0]]:dg]
         [=:fl:[C:spa_first_line:dg]]
         [=:[.:lmsg:[M:spa_strings:0]]:[C:spa_trunc:[C:cat:[Ch:\67\79\77\80\73\76\69\82\32]:fl]:110]]]]
+    [X:]]]
+
+; Run the current .ast page through the in-process JIT preview runner
+; (fork-isolated compile + captured run, see src/jit_preview.ast) and
+; show STATUS + program output through the diagnostic rows.
+[F:spa_jit_apply@21:ap:i64:void:
+  [Seq:
+    [=:mode:[C:ptr_load32:ap:8]]
+    [=:tgt:-1]
+    [=:src:[Ch:]]
+    [I:[==:mode:2]:
+      [Seq:
+        [=:rf0:[.:rfile:[M:spa_strings:0]]]
+        [I:[&:[>:[C:len:rf0]:0]:[C:spa_repo_ast:ap]]:
+          [Seq:
+            [=:tgt:-2]
+            [=:src:rf0]]
+          [N:]]]
+      [N:]]
+    [I:[==:mode:1]:
+      [Seq:
+        [=:tab:[C:ptr_load32:ap:4]]
+        [I:[==:[C:sp_tab_kind:tab]:2]:
+          [Seq:
+            [=:tgt:tab]
+            [=:src:[C:sp_join:[C:sp_doc_folder:[C:ptr_load32:ap:0]]:[C:sp_tab_file:tab]]]]
+          [N:]]]
+      [N:]]
+    [I:[==:tgt:-1]:
+      [Seq:
+        [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\78\79\84\72\73\78\71\32\84\79\32\82\85\78]]
+        [=:[.:ldiag:[M:spa_strings:0]]:[Ch:]]
+        [C:ptr_store32:ap:164:1]
+        [X:]]
+      [N:]]
+[C:spa_compile_cancel:ap]
+    [=:out:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\106\105\116\95]:[C:cat:[C:sp_i2s:[C:spa_pid_tag]]:[Ch:\46\111\117\116]]]]
+    [= :r:[C:spa_jit_run_file:src:out]]
+    [I:[!=:r:0]:
+      [Seq:
+        [C:ptr_store32:ap:160:tgt]
+        [C:ptr_store32:ap:164:2]
+        [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\82\85\78\32\70\65\73\76\69\68\32\84\79\32\83\84\65\82\84]]
+        [=:[.:ldiag:[M:spa_strings:0]]:[.:lmsg:[M:spa_strings:0]]]
+      ]
+      [Seq:
+        [=:txt:[C:readfile:out]]
+        [C:spa_rm:out:[Ch:]:[Ch:]]
+        [=:st:[C:spa_jit_status_of:txt]]
+        [C:ptr_store32:ap:160:tgt]
+        [=:[.:ldiag:[M:spa_strings:0]]:txt]
+        [I:[==:st:0]:
+          [Seq:
+            [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\82\85\78\32\79\75]]
+            [I:[<=:[C:len:txt]:9]:
+              [Seq:
+                [C:ptr_store32:ap:164:1]
+                [=:[.:ldiag:[M:spa_strings:0]]:[Ch:]]
+              ]
+              [C:ptr_store32:ap:164:2]
+            ]
+          ]
+          [Seq:
+            [C:ptr_store32:ap:164:2]
+            [I:[>=:st:256]:
+              [=:[.:lmsg:[M:spa_strings:0]]:[C:cat:[Ch:\82\85\78\32\83\73\71\78\65\76\32]:[C:sp_i2s:[-:st:256]]]]
+              [=:[.:lmsg:[M:spa_strings:0]]:[C:cat:[Ch:\82\85\78\32\69\88\73\84\32]:[C:sp_i2s:st]]]
+            ]
+          ]
+        ]
+      ]
+    ]
+    [X:]]]
+
+; GUI preview session (action 57): in-process JIT session over the
+; current .ast target, framebuffer shown via an Accretion image node.
+; ap fields: +328 ses(i64) +336 handle(i64) +344 node(i32) +348 active
+; (i32) +352 w(i32) +356 h(i32) +360 unused +364/+368 last pane w/h(i32).
+[F:spa_gui_src@22:ap:i64:s:
+  [Seq:
+    [=:mode:[C:ptr_load32:ap:8]]
+    [=:src:[Ch:]]
+    [I:[==:mode:2]:
+      [Seq:
+        [=:rf0:[.:rfile:[M:spa_strings:0]]]
+        [I:[&:[>:[C:len:rf0]:0]:[C:spa_repo_ast:ap]]:
+          [= :src:rf0]
+          [N:]]
+      ]
+      [N:]]
+    [I:[==:mode:1]:
+      [Seq:
+        [=:tab:[C:ptr_load32:ap:4]]
+        [I:[==:[C:sp_tab_kind:tab]:2]:
+          [= :src:[C:sp_join:[C:sp_doc_folder:[C:ptr_load32:ap:0]]:[C:sp_tab_file:tab]]]
+          [N:]]
+      ]
+      [N:]]
+    [X:src]
+  ]]
+
+[F:spa_gui_close@21:ap:i64:void:
+  [Seq:
+    [I:[!=:[C:ptr_load64:ap:328]:0]:
+      [Seq:
+        [C:jit_preview_close:[C:ptr_load64:ap:328]]
+        [C:jit_dispose:[C:ptr_load64:ap:336]]
+      ]
+      [N:]]
+    [C:ptr_store64:ap:328:0]
+    [C:ptr_store64:ap:336:0]
+    [C:ptr_store32:ap:348:0]
+    [C:ptr_store32:ap:344:-1]
+    [X:]]]
+
+[F:spa_gui_apply@23:ap:i64:void:
+  [Seq:
+    [I:[!=:[C:ptr_load32:ap:348]:0]:
+      [Seq:
+        [C:spa_gui_close:ap]
+        [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\71\85\73\32\67\76\79\83\69\68]]
+        [=:[.:ldiag:[M:spa_strings:0]]:[Ch:]]
+        [C:ptr_store32:ap:164:1]
+      ]
+      [Seq:
+        [=:src:[C:spa_gui_src:ap]]
+        [I:[==:[C:len:src]:0]:
+          [Seq:
+            [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\78\79\84\72\73\78\71\32\84\79\32\82\85\78]]
+            [=:[.:ldiag:[M:spa_strings:0]]:[Ch:]]
+            [C:ptr_store32:ap:164:1]
+          ]
+          [Seq:
+            [C:spa_compile_cancel:ap]
+            [=:h:[C:jit_compile_file:src]]
+            [I:[==:h:0]:
+              [Seq:
+                [C:ptr_store32:ap:164:2]
+                [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\71\85\73\32\67\79\77\80\73\76\69\32\70\65\73\76\69\68]]
+                [=:[.:ldiag:[M:spa_strings:0]]:[.:lmsg:[M:spa_strings:0]]]
+              ]
+              [Seq:
+                [= :ses:[C:jit_preview_open:h:320:240]]
+                [I:[==:ses:0]:
+                  [Seq:
+                    [C:jit_dispose:h]
+                    [C:ptr_store32:ap:164:2]
+                    [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\78\79\32\112\118\95\102\114\97\109\101\32\69\88\80\79\82\84]]
+                    [=:[.:ldiag:[M:spa_strings:0]]:[.:lmsg:[M:spa_strings:0]]]
+                  ]
+                  [Seq:
+                    [C:ptr_store64:ap:328:ses]
+                    [C:ptr_store64:ap:336:h]
+                    [=:[.:guisrc:[M:spa_strings:0]]:src]
+                    [C:ptr_store32:ap:352:320]
+                    [C:ptr_store32:ap:356:240]
+                    [C:ptr_store32:ap:364:320]
+                    [C:ptr_store32:ap:368:240]
+                    [C:ptr_store32:ap:348:1]
+                    [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\71\85\73\32\82\85\78\78\73\78\71]]
+                    [=:[.:ldiag:[M:spa_strings:0]]:[Ch:]]
+                    [C:ptr_store32:ap:164:1]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ]
+    ]
+    [X:]]]
+
+[F:spa_gui_tick@23:ap:i64:i32:
+  [Seq:
+    [I:[==:[C:ptr_load32:ap:348]:0]:[X:0]:[N:]]
+    [= :cur:[C:spa_gui_src:ap]]
+    [I:[|:[==:[C:len:cur]:0]:[!:[C:streq:cur:[.:guisrc:[M:spa_strings:0]]]]]:
+      [Seq:
+        [C:spa_gui_close:ap]
+        [X:1]
+      ]
+      [N:]]
+    [I:[>=:[C:ptr_load32:ap:344]:0]:
+      [Seq:
+        [=:ui2:[C:ptr_load64:ap:24]]
+        [=:nd2:[C:acc_node_ptr:ui2:[C:ptr_load32:ap:344]]]
+        [=:pw:[C:spa_gui_f2i:[C:acc_f32_to_f64:[C:acc_load_f32:nd2:80]]]]
+        [=:ph:[C:spa_gui_f2i:[C:acc_f32_to_f64:[C:acc_load_f32:nd2:84]]]]
+        [I:[|:[!=:pw:[C:ptr_load32:ap:364]]:[!=:ph:[C:ptr_load32:ap:368]]]:
+          [Seq:
+            [C:jit_preview_event:[C:ptr_load64:ap:328]:3:pw:ph:0]
+            [C:ptr_store32:ap:364:pw]
+            [C:ptr_store32:ap:368:ph]
+          ]
+          [N:]]
+      ]
+      [N:]]
+    [= :st:[C:jit_preview_frame:[C:ptr_load64:ap:328]]]
+    [=:vk:[C:ptr_load64:ap:32]]
+    [I:[&:[!=:vk:0]:[!=:[C:ptr_load64:ap:48]:0]]:
+      [C:acc_gpu_set_preview:vk:[C:ptr_load64:ap:48]:[C:jit_preview_fb:[C:ptr_load64:ap:328]]:[C:ptr_load32:ap:352]:[C:ptr_load32:ap:356]]
+      [N:]]
+    [I:[!=:st:0]:
+      [Seq:
+        [C:spa_gui_close:ap]
+        [=:[.:lmsg:[M:spa_strings:0]]:[I:[==:st:1]:[Ch:\71\85\73\32\69\88\73\84]:[C:cat:[Ch:\71\85\73\32\69\82\82\79\32]:[C:sp_i2s:st]]]]
+        [=:[.:ldiag:[M:spa_strings:0]]:[Ch:]]
+        [C:ptr_store32:ap:164:1]
+        [X:1]
+      ]
+      [N:]]
+    [X:0]
+  ]]
+
+[F:spa_gui_pointer@6:ap:i64:px:f64:py:f64:btn:i32:void:
+  [Seq:
+    [= :ui:[C:ptr_load64:ap:24]]
+    [= :nd:[C:acc_node_ptr:ui:[C:ptr_load32:ap:344]]]
+    [= :bx:[C:acc_f32_to_f64:[C:acc_load_f32:nd:72]]]
+    [= :by:[C:acc_f32_to_f64:[C:acc_load_f32:nd:76]]]
+    [= :bw:[C:acc_f32_to_f64:[C:acc_load_f32:nd:80]]]
+    [= :bh:[C:acc_f32_to_f64:[C:acc_load_f32:nd:84]]]
+    [I:[&:[> :bw:0.0]:[> :bh:0.0]]:
+      [Seq:
+        [= :lx:[C:spa_gui_f2i:[*:[/:[-:px:bx]:bw]:[C:ptr_load32:ap:352]]]]
+        [= :ly:[C:spa_gui_f2i:[*:[/:[-:py:by]:bh]:[C:ptr_load32:ap:356]]]]
+        [C:jit_preview_event:[C:ptr_load64:ap:328]:2:lx:ly:btn]
+      ]
+      [N:]]
     [X:]]]
 
 ; Run asterism-s2 synchronously now (Check button / Preview / code-tab open).
@@ -3886,7 +4127,11 @@
               [I:[C:spa_repo_ast:ap]:
                 [Seq:
                   [=:chb:[C:spa_button:ap:ui:top:[Ch:\67\104\101\99\107]:2:80.0:32.0:11.0]]
-                  [C:spa_bind:ap:chb:22:0]]
+                  [C:spa_bind:ap:chb:22:0]
+                  [=:rn3:[C:spa_button:ap:ui:top:[Ch:\82\117\110]:2:64.0:32.0:11.0]]
+                  [C:spa_bind:ap:rn3:56:0]
+                  [=:gb3:[C:spa_button:ap:ui:top:[Ch:\71\85\73]:2:64.0:32.0:11.0]]
+                  [C:spa_bind:ap:gb3:57:0]]
                 [N:]]]
             [N:]]
           [=:rnb:[C:spa_button:ap:ui:top:[Ch:\82\101\110\97\109\101]:2:84.0:32.0:11.0]]
@@ -4008,6 +4253,13 @@
       [=:inside:[C:acc_panel:ui:sv:2:1:0.0:3:0.0:18.0:4.0]]
       [C:spa_style_clear:ap:inside]
       [C:acc_set_clip_children:ui:inside:0]
+      [I:[!=:[C:ptr_load32:ap:348]:0]:
+        [Seq:
+          [=:gn2:[C:acc_add_image_node:ui:inside:0]]
+          [C:ptr_store32:ap:344:gn2]
+          [C:acc_set_size:ui:gn2:1:0.0:0:240.0]
+        ]
+        [N:]]
       [I:[==:hasf:1]:
         [Seq:
           [I:[!=:[C:ptr_load32:ap:124]:0]:
@@ -4560,6 +4812,12 @@
                   [N:]]
                 [I:[==:act:22]:
                   [C:spa_compile_check:ap]
+                  [N:]]
+                [I:[==:act:56]:
+                  [C:spa_jit_apply:ap]
+                  [N:]]
+                [I:[==:act:57]:
+                  [C:spa_gui_apply:ap]
                   [N:]]
                 [I:[==:act:25]:
                   [Seq:
@@ -5289,6 +5547,9 @@
         [I:[!=:[C:nrt_wl_ptr_moved:wl]:0]:
           [Seq:
             [C:acc_on_pointer_move:ui:px:py]
+            [I:[&:[!=:[C:ptr_load32:ap:348]:0]:[==:[C:acc_hit_test:ui:px:py]:[C:ptr_load32:ap:344]]]:
+              [C:spa_gui_pointer:ap:px:py:0]
+              [N:]]
             [I:[==:[C:spa_editor_drag_move:ap:px:py]:1]:
               [Seq:
                 [C:spa_build:ap]
@@ -5298,6 +5559,9 @@
         [I:[==:[C:nrt_wl_btn_edge:wl]:1]:
           [Seq:
             [=:dhit:[C:acc_on_pointer_down:ui:px:py]]
+            [I:[&:[!=:[C:ptr_load32:ap:348]:0]:[==:dhit:[C:ptr_load32:ap:344]]]:
+              [C:spa_gui_pointer:ap:px:py:1]
+              [N:]]
             [I:[==:[C:spa_editor_pointer_down_mod:ap:dhit:px:py:[C:nrt_wl_btn_time:wl]:sh]:1]:
               [Seq:
                 [C:spa_build:ap]
@@ -5346,15 +5610,26 @@
             [=:kv:[C:nrt_wl_key_at:wl:ki]]
             [=:km:[C:nrt_wl_key_mods:wl:ki]]
             [I:[==:kv:1]:
-              [I:[==:[C:spa_find_escape:ap]:1]:
-                [N:]
-                [X:[C:spa_cleanup:ap]]]
+              [I:[!=:[C:ptr_load32:ap:348]:0]:
+                [Seq:
+                  [C:spa_gui_close:ap]
+                  [C:spa_build:ap]
+                  [= :ui:[C:ptr_load64:ap:24]]
+                ]
+                [I:[==:[C:spa_find_escape:ap]:1]:
+                  [N:]
+                  [X:[C:spa_cleanup:ap]]]
+              ]
+              [N:]]
+            [I:[!=:[C:ptr_load32:ap:348]:0]:
+              [C:jit_preview_event:[C:ptr_load64:ap:328]:1:kv:1:km]
               [N:]]
             [C:spa_process_key:ap:kv:km]]]
         [C:nrt_wl_clear_edges:wl]
         [I:[==:[C:spa_watch_tick:ap]:1]:[C:spa_build:ap]:[N:]]
         [I:[==:[C:spa_ws_tick:ap]:1]:[C:spa_build:ap]:[N:]]
         [I:[==:[C:spa_compile_tick:ap]:1]:[C:spa_build:ap]:[N:]]
+        [I:[==:[C:spa_gui_tick:ap]:1]:[C:spa_build:ap]:[N:]]
         [I:[==:[C:spa_draw:ap]:0]:[X:[C:spa_cleanup:ap]]:[N:]]]]
     [X:[C:spa_cleanup:ap]]]]
 
@@ -6195,6 +6470,25 @@
     [I:[==:[C:spa_active_kind:ap]:2]:[N:]:[=:bad:[+:bad:1]]]
     [I:[&:[==:[C:ptr_load32:ap:160]:-2]:[==:[C:ptr_load32:ap:164]:1]]:[N:]:[=:bad:[+:bad:1]]]
 
+    ; 16. GUI preview session: write a pv_frame program to the open repo
+    ; file, open a GUI session, pump frames, verify pixels and exit.
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:path3:[.:rfile:[M:spa_strings:0]]]
+    [=:fh:[C:bopen:path3]]
+    [I:[==:fh:0]:[=:bad:[+:bad:1]]:[N:]]
+    [C:spa_jit_write_all:fh:[C:cat:[Ch:91\68\58\80\118\83\58\91\110\58\105\51\50\93\93\10\91\82\58\112\118\115\116\58\49\58\80\118\83\93\10\91\70\58\112\118\95\105\110\105]:[C:cat:[Ch:116\64\50\58\119\58\105\51\50\58\104\58\105\51\50\58\105\51\50\58\10\32\32\91\83\101\113\58\91\67\58\114\101\103\105\111\110\95\97\99]:[C:cat:[Ch:116\105\118\97\116\101\58\91\67\58\114\101\103\105\111\110\95\105\100\58\112\118\115\116\93\58\48\93\91\88\58\48\93\93\93\10\91\70\58\112]:[C:cat:[Ch:118\95\102\114\97\109\101\64\51\58\101\118\58\105\54\52\58\102\98\58\105\54\52\58\119\58\105\51\50\58\104\58\105\51\50\58\105\51\50\58]:[C:cat:[Ch:10\32\32\91\83\101\113\58\10\32\32\32\32\91\61\58\91\46\58\110\58\91\77\58\112\118\115\116\58\48\93\93\58\91\43\58\91\46\58\110]:[C:cat:[Ch:58\91\77\58\112\118\115\116\58\48\93\93\58\49\93\93\10\32\32\32\32\91\76\58\121\58\105\51\50\58\48\58\104\58\10\32\32\32\32\32]:[C:cat:[Ch:32\91\76\58\120\58\105\51\50\58\48\58\119\58\10\32\32\32\32\32\32\32\32\91\67\58\112\116\114\95\115\116\111\114\101\51\50\58\102\98]:[C:cat:[Ch:58\91\42\58\91\43\58\91\42\58\121\58\119\93\58\120\93\58\52\93\58\91\73\58\91\61\61\58\91\46\58\110\58\91\77\58\112\118\115\116]:[C:cat:[Ch:58\48\93\93\58\49\93\58\45\54\53\53\51\54\58\45\49\54\55\49\49\57\51\54\93\93\93\93\10\32\32\32\32\91\73\58\91\62\58\91]:[C:cat:[Ch:46\58\110\58\91\77\58\112\118\115\116\58\48\93\93\58\50\93\58\91\88\58\49\93\58\91\88\58\48\93\93\93\93\10\91\70\58\109\97\105]:[Ch:110\64\49\57\58\105\51\50\58\91\88\58\48\93\93\10]]]]]]]]]]]]
+    [C:bclose:fh]
+    [C:spa_gui_apply:ap]
+    [I:[==:[C:ptr_load32:ap:348]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [C:spa_build:ap]
+    [I:[>=:[C:ptr_load32:ap:344]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [C:spa_gui_tick:ap]
+    [=:gfb:[C:jit_preview_fb:[C:ptr_load64:ap:328]]]
+    [I:[==:[C:ptr_load32:gfb:0]:-65536]:[N:]:[=:bad:[+:bad:1]]]
+    [C:spa_gui_tick:ap]
+    [I:[==:[C:ptr_load32:gfb:0]:-16711936]:[N:]:[=:bad:[+:bad:1]]]
+    [C:spa_gui_tick:ap]
+    [I:[==:[C:ptr_load32:ap:348]:0]:[N:]:[=:bad:[+:bad:1]]]
     ; Back to Hub via repo sidebar button (action 3).
     [C:spa_build:ap]
     [=:ui:[C:ptr_load64:ap:24]]
@@ -6960,6 +7254,7 @@
     [I:[<:[C:argc]:2]:
       [Seq:[C:nrt_fail:SPARTA_CLI:usage_probe_or_spv_nref_theme_frames_workspace][X:1]]
       [N:]]
+    [C:region_activate:[C:region_id:spa_strings]:0]
     [=:a1:[C:argv:1]]
     [I:[C:streq:a1:[Ch:\45\45\112\114\111\98\101]]:
       [Seq:

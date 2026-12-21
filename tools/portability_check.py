@@ -42,6 +42,7 @@ ALLOWED_BIN = {
 
 # Functions allowed to use /tmp/sparta_cc* scratch paths.
 ALLOWED_TMP = {
+    "spa_jit_apply",
     "spa_compile_check",
     "spa_compile_start_job",
     "spa_compile_tick",

@@ -1,0 +1,132 @@
+; Sparta/src/jit_preview.ast
+; In-process JIT preview runner (app layer, not src/core: it pulls in the
+; upstream compiler). The compile+run happens in a forked child so the
+; compiler's arena resets and region writes can never clobber Sparta's
+; own long-lived strings; inside the child, jit_run_forked isolates the
+; previewed program again (crash/exit cannot take the child down).
+;
+; File contract: the child writes compiler diagnostics (fd 2 redirected
+; to the file during compilation), then a "STATUS=<n>" line (exit code,
+; or 256+signal), then the captured program output. Returns 0 when the
+; child completed and wrote the file, -1 on spawn/write failure.
+
+[Import:../deps/asterism/compiler/jit.ast]
+
+[D:JitPrevSt:[pos:i32][acc:i32][found:i32][mode:i32][mlen:i32]]
+[R:compiler_jprev:1:JitPrevSt]
+[D:SpaGConv:[n:i32][v:f64]]
+[R:compiler_gconv:1:SpaGConv]
+
+; f64 -> i32 truncation for GUI coordinates (no direct intrinsic):
+; count whole units by repeated subtraction, clamped at 0. Accumulation
+; lives in region fields because local rebinds inside loops are
+; unreliable in compiler-generated code.
+[F:spa_gui_f2i_step@2:void:
+  [I:[>=:[.:v:[M:compiler_gconv:0]]:1.0]:
+    [Seq:
+      [=:[.:v:[M:compiler_gconv:0]]:[-:[.:v:[M:compiler_gconv:0]]:1.0]]
+      [=:[.:n:[M:compiler_gconv:0]]:[+:[.:n:[M:compiler_gconv:0]]:1]]
+    ]
+    [N:]]]
+
+[F:spa_gui_f2i@3:v:f64:i32:
+  [Seq:
+    [=:[.:v:[M:compiler_gconv:0]]:[I:[<:v:0.0]:0.0:v]]
+    [=:[.:n:[M:compiler_gconv:0]]:0]
+    [L:k:i32:0:4096:[C:spa_gui_f2i_step]]
+    [X:[.:n:[M:compiler_gconv:0]]]
+  ]]
+
+[F:spa_jit_write_all@2:h:i64:s:s:void:
+  [L:i:i32:0:[C:len:s]:
+    [C:bwrite:h:[C:byte:s:i]]]]
+
+[F:spa_jit_step@2:txt:s:void:
+  [Seq:
+    [= :n:[C:len:txt]]
+    [I:[==:[.:mode:[M:compiler_jprev:0]]:0]:
+      [Seq:
+        [I:[<:[.:pos:[M:compiler_jprev:0]]:n]:
+          [Seq:
+            [= :c:[C:byte:txt:[.:pos:[M:compiler_jprev:0]]]]
+            [= :mg:[Ch:83\84\65\84\85\83\61]]
+            [I:[==:c:[C:byte:mg:[.:mlen:[M:compiler_jprev:0]]]]:
+              [Seq:
+                [=:[.:mlen:[M:compiler_jprev:0]]:[+:[.:mlen:[M:compiler_jprev:0]]:1]]
+                [I:[==:[.:mlen:[M:compiler_jprev:0]]:7]:
+                  [Seq:
+                    [=:[.:mode:[M:compiler_jprev:0]]:1]
+                    [=:[.:acc:[M:compiler_jprev:0]]:0]
+                  ]
+                  [N:]]
+              ]
+              [Seq:
+                [=:[.:mlen:[M:compiler_jprev:0]]:[I:[==:c:83]:1:0]]
+              ]
+            ]
+            [=:[.:pos:[M:compiler_jprev:0]]:[+:[.:pos:[M:compiler_jprev:0]]:1]]
+          ]
+          [N:]]
+      ]
+      [N:]]
+    [I:[==:[.:mode:[M:compiler_jprev:0]]:1]:
+      [Seq:
+        [I:[<:[.:pos:[M:compiler_jprev:0]]:n]:
+          [Seq:
+            [= :c:[C:byte:txt:[.:pos:[M:compiler_jprev:0]]]]
+            [I:[&:[>=:c:48]:[<=:c:57]]:
+              [Seq:
+                [=:[.:acc:[M:compiler_jprev:0]]:[+:[*:[.:acc:[M:compiler_jprev:0]]:10]:[-:c:48]]]
+                [=:[.:found:[M:compiler_jprev:0]]:[.:acc:[M:compiler_jprev:0]]]
+              ]
+              [Seq:
+                [=:[.:mode:[M:compiler_jprev:0]]:2]
+              ]
+            ]
+            [=:[.:pos:[M:compiler_jprev:0]]:[+:[.:pos:[M:compiler_jprev:0]]:1]]
+          ]
+          [N:]]
+      ]
+      [N:]]
+    [X:]]]
+
+; First STATUS=<n> value in txt, or -1 when absent.
+[F:spa_jit_status_of@4:txt:s:i32:
+  [Seq:
+    [=:[.:pos:[M:compiler_jprev:0]]:0]
+    [=:[.:acc:[M:compiler_jprev:0]]:0]
+    [=:[.:found:[M:compiler_jprev:0]]:-1]
+    [=:[.:mode:[M:compiler_jprev:0]]:0]
+    [=:[.:mlen:[M:compiler_jprev:0]]:0]
+    [L:k:i32:0:262144:[C:spa_jit_step:txt]]
+    [X:[.:found:[M:compiler_jprev:0]]]
+  ]]
+
+[F:spa_jit_run_file@20:path:s:out:s:i32:
+  [Seq:
+    [= :pid:[C:fork]]
+    [I:[<:pid:0]:[X:-1]:[N:]]
+    [I:[==:pid:0]:
+      [Seq:
+        [= :h:[C:bopen:out]]
+        [I:[==:h:0]:[C:exit:126]:[N:]]
+        [C:dup2:h:2]
+        [= :jh:[C:jit_compile_file:path]]
+        [I:[==:jh:0]:
+          [Seq:
+            [C:spa_jit_write_all:h:[Ch:83\84\65\84\85\83\61\49\50\53\10]]
+            [C:bclose:h]
+            [C:exit:0]
+          ]
+          [N:]]
+        [= :st:[C:jit_run_forked:jh:path]]
+        [C:spa_jit_write_all:h:[C:cat:[Ch:83\84\65\84\85\83\61]:[C:int_to_str:st]]]
+        [C:bwrite:h:10]
+        [C:spa_jit_write_all:h:[C:jit_last_output]]
+        [C:bclose:h]
+        [C:exit:0]
+      ]
+      [N:]]
+    [= :w:[C:wait_status:pid]]
+    [I:[==:w:0]:[X:0]:[X:-1]]
+  ]]
