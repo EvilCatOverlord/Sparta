@@ -1704,8 +1704,12 @@ Decided 2026-12-22 (slice 5i housekeeping):
   line-format directives + `**bold**`/`*italic*`/`__underline__`
   runs, source editing in the existing editor, measured
   rendered view with heading sizes, alignment, per-doc font
-  family). Inline WYSIWYG editing (caret across runs,
-  formatting toolbar, per-run families/weights) is next.
+  family; stage 2 shipped in slice 5m: block selection,
+  formatting toolbar (bold/italic/underline/align/kind/
+  font/size), block text edit modal, underline overlay,
+  `size=N` directive). True inline caret editing across
+  runs and per-run families/weights (Accretion multi-font
+  contexts) remain next.
   A single toggle flips the workspace between the document
   side and the code side; both live in the same project tree
   (e.g. engine design docs on the office side, the engine code

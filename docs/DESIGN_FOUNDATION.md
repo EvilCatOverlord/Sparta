@@ -2037,3 +2037,65 @@ next stage.
   formatting toolbar), per-run fonts/weights (Accretion
   multi-font contexts), underline rendering, workspace-level
   office/code side toggle, extended-script charsets.
+
+## 54. Slice-5m WYSIWYG stage 2: block ops, toolbar, underline
+
+Second stage of the office format: the rendered view becomes
+editable at block granularity. Clicking a block selects it
+(row panels bind action 74, selection stored at ap+508 as
+block+1, selected row gets card styling); a toolbar row
+(actions 75-83) appears above the page in office preview
+(B / I / U toggles, Align cycle, Head kind cycle,
+Font cycle abhaya->alegreya->aref->asul, A-/A+ size,
+Text block edit). `spa_rich_op` applies the operation to
+the selected block in the block buffer and re-serializes
+the whole document (`rich_serialize`, new `size=N`
+directive param with per-kind defaults 26/21/17/14,
+clamped 10..40), then `sp_tab_set_body` + `sp_save_doc`.
+Bold/italic/underline toggles flip the flag bit on every
+segment of the block and re-emit markers per segment
+(`spa_rich_seg_text`: open `**`/`*`/`__`, close reverse).
+Text opens modal 12 (`spa_modal_rich_block`, action 84
+save): the block's plain-concatenated text is edited and
+saved back as a single segment preserving the first
+segment's flags.
+
+- **Underline rendering:** underlined words are recorded
+  during line emission (`spa_rich_u_push`, RichU region:
+  row/dx/dy/w in whole pixels — `spa_gui_f2i` clamps at
+  4096, so no fixed-point scaling) and drawn after layout
+  solve by `spa_rich_u_overlay` through the shared overlay
+  pool (role-1 text color, clipped to the row's scroll
+  clip), called from `spa_build` in office preview and
+  guarded to preview-only at the top of the overlay.
+  Cumulative measured-advance drift can offset a long
+  line's underline by a few pixels (recorded debt).
+- **Layout fixes found while landing this:** rich rows
+  and the toolbar row used zero-height panels (invisible
+  in both live and shot modes — the 5l shot-32 fixture
+  in fact rendered the hub, because mode 32 fell into
+  the `>=21` font-preview hub rule; fixed, and the
+  screenshot now shows the real office page with
+  toolbar); segment labels in a row need natural widths
+  (`acc_set_size` wm=0 with the measured word width,
+  spaces likewise); `rich_parse` no longer prefixes a
+  space to a directive block's first content line (it
+  accumulated one space per serialize round-trip);
+  `rich_serialize` bracket structure repaired (the size
+  line's extra close had ended the loop body early and
+  every append was dropped, returning the local name
+  string "out").
+- **Verification:** UI-test section 22 (select block 2,
+  bold/italic/underline/align/kind/font/size ops asserted
+  via re-parse + body search, block-edit modal save
+  roundtrip asserting preserved `__` flags, RichU record
+  count after build), shot mode 32 regenerated
+  (`docs/screenshots/rich-office.png`: toolbar, centered
+  heading, wrapped paragraph, quote, right-aligned list
+  item, underline under the underlined word), full
+  `check.sh`, live Wayland 3-frame smoke, CosmOS
+  two-boot gate.
+- **Debt:** true inline caret editing across runs,
+  per-run family/weight packs (Accretion multi-font
+  contexts), underline x drift, workspace-level
+  office/code side toggle, extended-script charsets.
