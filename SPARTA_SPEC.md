@@ -1383,6 +1383,16 @@ same drag/click calls as `spa_run_live`. Gate 5i/6i injects
 dx=10 mouse packet (ui ctx pointer x == 10.0f) in both boots.
 Hardware-device input, IME, and MSDF typography remain.
 
+**Slice 5e addendum (Nebula text-input v3):** Nebula implements a
+hand-rolled zwp_text_input_manager_v3 client (unstable-v2 wire;
+descriptors built in the xdg arena, listeners for enter/leave/
+preedit/commit/delete-surrounding) with an `nrt_wl_ime_*` API;
+Sparta's live loop enables it on editor/modal focus, mirrors
+surrounding text on change, applies commit/delete events, and
+shows preedit in the meta line. Verified live against KWin
+(bind/enable/surrounding/commit survive; version 2 advertised).
+Inbound IME events need a local IME engine (fcitx5) to exercise.
+
 ---
 
 ## 7. Asterism mode

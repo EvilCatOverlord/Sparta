@@ -85,3 +85,16 @@
 [F:jit_preview_frame@8:ses:i64:i64:[X:0]]
 [F:jit_preview_fb@3:ses:i64:i64:[X:0]]
 [F:jit_preview_close@4:ses:i64:i32:[X:0]]
+
+; ---- IME stubs (real API in Nebula wl_surface.ast) ----
+[F:nrt_wl_ime_available@12:wl:i64:i32:[X:0]]
+[F:nrt_wl_ime_ensure@12:wl:i64:i32:[X:0]]
+[F:nrt_wl_ime_set_focus@12:wl:i64:active:i32:x:i32:y:i32:w:i32:h:i32:i32:[X:0]]
+[F:nrt_wl_ime_set_surrounding@12:wl:i64:text:s:cursor:i32:anchor:i32:i32:[X:0]]
+[F:nrt_wl_ime_commit@12:wl:i64:i32:[X:0]]
+[F:nrt_wl_ime_poll_commit@12:wl:i64:s:[X:[Ch:]]]
+[F:nrt_wl_ime_preedit_str@12:wl:i64:s:[X:[Ch:]]]
+[F:nrt_wl_ime_preedit_len@12:wl:i64:i32:[X:0]]
+[F:nrt_wl_ime_preedit_cursor@12:wl:i64:which:i32:i32:[X:0]]
+[F:nrt_wl_ime_poll_delete@12:wl:i64:i64:[X:-1]]
+[F:nrt_wl_ime_active@12:wl:i64:i32:[X:0]]

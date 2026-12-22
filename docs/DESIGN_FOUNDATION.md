@@ -1704,3 +1704,43 @@ loop uses:
   i8042 or virtio-input backend lands), IME (needs upstream
   `zwp_text_input` + commit/preedit plumbing), MSDF typography,
   and AI remain.
+
+## 46. Slice-5e Nebula text-input v3 + Sparta IME wiring
+
+Nebula gains a hand-rolled `zwp_text_input_manager_v3` client
+(unstable-v2 wire, as advertised by KWin at version 2; upstream
+Nebula commits `2c24a29`..`4da8121`, synced into Accretion's nested
+checkout):
+
+- **Interface descriptors** for the manager and text-input objects
+  are built in the xdg arena at init (messages, types arrays,
+  strings, listener table at fixed offsets), following the
+  existing xdg/clipboard construction patterns. Wire subset:
+  enable/disable, set_surrounding_text, set_cursor_rectangle,
+  commit; events enter/leave/preedit_string/commit_string/
+  delete_surrounding_text handled, done/action/language/
+  preedit_hint stubbed no-op. Bind uses the same convention as the
+  existing binds (args[1] carries the interface name pointer —
+  libwayland's validate_bind rejects a raw interface pointer
+  there, discovered live against KWin).
+- **API** (`nrt_wl_ime_*` @12-13): available/ensure (lazy
+  get_text_input on the seat), set_focus (enable + cursor rect /
+  disable), set_surrounding, commit (flush), poll_commit (strdup
+  ring of 8), preedit_str/len/cursor, poll_delete (packed
+  before/after), active (entered flag). Callbacks are tier-1 with
+  string args as i64 pointers (CB_ABI).
+- **Sparta live loop**: `spa_ime_sync` runs each frame — enables
+  text input while editing/moding, mirrors editor text+caret as
+  surrounding text on change (+commit), applies commit_string
+  inserts and delete_surrounding_text removals to the editor,
+  tracks preedit into `SpaStrings.imepre` (shown in the doc meta
+  line as ` / IME: <preedit>`; inline-at-caret preedit rendering
+  is future work). Guest links inert stubs from `nrt_stub`.
+- **Verification:** live KWin runs survive bind/enable/
+  surrounding/commit traffic (no protocol disconnect), GPU shots
+  unchanged, full Linux check + CosmOS gate green. No IME engine
+  is installed in this environment, so commit/preedit *inbound*
+  events are code-reviewed but not yet exercised end-to-end;
+  they activate automatically when e.g. fcitx5 is present.
+- **Debt:** inline preedit at caret, modal-field commit routing,
+  full-resolution presentation, MSDF typography, AI.

@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 5d is implemented (2026-12-21).
+> **Status:** slice 5e is implemented (2026-12-21).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -696,8 +696,16 @@ deps/                        tracked symlinks to sibling repos
    move/down/up mirror of the live loop); gate 5i/6i injects
    `x`/shift+`z` (editor grows, `Z` shifted) and a dx=10 mouse
    packet (ctx pointer x f32 == 10.0) in both boots.
-5e. **Next:** IME (upstream `zwp_text_input` + commit/preedit),
-   true MSDF typography; AI last.
+5e. **Slice 5e (done):** Nebula text-input v3 + Sparta IME wiring —
+   hand-built zwp_text_input descriptors in Nebula (upstream
+   `2c24a29`..`4da8121`, synced to Accretion's nested copy),
+   `nrt_wl_ime_*` API (focus/surrounding/commit/preedit/delete),
+   and `spa_ime_sync` in the live loop (editor commits applied,
+   preedit shown in the meta line). Live-verified against KWin
+   (bind/enable/surrounding survive); inbound commit/preedit
+   events await a locally installed IME engine.
+5f. **Next:** true MSDF typography in the Accretion label path;
+   AI last.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

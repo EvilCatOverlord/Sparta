@@ -22,7 +22,7 @@
 [Import:core/editor.ast]
 [Import:core/asterism_check.ast]
 
-[D:SpaStrings:[query:s][modal:s][ws:s][tpath:s][wssig:s][rpath:s][rentries:s][rfile:s][clip:s][lmsg:s][ldiag:s][rroot:s][rfilter:s][find:s][guisrc:s][rowtgt:s]]
+[D:SpaStrings:[query:s][modal:s][ws:s][tpath:s][wssig:s][rpath:s][rentries:s][rfile:s][clip:s][lmsg:s][ldiag:s][rroot:s][rfilter:s][find:s][guisrc:s][rowtgt:s][imepre:s]]
 [R:spa_strings:1:SpaStrings]
 
 ; App pointer layout (512 bytes):
@@ -1256,6 +1256,8 @@
             [=:mrole:8]]
           [N:]]]
       [=:meta:[C:cat:[Ch:\80\82\69\86\73\69\87\32\47\32]:[C:cat:file:[Ch:\32\47\32\80\76\65\73\78\32\70\73\76\69]]]]]
+    [=:ipre:[.:imepre:[M:spa_strings:0]]]
+    [I:[&:[!=:ipre:0]:[>:[C:len:ipre]:0]]:[=:meta:[C:cat:meta:[C:cat:[Ch:\32\47\32\73\77\69\58\32]:ipre]]]:[N:]]
     [I:[==:kind:2]:
       [Seq:
         [=:ds:[Ch:\32\47\32\83\89\78\84\65\88\32\79\75]]
@@ -5794,7 +5796,95 @@
     [I:[!=:vk:0]:[C:nrt_ctx_destroy:vk]:[N:]]
     [I:[!=:errs:0]:[X:6]:[X:0]]]]
 
-[F:spa_run_live@28:spv:s:nref:s:theme:s:frames:i32:workspace:s:repo:s:i32:
+; IME sync for the live loop (Linux/Wayland): keep the compositor
+; text-input object enabled while an editor/modal surface is active,
+; mirror editor text+caret as surrounding text (committed on change),
+; apply commit_string/delete_surrounding_text events into the editor
+; buffer, and track the preedit string for the meta line. Returns 1
+; when the UI must rebuild. Guest (Ring-3) links inert stubs from
+; nrt_stub.ast, so this is a no-op there. ap+472/+476 = last sent
+; surrounding (len, caret), ap+480 = last focus state.
+[F:spa_ime_sync@28:ap:i64:wl:i64:i32:
+  [Seq:
+    [=:dirty:0]
+    [=:foc:[I:[|:[!=:[C:ptr_load32:ap:124]:0]:[!=:[C:ptr_load32:ap:136]:0]]:1:0]]
+    [I:[!=:foc:[C:ptr_load32:ap:480]]:
+      [Seq:
+        [=:rx:48]
+        [=:ry:48]
+        [=:bp0:[C:ptr_load64:ap:128]]
+        [I:[&:[!=:bp0:0]:[>=:[C:ptr_load32:ap:100]:0]]:
+          [Seq:
+            [=:ui0:[C:ptr_load64:ap:24]]
+            [=:sn:[C:acc_node_ptr:ui0:[C:ptr_load32:ap:100]]]
+            [=:cols:[C:spa_edit_cols:ap]]
+            [=:vis:0]
+            [L:li:i32:0:[C:ed_caret_line:bp0]:
+              [=:vis:[+:vis:[C:spa_chunks:[C:ed_line_len:bp0:li]:cols]]]]
+            [=:vis:[+:vis:[/:[C:ed_caret_col:bp0]:cols]]]
+            [=:sw:[C:acc_f32_to_f64:[C:acc_load_f32:sn:80]]]
+            [=:cur:[C:acc_f32_to_f64:[C:acc_load_f32:sn:204]]]
+            [=:rx:[C:spa_gui_f2i:[+:[+:[C:acc_f32_to_f64:[C:acc_load_f32:sn:72]]:18.0]:[*:[-:[C:ed_caret_col:bp0]:[*:[/:[C:ed_caret_col:bp0]:cols]:cols]]:[/:[-:sw:36.0]:[*:cols:1.0]]]]]]
+            [=:ry:[C:spa_gui_f2i:[-:[+:[C:acc_f32_to_f64:[C:acc_load_f32:sn:76]]:[*:vis:26.0]]:cur]]]]
+          [N:]]
+        [C:nrt_wl_ime_set_focus:wl:foc:rx:ry:8:20]
+        [C:ptr_store32:ap:480:foc]
+        [I:[==:foc:0]:
+          [Seq:
+            [=:oldpre0:[.:imepre:[M:spa_strings:0]]]
+            [I:[&:[!=:oldpre0:0]:[>:[C:len:oldpre0]:0]]:[C:nrt_wl_str_free:oldpre0]:[N:]]
+            [=:[.:imepre:[M:spa_strings:0]]:[Ch:]]
+            [=:dirty:1]]
+          [N:]]]
+      [N:]]
+    [I:[==:foc:1]:
+      [Seq:
+        [=:bp:[C:ptr_load64:ap:128]]
+        [=:del:[C:nrt_wl_ime_poll_delete:wl]]
+        [I:[&:[>=:del:0]:[!=:bp:0]]:
+          [Seq:
+            [C:ed_checkpoint:bp]
+            [=:car:[C:ed_caret:bp]]
+            [=:dend:[+:car:[&:del:4294967295]]]
+            [C:ed_remove_raw:bp:[-:car:[>>:del:32]]:dend]
+            [=:dirty:1]]
+          [N:]]
+        [L:q:i32:0:16:
+          [Seq:
+            [=:cs:[C:nrt_wl_ime_poll_commit:wl]]
+            [I:[>:[C:len:cs]:0]:
+              [Seq:
+                [I:[!=:bp:0]:[C:ed_insert_str:bp:cs]:[N:]]
+                [C:nrt_wl_str_free:cs]
+                [=:dirty:1]]
+              [N:]]]
+        [=:ps:[C:nrt_wl_ime_preedit_str:wl]]
+        [=:oldpre:[.:imepre:[M:spa_strings:0]]]
+        [=:same:0]
+        [I:[&:[!=:oldpre:0]:[==:[C:streq:ps:oldpre]:1]]:[=:same:1]:[N:]]
+        [I:[&:[==:same:0]:[&:[==:oldpre:0]:[==:[C:len:ps]:0]]]:[=:same:1]:[N:]]
+        [I:[==:same:0]:
+          [Seq:
+            [I:[&:[!=:oldpre:0]:[>:[C:len:oldpre]:0]]:[C:nrt_wl_str_free:oldpre]:[N:]]
+            [=:[.:imepre:[M:spa_strings:0]]:ps]
+            [=:dirty:1]]
+          [C:nrt_wl_str_free:ps]]]
+        [I:[!=:bp:0]:
+          [Seq:
+            [=:car:[C:ed_caret:bp]]
+            [=:ln:[C:ptr_load32:bp:0]]
+            [I:[|:[!=:ln:[C:ptr_load32:ap:472]]:[!=:car:[C:ptr_load32:ap:476]]]:
+              [Seq:
+                [C:nrt_wl_ime_set_surrounding:wl:[C:ed_text:bp]:car:car]
+                [C:nrt_wl_ime_commit:wl]
+                [C:ptr_store32:ap:472:ln]
+                [C:ptr_store32:ap:476:car]]
+              [N:]]]
+          [N:]]]
+      [N:]]
+    [X:dirty]]]
+
+[F:spa_run_live@29:spv:s:nref:s:theme:s:frames:i32:workspace:s:repo:s:i32:
   [Seq:
     [=:ap:[C:ptr_alloc:512]]
     [I:[==:ap:0]:[X:20]:[N:]]
@@ -5859,6 +5949,7 @@
     [L:f:i32:0:maxf:
       [Seq:
         [I:[==:[C:nrt_wl_poll:wl]:0]:[X:[C:spa_cleanup:ap]]:[N:]]
+        [I:[==:[C:spa_ime_sync:ap:wl]:1]:[C:spa_build:ap]:[N:]]
 
         ; Resize -> new exact-size target image, then rebuild layout.
         [=:dw:[C:nrt_wl_width:wl]]
