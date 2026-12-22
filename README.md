@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 5b is implemented and runnable (2026-12-21).
+> **Status:** slice 5c is implemented (2026-12-21).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -685,8 +685,13 @@ deps/                        tracked symlinks to sibling repos
    token bits/modes for both themes in both boots (5g/6g). Further
    Ring-3 stack diet: sequential phase/app helpers + stub
    `acc_place_abs` extraction (solve_node frame 0x4b0→0x2d0).
-5c. **Next:** Accretion-B presentation/input (pixels over gpu_srv);
-   editor polish: input method (IME), true MSDF typography; AI last.
+5c. **Slice 5c (done):** presentation over gpu_srv in-guest — kernel
+   nvbt grants the GPU device cap through boot-exec (upstream
+   CosmOS `073da0a`); the gate spawns `gpu_srv` (Object 7), renders
+   the stub scene into its 64x64 ARGB swapchain, and presents with
+   fence verification on VirtIO-GPU (Photon `--vgpu`) in both boots.
+5d. **Next:** live input path in-guest (poll/inject → app keys);
+   editor polish: IME, true MSDF typography; AI last.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

@@ -24,6 +24,7 @@
 [Ext:sys_ipc_recv:i64:i64:i64]
 [Ext:sys_ipc_reply_to:i64:i64:i64]
 [Ext:sys_proc_op:i64:i64:i64:i64]
+[Ext:sys_cap_info:i64:i64:i64]
 
 ; 64 MiB demand-paged ring-3 arena (0x8300000000).
 [D:RtAllocSt:[base:i64][cur:i64][cap:i64][ready:i32]]

@@ -280,7 +280,11 @@ CosmOS backend artifact, not just an audit:
    service (including pointer button timestamps and input serials); expose a
    clipboard selection service behind the same `nrt_wl_clip_*` helper shape
    (or let the app use its internal fallback); keep all `spa_build*`,
-   `spa_handle_click`, editor and repository code untouched.
+   `spa_handle_click`, editor and repository code untouched. Slice 5c
+   lands the presentation protocol half: the gate spawns `gpu_srv`
+   (Object 7) with the inherited GPU cap, renders the stub scene into
+   its 64x64 SHM swapchain, presents (fence-verified on VirtIO-GPU
+   under Photon `--vgpu`), and shuts it down cleanly in both boots.
 6. **Themes/assets (parser executed in 5b):** `dark.m10theme`/`light.m10theme`
    ride the boot image as RDFS Objects 5/6, stream into the RAM filesystem
    (`rt_rdfs_fetch`), and parse in-guest with the real Accretion

@@ -90,12 +90,21 @@ ld -T "$COSMOS/user/user.ld" -nostdlib -z max-page-size=0x1000 \
   -o "$OUT/sparta_check_svc.elf" \
   "$OUT/crt0_r3.o" "$OUT/runtime_asm.o" "$OUT/sparta_check_svc.o"
 
+# 2c. Build the CosmOS gpu_srv ELF (Object 7; the gate spawns it with
+#     the inherited GPU device cap in slot 0 + a fresh endpoint in
+#     slot 1 and presents stub frames through its swapchain protocol).
+"$CC" "$COSMOS/user/gpu_srv.ast" "$OUT/gpu_srv.o" --emit-ring0-object
+( cd "$COSMOS" && as --64 -W -o "$OUT/rdfs_rt.o" user/rdfs_rt.S )
+ld -T "$COSMOS/user/user.ld" -nostdlib -z max-page-size=0x1000 \
+  -o "$OUT/gpu_srv.elf" \
+  "$OUT/crt0_r3.o" "$OUT/rdfs_rt.o" "$OUT/gpu_srv.o"
+
 # 3. Build an RDFS v2 NVMe image with the ELF as Object 2 (the -nvbt target),
 #    a 4096-byte zero blob as Object 3 (Sparta persistence snapshot), and
 #    the check-job service ELF as Object 4.
 "$CC" "$COSMOS/rdfs_v2/mkrdfs.ast" "$OUT/mkrdfs"
 truncate -s 4096 "$OUT/sparta_store.bin"
-"$OUT/mkrdfs" "$OUT/sparta_boot.img" 4096 "$OUT/sparta_core.elf" "$OUT/sparta_store.bin" "$OUT/sparta_check_svc.elf" "$ROOT/deps/accretion/bin/themes/dark.m10theme" "$ROOT/deps/accretion/bin/themes/light.m10theme"
+"$OUT/mkrdfs" "$OUT/sparta_boot.img" 4096 "$OUT/sparta_core.elf" "$OUT/sparta_store.bin" "$OUT/sparta_check_svc.elf" "$ROOT/deps/accretion/bin/themes/dark.m10theme" "$ROOT/deps/accretion/bin/themes/light.m10theme" "$OUT/gpu_srv.elf"
 
 # 4. Boot the existing CosmOS kernel in -nvbt mode (kernel filename marker).
 cp "$KERNEL" "$OUT/kernel-nvbt.elf"
@@ -119,7 +128,7 @@ boot_once() {
     set +e
     timeout -k 2 "${COSMOS_TIMEOUT:-60}" "$PHOTON_BIN" boot \
       --kernel "$OUT/kernel-nvbt.elf" --cmdline kernel-nvbt.elf \
-      --cpus 4 --mem-mb 128 --nvme "$img" --outdir "$pout" \
+      --cpus 4 --mem-mb 128 --vgpu --nvme "$img" --outdir "$pout" \
       --timeout "${COSMOS_TIMEOUT:-60}" \
       > "$log" 2>&1
     prc=$?
@@ -151,7 +160,7 @@ boot_once() {
     -kernel "$OUT/kernel-nvbt.elf" \
     -drive "file=$img,format=raw,if=none,id=nvme0" \
     -device "nvme,serial=COSMOSNVME0,drive=nvme0" \
-    -nographic -no-reboot -device isa-debug-exit,iobase=0xf4,iosize=0x04 \
+    -nographic -no-reboot -device virtio-gpu-pci -device isa-debug-exit,iobase=0xf4,iosize=0x04 \
     > "$log" 2>&1
   qrc=$?
   set -e

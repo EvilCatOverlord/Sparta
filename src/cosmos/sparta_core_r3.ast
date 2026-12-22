@@ -84,6 +84,94 @@
     [=:ab:[+:ab:[C:r3_eq:[C:ptr_load32:sap:8]:0:[+:base:7]]]]
     [X:ab]]]
 
+; Pixel color by stub node kind (dark theme tokens, ARGB8888 signed):
+; button=accent, label=text_primary, panel/scroll=glass_tint, else secondary.
+[F:r3_px_color@50:kind:i64:i32:
+  [Seq:
+    [I:[==:kind:1]:[X:-11557897]:[N:]]
+    [I:[==:kind:4]:[X:-985862]:[N:]]
+    [X:[I:[|:[==:kind:0]:[==:kind:8]]:-15854300:-6311736]]]]
+
+; Presentation (slice 5c): spawn gpu_srv (RDFS Object 7) with the
+; inherited GPU device cap (our handle 1) in slot 0 and a fresh
+; endpoint in slot 1; GET_INFO (op1), ATTACH_SWAPCHAIN (op2 ->
+; SHM cap), render the stub scene scaled into the 64x64 ARGB
+; swapchain (hit-test at scaled coords, color by node kind),
+; PRESENT (op3, fence 1), QUERY_FENCE (op4), SHUTDOWN (op99 ->
+; exit 81). Skips silently (bad unchanged) when no kind-13 GPU
+; cap was inherited (e.g. QEMU without a GPU device).
+[F:r3_present@51:holder:i64:base:i64:bad:i64:i64:
+  [Seq:
+    [=:ci:[C:ptr_alloc:64]]
+    [L:z:i64:0:8:[C:ptr_store64:ci:[*:z:8]:0]]
+    [=:rc:[C:sys_cap_info:1:ci]]
+    [I:[|:[!=:rc:0]:[!=:[C:ptr_load64:ci:0]:13]]:
+      [Seq:
+        [C:ptr_free:ci:64]
+        [X:bad]]
+      [N:]]
+    [C:ptr_free:ci:64]
+    [=:lenp:[C:ptr_alloc:8]]
+    [=:buf:[C:rt_rdfs_fetch:7:lenp]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[!=:buf:0]:1:0]:1:base]]]
+    [I:[==:buf:0]:[X:bad]:[N:]]
+    [=:ep:[C:sys_ep_create:0]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[>=:ep:0]:1:0]:1:[+:base:1]]]]
+    [I:[<:ep:0]:[X:bad]:[N:]]
+    [=:caps:[C:ptr_alloc:64]]
+    [C:ptr_store64:caps:0:1]
+    [C:ptr_store64:caps:8:ep]
+    [L:z:i64:2:8:[C:ptr_store64:caps:[*:z:8]:-1]]
+    [=:pid:[C:sys_proc_spawn_elf_caps:buf:[C:ptr_load64:lenp:0]:caps]]
+    [C:ptr_free:caps:64]
+    [=:bad:[+:bad:[C:r3_eq:[I:[>:pid:0]:1:0]:1:[+:base:2]]]]
+    [I:[<=:pid:0]:[X:bad]:[N:]]
+    [=:info:[C:sys_ipc_call:ep:1:0]]
+    [=:gkind:[>>:info:32]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[&:[>=:gkind:1]:[<=:gkind:5]]:1:0]:1:[+:base:3]]]]
+    [=:gw:[&:[>>:info:16]:65535]]
+    [=:gh:[&:info:65535]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[&:[>=:gw:64]:[>=:gh:64]]:1:0]:1:[+:base:4]]]]
+    [=:sh:[C:sys_ipc_call:ep:2:0]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[>=:sh:0]:1:0]:1:[+:base:5]]]]
+    [I:[<:sh:0]:
+      [Seq:
+        [C:sys_ipc_call:ep:99:0]
+        [C:sys_proc_op:1:pid:0]
+        [X:bad]]
+      [N:]]
+    [=:sva:550561120256]
+    [=:bad:[+:bad:[C:r3_eq:[C:sys_shm_op:1:sh:sva]:sva:[+:base:6]]]]
+    [=:ap:[C:ptr_load64:holder:0]]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [L:py:i32:0:64:
+      [L:px:i32:0:64:
+        [Seq:
+          [=:hit:[C:acc_hit_test:ui:[+:[*:px:20.0]:10.0]:[+:[*:py:12.0]:6.0]]]
+          [=:col:[I:[>=:hit:0]:[C:r3_px_color:[C:ptr_load32:[C:acc_node_ptr:ui:hit]:8]]:-15854300]]
+          [C:ptr_store32:sva:[*:[+:[*:py:64]:px]:4]:col]]]]
+    [=:nacc:0]
+    [=:ngls:0]
+    [L:pi:i32:0:4096:
+      [Seq:
+        [I:[==:[C:ptr_load32:sva:[*:pi:4]]:-11557897]:[=:nacc:[+:nacc:1]]:[N:]]
+        [I:[==:[C:ptr_load32:sva:[*:pi:4]]:-15854300]:[=:ngls:[+:ngls:1]]:[N:]]]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[>:nacc:0]:1:0]:1:[+:base:7]]]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[>:ngls:0]:1:0]:1:[+:base:8]]]]
+    [=:pres:[C:sys_ipc_call:ep:3:1]]
+    [=:bad:[+:bad:[C:r3_eq:pres:1:[+:base:9]]]]
+    [=:bad:[+:bad:[C:r3_eq:[C:sys_ipc_call:ep:4:0]:1:[+:base:10]]]]
+    [C:sys_shm_op:2:sh:sva]
+    [C:sys_ipc_call:ep:99:0]
+    [=:ec:-1]
+    [L:pw:i32:0:200:
+      [Seq:
+        [I:[==:[C:sys_proc_op:20:pid:0]:2]:[=:pw:200]:[N:]]
+        [L:sp:i32:0:2000:[C:rt_clock_ns]]]]
+    [I:[==:[C:sys_proc_op:20:pid:0]:2]:[=:ec:[C:sys_proc_op:1:pid:0]]:[N:]]
+    [=:bad:[+:bad:[C:r3_eq:ec:81:[+:base:11]]]]
+    [X:bad]]]
+
 [F:r3_theme_stream@50:bad:i64:i64:
   [Seq:
     ; ---- Theme assets: stream RDFS Objects 5/6 into the RAM FS ----
@@ -262,6 +350,7 @@
     [=:bad:[+:bad:[C:r3_app_smokeA:760:root:aph]]]
     [=:bad:[+:bad:[C:r3_app_smokeB:760:aph:0]]]
     [=:bad:[C:r3_theme_check:800:bad]]
+    [=:bad:[C:r3_present:aph:850:bad]]
     [X:bad]]]
 
 [F:r3_tail1@61:root:s:bad:i64:i64:
@@ -419,7 +508,6 @@
         [=:bad:[+:bad:[C:r3_eq:[C:rt_job_check:[Ch:\47\119\115\47\106\111\98\95\98\97\100\46\97\115\116]]:2:756]]]
         [=:bad:[+:bad:[C:r3_eq:[C:rt_job_via]:1:757]]]
         [=:bad:[+:bad:[C:r3_eq:[I:[>=:[C:rt_job_svc_stop]:0]:1:0]:1:758]]]
-        [=:bad:[C:r3_phase2b:root:bad]]
     [X:bad]]]
 
 [F:r3_phase2b@61:root:s:bad:i64:i64:
@@ -428,6 +516,7 @@
         [=:bad:[+:bad:[C:r3_app_smokeA:780:root:aph]]]
         [=:bad:[+:bad:[C:r3_app_smokeB:780:aph:0]]]
         [=:bad:[C:r3_theme_check:820:bad]]
+        [=:bad:[C:r3_present:aph:870:bad]]
     [X:bad]]]
 
 [F:r3_main@63:arg0:i64:arg1:i64:i64:

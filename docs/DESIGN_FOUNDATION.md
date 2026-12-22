@@ -1640,3 +1640,35 @@ world (pixels still need a presentation backend):
 - **Debt:** Accretion-B presentation/input (pixels over gpu_srv),
   live theme *switching* visuals (parser + tokens proven; paint is
   stubbed), IME, MSDF typography, and AI remain.
+
+## 44. Slice-5c presentation over gpu_srv (pixels in-guest)
+
+The stub UI now presents real frames through CosmOS's hardware GPU
+service — the Accretion-B presentation seam at protocol level:
+
+- **Kernel (upstream CosmOS `073da0a`):** the `-nvbt` boot branch
+  runs `gpu_pci_discover` and grants the kind-13 GPU device cap
+  into the boot-exec vspace (best-effort: no GPU, no cap, boot
+  unchanged); `nvme_boot_exec` forwards it to its child as
+  capframe slot 1 when present (kind-checked via `cos_cap_kind`).
+- **Gate (`r3_present`, §5h/§6h by base codes 850/870):** spawns
+  `gpu_srv` (RDFS Object 7, built from CosmOS `user/gpu_srv.ast`)
+  with the inherited GPU cap in slot 0 and a fresh endpoint in
+  slot 1, then speaks its protocol: GET_INFO (op1: kind +
+  display size), ATTACH_SWAPCHAIN (op2: SHM cap transfer),
+  renders the stub scene hit-tested at scaled coordinates into
+  the 64x64 ARGB swapchain (color by node kind from dark-theme
+  tokens), PRESENT (op3 -> fence), QUERY_FENCE (op4), then
+  SHUTDOWN (op99) with a bounded child-state poll/reap asserting
+  exit 81. Photon runs with `--vgpu` (VirtIO-GPU 640x480; QEMU
+  gets `-device virtio-gpu-pci`, untested locally — no QEMU here).
+  Without a GPU cap the section skips cleanly.
+- **Stack diet (again):** phase helpers became sequential
+  (`r3_phase1a`/`r3_tail1`/`r3_tail1b`, `r3_phase2a`/`r3_phase2b`)
+  and the app smoke split into sequential halves, keeping peak
+  frame along the present path inside the 32 KiB Ring-3 stack.
+- **Debt:** full-resolution swapchain (gpu_srv's is 4-page/64x64;
+  the top-left 16x16 is what its present path transfers today),
+  real Accretion-B rendering (SDF/MSDF glyphs instead of the
+  kind-color rasterizer), live input devices, IME, MSDF
+  typography, and AI remain.

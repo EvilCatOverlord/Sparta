@@ -1363,6 +1363,16 @@ load in the app smoke, and pass exact token-bit/mode assertions
 (sequential smoke halves; stub `acc_place_abs`). Pixels, IME, MSDF
 remain.
 
+**Slice 5c addendum (presentation over gpu_srv):** the nvbt boot path
+discovers the PCI GPU and grants its kind-13 device cap through
+boot-exec to the gate child (upstream CosmOS `073da0a`). The gate
+spawns `gpu_srv` (RDFS Object 7) with that cap + a fresh endpoint,
+renders the stub scene (hit-tested, theme-token colors) into the
+64x64 ARGB swapchain, presents via op3 with fence readback (op4) on
+VirtIO-GPU under Photon `--vgpu`, and reaps exit 81 in both boots.
+Full-resolution rendering, real Accretion-B SDF/MSDF painting, live
+input, IME and MSDF typography remain.
+
 ---
 
 ## 7. Asterism mode
