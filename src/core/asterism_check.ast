@@ -8,6 +8,8 @@
 ;       code 2 = unclosed opening bracket
 ;       code 3 = ERR:UNKNOWN_OP, operator glued to operand ([<delta:...])
 ;       code 4 = unknown op [Cont] (not implemented)
+;       code 5 = LOOP_VAR_ASSIGN (assignment to a loop-variable name
+;                outside every loop body declaring it)
 ;
 ; Bracket stack with ';' line comments ignored. Runs on every edit/preview
 ; rebuild without spawning a compiler; authoritative asterism-s2 phase/type
@@ -71,13 +73,71 @@
       [N:]]
     [X:]]]
 
-; Check `src` into result buffer `rp`. Returns diagnostic count.
-[F:ast_check_into@4:rp:i64:src:s:i32:
+[F:ast_tok_len@2:src:s:from:i32:i32:
+  [Seq:
+    [=:n:[C:len:src]]
+    [=:tl:0]
+    [L:q:i32:0:256:
+      [Seq:
+        [I:[>=:[+:from:tl]:n]:[Break]:[N:]]
+        [=:ch:[C:byte:src:[+:from:tl]]]
+        [I:[|:[==:ch:91]:[|:[==:ch:93]:[|:[==:ch:58]:[|:[==:ch:59]:[|:[==:ch:10]:[|:[==:ch:13]:[|:[==:ch:32]:[==:ch:9]]]]]]]]:[Break]:[N:]]
+        [=:tl:[+:tl:1]]]]
+    [X:tl]]]
+
+[F:ast_tok2@3:src:s:i:i32:i32:
+  [Seq:
+    [=:p:[+: [+:i:1]:[C:ast_tok_len:src:[+:i:1]]]]
+    [I:[>=:p:[C:len:src]]:[X:-1]:[N:]]
+    [I:[==:[C:byte:src:p]:58]:[=:p:[+:p:1]]:[N:]]
+    [X:[I:[>=:p:[C:len:src]]:-1:p]]]]
+
+[F:ast_name_eq@3:src:s:a:i32:alen:i32:b:i32:blen:i32:i32:
+  [Seq:
+    [I:[!=:alen:blen]:[X:0]:[N:]]
+    [=:bad:0]
+    [L:q:i32:0:alen:
+      [I:[!=:[C:byte:src:[+:a:q]]:[C:byte:src:[+:b:q]]]:[=:bad:1]:[N:]]]
+    [X:[I:[==:bad:0]:1:0]]]]
+
+; 1 iff the assignment head at src[i] targets a name registered as a loop
+; variable in this function and no enclosing bracket frame is a loop
+; declaring that name (mirrors the Asterism checker LOOP_VAR_ASSIGN,
+; narrowed to outside-loop-body assignments).
+[F:ast_loopvar_bad@4:src:s:i:i32:reg:i64:regc:i32:stk:i64:sp:i32:i32:
+  [Seq:
+    [=:nm:[C:ast_tok2:src:i]]
+    [I:[<:nm:0]:[X:0]:[N:]]
+    [=:nl:[C:ast_tok_len:src:nm]]
+    [=:seen:0]
+    [L:r:i32:0:regc:
+      [Seq:
+        [I:[==:[C:ast_name_eq:src:nm:nl:[C:ptr_load32:reg:[*:r:16]]:[C:ptr_load32:reg:[+:[*:r:16]:4]]]:1]:
+          [Seq:
+            [=:seen:1]
+            [L:f:i32:0:[-:sp:1]:
+              [Seq:
+                [I:[&:[!=:[C:ptr_load32:stk:[+:[*:f:16]:12]]:0]:[==:[C:ast_name_eq:src:nm:nl:[C:ptr_load32:stk:[+:[*:f:16]:8]]:[C:ptr_load32:stk:[+:[*:f:16]:12]]]:1]]:
+                  [X:0]
+                  [N:]]]
+              ]
+            ]
+          [N:]]
+        ]
+      ]
+    [X:seen]]]
+
+[F:ast_check_into@5:rp:i64:src:s:i32:
   [Seq:
     [I:[==:rp:0]:[X:0]:[N:]]
     [C:ptr_store32:rp:0:0]
-    [=:st:[C:ptr_alloc:1024]]
+    [=:st:[C:ptr_alloc:2048]]
     [I:[==:st:0]:[X:0]:[N:]]
+    [=:reg:[C:ptr_alloc:2048]]
+    [I:[==:reg:0]:
+      [Seq:[C:ptr_free:st:2048][X:0]]
+      [N:]]
+    [=:regcount:0]
     [=:sp:0]
     [=:n:[C:len:src]]
     [=:i:0]
@@ -95,12 +155,42 @@
                 [Seq:
                   [I:[<:sp:128]:
                     [Seq:
-                      [C:ptr_store32:st:[*:sp:8]:line]
-                      [C:ptr_store32:st:[+:[:*:sp:8]:4]:col]
+                      [C:ptr_store32:st:[*:sp:16]:line]
+                      [C:ptr_store32:st:[+:[:*:sp:16]:4]:col]
+                      [C:ptr_store32:st:[+:[:*:sp:16]:8]:0]
+                      [C:ptr_store32:st:[+:[:*:sp:16]:12]:0]
                       [=:sp:[+:sp:1]]]
                     [N:]]
                   [=:hc:[C:ast_head_code:src:i]]
-                  [I:[!=:hc:0]:[C:ast_add:rp:line:col:hc]:[N:]]]
+                  [I:[!=:hc:0]:[C:ast_add:rp:line:col:hc]:[N:]]
+                  [I:[>:sp:0]:
+                    [Seq:
+                      [=:fi:[-:sp:1]]
+                      [=:tl1:[C:ast_tok_len:src:[+:i:1]]]
+                      [I:[&:[==:tl1:1]:[==:[C:byte:src:[+:i:1]]:70]]:
+                        [I:[==:fi:0]:[=:regcount:0]:[N:]]
+                        [N:]]
+                      [I:[&:[==:tl1:1]:[==:[C:byte:src:[+:i:1]]:76]]:
+                        [Seq:
+                          [=:nm:[C:ast_tok2:src:i]]
+                          [I:[>=:nm:0]:
+                            [Seq:
+                              [C:ptr_store32:st:[+:[:*:fi:16]:8]:nm]
+                              [C:ptr_store32:st:[+:[:*:fi:16]:12]:[C:ast_tok_len:src:nm]]
+                              [I:[<:regcount:128]:
+                                [Seq:
+                                  [C:ptr_store32:reg:[*:regcount:16]:nm]
+                                  [C:ptr_store32:reg:[+:[:*:regcount:16]:4]:[C:ast_tok_len:src:nm]]
+                                  [=:regcount:[+:regcount:1]]]
+                                [N:]]]
+                            [N:]]]
+                        [N:]]
+                      [I:[&:[==:tl1:1]:[==:[C:byte:src:[+:i:1]]:61]]:
+                        [I:[==:[C:ast_loopvar_bad:src:i:reg:regcount:st:sp]:1]:
+                          [C:ast_add:rp:line:col:5]
+                          [N:]]
+                        [N:]]]
+                    [N:]]]
                 [N:]]
               [I:[==:c:93]:
                 [Seq:
@@ -119,8 +209,9 @@
     [L:k:i32:0:sp:
       [Seq:
         [=:idx:[-:[-:sp:1]:k]]
-        [C:ast_add:rp:[C:ptr_load32:st:[*:idx:8]]:[C:ptr_load32:st:[+:[:*:idx:8]:4]]:2]]]
-    [C:ptr_free:st:1024]
+        [C:ast_add:rp:[C:ptr_load32:st:[*:idx:16]]:[C:ptr_load32:st:[+:[:*:idx:16]:4]]:2]]]
+    [C:ptr_free:st:2048]
+    [C:ptr_free:reg:2048]
     [X:[C:ptr_load32:rp:0]]]]
 
 [F:ast_count@3:rp:i64:i32:
@@ -142,6 +233,7 @@
     [I:[==:c:2]:[X:[Ch:\117\110\99\108\111\115\101\100\32\111\112\101\110\105\110\103\32\98\114\97\99\107\101\116]]:[N:]]
     [I:[==:c:3]:[X:[Ch:\117\110\107\110\111\119\110\32\111\112\101\114\97\116\111\114\32\40\109\105\115\115\105\110\103\32\39\58\39\32\115\101\112\97\114\97\116\111\114\63\41]]:[N:]]
     [I:[==:c:4]:[X:[Ch:\117\110\107\110\111\119\110\32\111\112\32\91\67\111\110\116\93\32\40\110\111\116\32\105\109\112\108\101\109\101\110\116\101\100\41]]:[N:]]
+    [I:[==:c:5]:[X:[Ch:\97\115\115\105\103\110\109\101\110\116\32\116\111\32\108\111\111\112\32\118\97\114\105\97\98\108\101]]:[N:]]
     [X:]]]
 
 ; ---- Compiler log parsing -------------------------------------------------
