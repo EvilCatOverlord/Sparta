@@ -1571,3 +1571,33 @@ process instead of only in-process:
 - **Debt:** Accretion-B presentation/input/themes, IME and MSDF
   typography remain; the app_core in-guest smoke still awaits the
   upstream ring0 string-init fix from §40.
+
+## 42. Slice-5a real app logic in-guest (Ring-3 stack diet)
+
+The 4y blocker is gone: an app_core-sized TU now boots in Ring-3
+(entry probes verified; the earlier failure was in the boot path at
+that time, and the current kernel/compiler build handles it). The
+headless gate therefore drives the real app flow in-guest — gate
+sections 5f/6f (`r3_app_smoke` in `src/cosmos/sparta_core_r3.ast`):
+activate `spa_strings`, load `/ws`, build the hub on the
+Accretion/Nebula stub, click a doc card (kind-filtered button),
+open Edit, type through `spa_process_key` (editor length grows),
+and return via Back — in both boots. Click results are coded
+assertions (base+8/9/10), not silent increments.
+
+- **Stack diet (gate-only):** the 32 KiB Ring-3 spawn stack
+  overflowed in the layout recursion (`r3_main`'s frame alone was
+  17 KiB). The gate now splits into a tiny dispatcher
+  (`r3_main`, 0x1c0) calling `r3_phase1`/`r3_phase2` helpers, with
+  phase 1's second half in `r3_tail1`; peak usage during app calls
+  drops by ~10 KiB and fits. (Raising the kernel spawn stack to
+  16 pages was tried and reverted: the kernel rebuild is currently
+  blocked by unrelated WIP in the CosmOS tree, and the gate diet
+  suffices. Real Ring-3 apps will still want the larger stack
+  upstream.)
+- The portability audit now permits the gate's stub calls
+  (`nrt_zero`, `theme_load`) exactly, keeping other `nrt_*`/`theme_*`
+  identifiers banned in Ring-3 sources.
+- **Debt:** pixels (Accretion-B presentation over gpu_srv), real
+  theme assets in-guest, IME (no `zwp_text_input` in Nebula yet),
+  MSDF typography, and AI remain.

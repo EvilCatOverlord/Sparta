@@ -138,7 +138,7 @@ def main():
         # acc_stub.ast *defines* the Accretion API surface for Ring-3, so it
         # legitimately calls its own acc_* helpers; other cosmos sources must not.
         if rel in ("src/cosmos/acc_stub.ast", "src/cosmos/sparta_core_r3.ast"):
-            banned = r"\[(?:C|Ext):(?:nrt_|theme_|sys_(?!log|log_str|vm_reserve|ipc_call|shm_op|ep_create|proc_spawn_elf_caps|ipc_recv|ipc_reply_to|proc_op))"
+            banned = r"\[(?:C|Ext):(?:nrt_(?!zero\b)|theme_(?!load\b)|sys_(?!log|log_str|vm_reserve|ipc_call|shm_op|ep_create|proc_spawn_elf_caps|ipc_recv|ipc_reply_to|proc_op))"
         else:
             banned = r"\[(?:C|Ext):(?:nrt_|acc_|theme_|sys_(?!log|log_str|vm_reserve|ipc_call|shm_op|ep_create|proc_spawn_elf_caps|ipc_recv|ipc_reply_to|proc_op))"
         if re.search(banned, text):

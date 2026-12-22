@@ -9,6 +9,8 @@
 
 [Import:runtime.ast]
 [Import:acc_stub.ast]
+[Import:nrt_stub.ast]
+[Import:../app_core.ast]
 [Import:../core/editor.ast]
 [Import:../core/search.ast]
 [Import:../core/asterism_check.ast]
@@ -20,14 +22,64 @@
 [F:r3_streq@40:a:s:b:s:code:i64:i64:
   [I:[C:streq:a:b]:[X:0]:[Seq:[C:sys_log:code][X:1]]]]
 
-[F:r3_main@60:arg0:i64:arg1:i64:i64:
+[F:r3_app_smoke@60:base:i64:root:s:i64:
+  [Seq:
+    [=:ab:0]
+    [C:region_activate:[C:region_id:spa_strings]:0]
+    [=:snd:[C:sp_load_workspace:root]]
+    [=:sap:[C:ptr_alloc:512]]
+    [C:nrt_zero:sap:512]
+    [=:scm:[C:ptr_alloc:2048]]
+    [C:nrt_zero:scm:2048]
+    [C:ptr_store64:sap:88:scm]
+    [C:ptr_store64:sap:64:[C:theme_load:[Ch:\100\97\114\107]]]
+    [C:ptr_store32:sap:104:1280]
+    [C:ptr_store32:sap:108:800]
+    [C:ptr_store32:sap:160:-1]
+    [C:ptr_store32:sap:180:-1]
+    [=:[.:ws:[M:spa_strings:0]]:root]
+    [=:[.:tpath:[M:spa_strings:0]]:[Ch:\100\97\114\107]]
+    [=:[.:wssig:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:rpath:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:rentries:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:rfile:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:query:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:modal:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:clip:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:lmsg:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:ldiag:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:rroot:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:rfilter:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:find:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:rowtgt:[M:spa_strings:0]]:[Ch:]]
+    [C:spa_build:sap]
+    [=:sui:[C:ptr_load64:sap:24]]
+    [=:ab:[+:ab:[C:r3_eq:[I:[!=:sui:0]:1:0]:1:[+:base:0]]]]
+    [=:scard:[C:spa_find_node:sap:sui:1:0:1]]
+    [=:ab:[+:ab:[C:r3_eq:[I:[>=:scard:0]:1:0]:1:[+:base:1]]]]
+    [=:ab:[+:ab:[C:r3_eq:[C:spa_ui_click:sap:sui:scard]:0:[+:base:8]]]]
+    [=:ab:[+:ab:[C:r3_eq:[C:ptr_load32:sap:8]:1:[+:base:2]]]]
+    [C:spa_build:sap]
+    [=:sui:[C:ptr_load64:sap:24]]
+    [=:sedbtn:[C:spa_find_node:sap:sui:5:0:1]]
+    [=:ab:[+:ab:[C:r3_eq:[I:[>=:sedbtn:0]:1:0]:1:[+:base:3]]]]
+    [=:ab:[+:ab:[C:r3_eq:[C:spa_ui_click:sap:sui:sedbtn]:0:[+:base:9]]]]
+    [=:ab:[+:ab:[C:r3_eq:[C:ptr_load32:sap:124]:1:[+:base:4]]]]
+    [=:sbp:[C:ptr_load64:sap:128]]
+    [=:slen0:[C:ptr_load32:sbp:0]]
+    [C:spa_process_key:sap:30:0]
+    [=:ab:[+:ab:[C:r3_eq:[C:ptr_load32:sbp:0]:[+:slen0:1]:[+:base:5]]]]
+    [C:spa_build:sap]
+    [=:sui:[C:ptr_load64:sap:24]]
+    [=:sback:[C:spa_find_node:sap:sui:3:0:1]]
+    [=:ab:[+:ab:[C:r3_eq:[I:[>=:sback:0]:1:0]:1:[+:base:6]]]]
+    [=:ab:[+:ab:[C:r3_eq:[C:spa_ui_click:sap:sui:sback]:0:[+:base:10]]]]
+    [=:ab:[+:ab:[C:r3_eq:[C:ptr_load32:sap:8]:0:[+:base:7]]]]
+    [X:ab]]]
+
+[F:r3_phase1@62:root:s:i64:
   [Seq:
     [=:bad:0]
-    [=:root:[Ch:\47\119\115]]
-    [=:isthere:[C:stat_mode:root:0]]
-    [=:phase:0]
-    [I:[<:isthere:0]:
-      [Seq:
         [=:phase:1]
         [=:bad:[+:bad:[C:r3_eq:[C:mkdir:root:493]:1:90]]]
 
@@ -161,7 +213,11 @@
     [=:bad:[+:bad:[C:r3_eq:[C:sp_hit_tab:0]:1:516]]]
     [=:bad:[+:bad:[C:r3_eq:[>=:[C:sp_find_lit:[C:sp_tab_body:0]:[Ch:\91\70\58\109\97\105\110\64\49\53\58\105\51\50\58]]:0]:1:517]]]
 
-    ; ---- 5b. Dynamic FS scale: >128 entries and a >64 KiB file ----
+    [=:bad:[C:r3_tail1:root:bad]]
+    [X:bad]]]
+
+[F:r3_tail1@61:root:s:bad:i64:i64:
+  [Seq:    ; ---- 5b. Dynamic FS scale: >128 entries and a >64 KiB file ----
     [L:fi:i32:0:200:
       [Seq:
         [=:fp:[C:cat:[C:cat:[Ch:\47\119\115\47\102]:[C:sp_i2s:fi]]:[Ch:\46\116\120\116]]]
@@ -227,9 +283,14 @@
     [=:bad:[+:bad:[C:r3_eq:[>=:[C:sp_find_lit:[C:rt_job_log]:[Ch:\80\65\82\83\69\82\95\69\88\84\82\65\95\67\76\79\83\73\78\71\95\66\82\65\67\75\69\84]]:0]:1:736]]]
     [=:bad:[+:bad:[C:r3_eq:[C:rt_job_check:[Ch:\47\119\115\47\110\111\112\101\46\97\115\116]]:3:737]]]
     [=:bad:[+:bad:[C:r3_eq:[I:[>=:[C:rt_job_svc_stop]:0]:1:0]:1:738]]]
+    [=:bad:[+:bad:[C:r3_app_smoke:760:root]]]
 
-      ]
-      [Seq:
+      
+    [X:bad]]]
+
+[F:r3_phase2@61:root:s:i64:
+  [Seq:
+    [=:bad:0]
         [=:phase:2]
         ; ---- 6. Reboot verification: state loaded from RDFS v2 Object 3 ----
         [C:sp_reset]
@@ -308,19 +369,39 @@
         [=:bad:[+:bad:[C:r3_eq:[C:rt_job_check:[Ch:\47\119\115\47\106\111\98\95\98\97\100\46\97\115\116]]:2:756]]]
         [=:bad:[+:bad:[C:r3_eq:[C:rt_job_via]:1:757]]]
         [=:bad:[+:bad:[C:r3_eq:[I:[>=:[C:rt_job_svc_stop]:0]:1:0]:1:758]]]
-      ]]
+        [=:bad:[+:bad:[C:r3_app_smoke:780:root]]]
+      
+    [X:bad]]]
+
+[F:r3_main@63:arg0:i64:arg1:i64:i64:
+  [Seq:
+    [=:root:[Ch:\47\119\115]]
+    [=:isthere:[C:stat_mode:root:0]]
+    [=:bad:0]
     [=:okmsg:[Ch:\91\83\80\65\82\84\65\45\82\51\93\32\99\111\114\101\95\111\107\61\49\10]]
     [=:failmsg:[Ch:\91\83\80\65\82\84\65\45\82\51\93\32\99\111\114\101\95\70\65\73\76\10]]
     [=:newmsg:[Ch:\91\83\80\65\82\84\65\45\82\51\93\32\110\101\119\95\111\107\61\49\10]]
     [=:relmsg:[Ch:\91\83\80\65\82\84\65\45\82\51\93\32\114\101\108\111\97\100\95\111\107\61\49\10]]
-    [I:[==:bad:0]:
+    [I:[<:isthere:0]:
       [Seq:
-        [C:sys_log_str:[C:str_ptr:okmsg]:[C:len:okmsg]]
-        [I:[==:phase:1]:
-          [C:sys_log_str:[C:str_ptr:newmsg]:[C:len:newmsg]]
-          [C:sys_log_str:[C:str_ptr:relmsg]:[C:len:relmsg]]]
-        [X:0]]
+        [=:bad:[C:r3_phase1:root]]
+        [I:[==:bad:0]:
+          [Seq:
+            [C:sys_log_str:[C:str_ptr:okmsg]:[C:len:okmsg]]
+            [C:sys_log_str:[C:str_ptr:newmsg]:[C:len:newmsg]]
+            [X:0]]
+          [Seq:
+            [C:sys_log_str:[C:str_ptr:failmsg]:[C:len:failmsg]]
+            [C:sys_log:bad]
+            [X:1]]]]
       [Seq:
-        [C:sys_log_str:[C:str_ptr:failmsg]:[C:len:failmsg]]
-        [C:sys_log:bad]
-        [X:1]]]]]
+        [=:bad:[C:r3_phase2:root]]
+        [I:[==:bad:0]:
+          [Seq:
+            [C:sys_log_str:[C:str_ptr:okmsg]:[C:len:okmsg]]
+            [C:sys_log_str:[C:str_ptr:relmsg]:[C:len:relmsg]]
+            [X:0]]
+          [Seq:
+            [C:sys_log_str:[C:str_ptr:failmsg]:[C:len:failmsg]]
+            [C:sys_log:bad]
+            [X:1]]]]]]]
