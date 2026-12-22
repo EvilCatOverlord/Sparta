@@ -1373,6 +1373,16 @@ VirtIO-GPU under Photon `--vgpu`, and reaps exit 81 in both boots.
 Full-resolution rendering, real Accretion-B SDF/MSDF painting, live
 input, IME and MSDF typography remain.
 
+**Slice 5d addendum (guest input pump):** `src/cosmos/guest_input.ast`
+drains `SYS_INPUT_POLL` events into the live-loop handlers:
+set-1 makes dispatch as evdev codes with tracked ctrl/shift mods
+(breaks update mods only; `0xE0` arrows map to 103/105/106/108),
+and 3-byte PS/2 mouse packets drive pointer move/down/up with the
+same drag/click calls as `spa_run_live`. Gate 5i/6i injects
+`x`/shift+`z` (verified in the editor buffer, `Z` shifted) and a
+dx=10 mouse packet (ui ctx pointer x == 10.0f) in both boots.
+Hardware-device input, IME, and MSDF typography remain.
+
 ---
 
 ## 7. Asterism mode

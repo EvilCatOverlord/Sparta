@@ -64,12 +64,12 @@ CORE_FILES = sorted(glob.glob(os.path.join(ROOT, "src/core/*.ast")))
 # --emit-ring0-object. Only the ring-3 syscall bridge Exts are permitted.
 COSMOS_FILES = sorted(glob.glob(os.path.join(ROOT, "src/cosmos/*.ast")))
 COSMOS_ALLOWED_IMPORTS = {
-    "runtime.ast", "acc_stub.ast", "nrt_stub.ast", "../../deps/accretion/src/theme_core.ast", "../app_core.ast", "../core/editor.ast", "../core/search.ast",
+    "runtime.ast", "acc_stub.ast", "nrt_stub.ast", "guest_input.ast", "../../deps/accretion/src/theme_core.ast", "../app_core.ast", "../core/editor.ast", "../core/search.ast",
     "../core/asterism_check.ast", "../core/store.ast",
 }
 COSMOS_ALLOWED_EXTS = {"sys_log", "sys_log_str", "sys_vm_reserve", "sys_ipc_call", "sys_shm_op",
                      "sys_ep_create", "sys_proc_spawn_elf_caps", "sys_ipc_recv",
-                     "sys_ipc_reply_to", "sys_proc_op", "sys_cap_info"}
+                     "sys_ipc_reply_to", "sys_proc_op", "sys_cap_info", "sys_input_poll", "sys_input_inject"}
 
 
 def decode_ch(line):
@@ -137,10 +137,10 @@ def main():
                 errors.append(f"{rel}: disallowed ring-3 Ext {name}")
         # acc_stub.ast *defines* the Accretion API surface for Ring-3, so it
         # legitimately calls its own acc_* helpers; other cosmos sources must not.
-        if rel in ("src/cosmos/acc_stub.ast", "src/cosmos/sparta_core_r3.ast"):
-            banned = r"\[(?:C|Ext):(?:nrt_(?!zero\b)|theme_(?!(?:load|mode|color|num|destroy)\b)|sys_(?!log|log_str|vm_reserve|ipc_call|shm_op|ep_create|proc_spawn_elf_caps|ipc_recv|ipc_reply_to|proc_op|cap_info))"
+        if rel in ("src/cosmos/acc_stub.ast", "src/cosmos/sparta_core_r3.ast", "src/cosmos/guest_input.ast"):
+            banned = r"\[(?:C|Ext):(?:nrt_(?!zero\b)|theme_(?!(?:load|mode|color|num|destroy)\b)|sys_(?!log|log_str|vm_reserve|ipc_call|shm_op|ep_create|proc_spawn_elf_caps|ipc_recv|ipc_reply_to|proc_op|cap_info|input_poll|input_inject))"
         else:
-            banned = r"\[(?:C|Ext):(?:nrt_|acc_|theme_|sys_(?!log|log_str|vm_reserve|ipc_call|shm_op|ep_create|proc_spawn_elf_caps|ipc_recv|ipc_reply_to|proc_op|cap_info))"
+            banned = r"\[(?:C|Ext):(?:nrt_|acc_|theme_|sys_(?!log|log_str|vm_reserve|ipc_call|shm_op|ep_create|proc_spawn_elf_caps|ipc_recv|ipc_reply_to|proc_op|cap_info|input_poll|input_inject))"
         if re.search(banned, text):
             errors.append(f"{rel}: disallowed host/presentation/OS identifier")
         if re.search(r"/bin/|/tmp/", text):

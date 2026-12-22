@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 5c is implemented (2026-12-21).
+> **Status:** slice 5d is implemented (2026-12-21).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -690,8 +690,14 @@ deps/                        tracked symlinks to sibling repos
    CosmOS `073da0a`); the gate spawns `gpu_srv` (Object 7), renders
    the stub scene into its 64x64 ARGB swapchain, and presents with
    fence verification on VirtIO-GPU (Photon `--vgpu`) in both boots.
-5d. **Next:** live input path in-guest (poll/inject → app keys);
-   editor polish: IME, true MSDF typography; AI last.
+5d. **Slice 5d (done):** guest input pump — `guest_input.ast` drains
+   the kernel queue (set-1 make/break + extended arrows -> evdev
+   codes/mods -> `spa_process_key`; PS/2 mouse packets -> pointer
+   move/down/up mirror of the live loop); gate 5i/6i injects
+   `x`/shift+`z` (editor grows, `Z` shifted) and a dx=10 mouse
+   packet (ctx pointer x f32 == 10.0) in both boots.
+5e. **Next:** IME (upstream `zwp_text_input` + commit/preedit),
+   true MSDF typography; AI last.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

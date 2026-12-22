@@ -1672,3 +1672,35 @@ service — the Accretion-B presentation seam at protocol level:
   real Accretion-B rendering (SDF/MSDF glyphs instead of the
   kind-color rasterizer), live input devices, IME, MSDF
   typography, and AI remain.
+
+## 45. Slice-5d guest input pump (keyboard + mouse)
+
+`src/cosmos/guest_input.ast` drains the kernel input queue
+(`SYS_INPUT_POLL`: injected events first, then i8042 hardware
+events as `(type<<8)|byte`) into the same handlers the Linux live
+loop uses:
+
+- **Keyboard:** PS/2 set-1 make codes equal evdev keycodes for the
+  base set, so makes dispatch straight to `spa_process_key` with
+  locally tracked mods (bit0=ctrl, bit1=shift); break codes only
+  update modifier state; `0xE0`-prefixed arrows map to evdev
+  103/105/106/108. The drain stops at the first empty poll so
+  stray hardware bytes can't desync mouse assembly.
+- **Mouse:** 3-byte PS/2 packets (sync bit3, buttons/sign bits,
+  dx/dy two's complement, dy positive = up) accumulate into a
+  clamped pointer; motion calls `acc_on_pointer_move`, left-button
+  edges mirror the live loop (`acc_on_pointer_down` +
+  `spa_editor_pointer_down_mod`, up -> `acc_on_pointer_up` +
+  `spa_editor_drag_end` + bound `spa_handle_click`).
+- **Proof (gate §5i/§6i by base codes 900/920):** inject set-1
+  events for `x`, shift+`z` into the editing app: pump returns
+  >=3 makes, editor grows by 2, buffer contains `x` and shifted
+  `Z`; then a mouse packet (dx=10) lands the stub pointer at
+  f32 x=10.0 in the ui ctx. Both boots, repeated runs.
+- Runtime gained `sys_input_poll`/`sys_input_inject` Exts
+  (audit-whitelisted); the pump state is one region record.
+- **Debt:** hardware input devices in the gate VM (proof above is
+  via the kernel queue/inject path, which is also where a real
+  i8042 or virtio-input backend lands), IME (needs upstream
+  `zwp_text_input` + commit/preedit plumbing), MSDF typography,
+  and AI remain.

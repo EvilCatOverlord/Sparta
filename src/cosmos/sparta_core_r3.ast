@@ -8,6 +8,7 @@
 ; Logs `[SPARTA-R3] core_ok=1` on success. No POSIX, no Wayland, no libc.
 
 [Import:runtime.ast]
+[Import:guest_input.ast]
 [Import:acc_stub.ast]
 [Import:nrt_stub.ast]
 [Import:../../deps/accretion/src/theme_core.ast]
@@ -100,6 +101,47 @@
 ; PRESENT (op3, fence 1), QUERY_FENCE (op4), SHUTDOWN (op99 ->
 ; exit 81). Skips silently (bad unchanged) when no kind-13 GPU
 ; cap was inherited (e.g. QEMU without a GPU device).
+; Input path (slice 5d): inject PS/2 set-1 events into the kernel
+; queue, drain them through spa_guest_pump into the live app, and
+; verify editor typing (incl. shift) + mouse motion into the ctx.
+[F:r3_input_check@50:holder:i64:base:i64:bad:i64:i64:
+  [Seq:
+    [=:ap:[C:ptr_load64:holder:0]]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:card:[C:spa_find_node:ap:ui:1:0:1]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[>=:card:0]:1:0]:1:base]]]
+    [=:bad:[+:bad:[C:r3_eq:[C:spa_ui_click:ap:ui:card]:0:[+:base:1]]]]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:ed:[C:spa_find_node:ap:ui:5:0:1]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[>=:ed:0]:1:0]:1:[+:base:2]]]]
+    [=:bad:[+:bad:[C:r3_eq:[C:spa_ui_click:ap:ui:ed]:0:[+:base:3]]]]
+    [=:bad:[+:bad:[C:r3_eq:[C:ptr_load32:ap:124]:1:[+:base:4]]]]
+    [C:spa_build:ap]
+    [=:bp:[C:ptr_load64:ap:128]]
+    [=:len0:[C:ptr_load32:bp:0]]
+    [C:sys_input_inject:[+:256:45]]
+    [C:sys_input_inject:[+:256:173]]
+    [C:sys_input_inject:[+:256:42]]
+    [C:sys_input_inject:[+:256:44]]
+    [C:sys_input_inject:[+:256:172]]
+    [C:sys_input_inject:[+:256:170]]
+    [=:n1:[C:spa_guest_pump:ap]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[>=:n1:3]:1:0]:1:[+:base:5]]]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[>=:[C:ptr_load32:bp:0]:[+:len0:2]]:1:0]:1:[+:base:6]]]]
+    [=:txt:[C:ed_text:bp]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[>=:[C:sp_find_lit:txt:[Ch:\120]]:0]:1:0]:1:[+:base:7]]]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[>=:[C:sp_find_lit:txt:[Ch:\90]]:0]:1:0]:1:[+:base:8]]]]
+    [C:sys_input_inject:[+:512:8]]
+    [C:sys_input_inject:[+:512:10]]
+    [C:sys_input_inject:[+:512:0]]
+    [=:n2:[C:spa_guest_pump:ap]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[>=:n2:1]:1:0]:1:[+:base:9]]]]
+    [=:sctx:[C:ptr_load64:ap:24]]
+    [=:bad:[+:bad:[C:r3_eq:[C:ptr_load32:sctx:96]:1092616192:[+:base:10]]]]
+    [X:bad]]]
+
 [F:r3_present@51:holder:i64:base:i64:bad:i64:i64:
   [Seq:
     [=:ci:[C:ptr_alloc:64]]
@@ -351,6 +393,7 @@
     [=:bad:[+:bad:[C:r3_app_smokeB:760:aph:0]]]
     [=:bad:[C:r3_theme_check:800:bad]]
     [=:bad:[C:r3_present:aph:850:bad]]
+    [=:bad:[C:r3_input_check:aph:900:bad]]
     [X:bad]]]
 
 [F:r3_tail1@61:root:s:bad:i64:i64:
@@ -517,6 +560,7 @@
         [=:bad:[+:bad:[C:r3_app_smokeB:780:aph:0]]]
         [=:bad:[C:r3_theme_check:820:bad]]
         [=:bad:[C:r3_present:aph:870:bad]]
+        [=:bad:[C:r3_input_check:aph:920:bad]]
     [X:bad]]]
 
 [F:r3_main@63:arg0:i64:arg1:i64:i64:

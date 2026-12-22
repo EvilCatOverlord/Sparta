@@ -285,6 +285,10 @@ CosmOS backend artifact, not just an audit:
    (Object 7) with the inherited GPU cap, renders the stub scene into
    its 64x64 SHM swapchain, presents (fence-verified on VirtIO-GPU
    under Photon `--vgpu`), and shuts it down cleanly in both boots.
+   Slice 5d adds the input half: `guest_input.ast` drains
+   `SYS_INPUT_POLL` (set-1 keyboard -> evdev codes/mods ->
+   `spa_process_key`; PS/2 mouse packets -> pointer move/down/up)
+   with gate proof via injected events in both boots.
 6. **Themes/assets (parser executed in 5b):** `dark.m10theme`/`light.m10theme`
    ride the boot image as RDFS Objects 5/6, stream into the RAM filesystem
    (`rt_rdfs_fetch`), and parse in-guest with the real Accretion

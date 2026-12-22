@@ -1,0 +1,138 @@
+; Sparta/src/cosmos/guest_input.ast — CosmOS Ring-3 input pump (slice 5d).
+;
+; Drains the kernel input queue (SYS_INPUT_POLL: injected events first,
+; then i8042 hardware events as (type<<8)|byte) and dispatches into the
+; same app handlers the Linux live loop uses:
+;   keyboard: PS/2 set-1 make codes == evdev keycodes for the base set
+;     (esc=1, backspace=14, tab=15, enter=28, ctrl=29, shift=42/54,
+;     letters/digits identical), extended (0xE0-prefixed) arrows map to
+;     evdev 103/105/106/108. Break codes update modifier state only
+;     (mods bit0=ctrl, bit1=shift, as in spa_process_key). Makes are
+;     dispatched to spa_process_key(ap, code, mods); gi_kbd returns 1
+;     when a make was dispatched.
+;   mouse: 3-byte PS/2 packets (sync byte bit3, buttons in bits0-2,
+;     sign bits 4/5, then dx/dy two's-complement bytes; dy positive =
+;     up, so screen y decreases). Motion -> acc_on_pointer_move;
+;     left-button edges mirror the live loop: down ->
+;     acc_on_pointer_down + spa_editor_pointer_down_mod, up ->
+;     acc_on_pointer_up + spa_editor_drag_end + bound spa_handle_click.
+;     gi_mouse returns 1 when a packet completed.
+; Caller rebuilds (spa_build) after drag-affecting events, exactly as
+; the live loop does per frame; the pump itself never builds.
+;
+; Pump state (mods/extended prefix/mouse assembly/pointer/button) lives
+; in one region record so it persists across drain calls.
+
+[D:GuestInp:[mods:i32][ext:i32][ms:i32][mb:i32][mdx:i32][btn:i32][px:i32][py:i32]]
+[R:guest_inp:1:GuestInp]
+
+; Map an extended (0xE0-prefixed) set-1 code to its evdev keycode, or -1.
+[F:gi_ext_code@28:c:i32:i32:
+  [Seq:
+    [I:[==:c:72]:[X:103]:[N:]]
+    [I:[==:c:80]:[X:108]:[N:]]
+    [I:[==:c:75]:[X:105]:[N:]]
+    [I:[==:c:77]:[X:106]:[N:]]
+    [X:-1]]]
+
+; One keyboard byte (make/break, extended-aware). Returns 1 when a
+; make code was dispatched to spa_process_key(ap, code, mods).
+[F:gi_kbd@29:ap:i64:byt:i32:i32:
+  [Seq:
+    [I:[!=:[.:ext:[M:guest_inp:0]]:0]:
+      [Seq:
+        [=:[.:ext:[M:guest_inp:0]]:0]
+        [I:[>=:byt:128]:
+          [Seq:
+            [I:[==:[&:byt:127]:29]:[=:[.:mods:[M:guest_inp:0]]:[&:[.:mods:[M:guest_inp:0]]:-2]]:[N:]]
+            [X:0]]
+          [Seq:
+            [I:[==:[&:byt:127]:29]:[=:[.:mods:[M:guest_inp:0]]:[|:[.:mods:[M:guest_inp:0]]:1]]:[N:]]
+            [=:ec:[C:gi_ext_code:[&:byt:127]]]
+            [I:[>=:ec:0]:
+              [Seq:
+                [C:spa_process_key:ap:ec:[.:mods:[M:guest_inp:0]]]
+                [X:1]]
+              [X:0]]]]]
+      [Seq:
+        [I:[==:byt:224]:
+          [Seq:
+            [=:[.:ext:[M:guest_inp:0]]:1]
+            [X:0]]
+          [I:[>=:byt:128]:
+            [Seq:
+              [=:sc:[&:byt:127]]
+              [I:[|:[==:sc:42]:[==:sc:54]]:[=:[.:mods:[M:guest_inp:0]]:[&:[.:mods:[M:guest_inp:0]]:-3]]:[N:]]
+              [I:[&:[!=:sc:42]:[&:[!=:sc:54]:[==:sc:29]]]:[=:[.:mods:[M:guest_inp:0]]:[&:[.:mods:[M:guest_inp:0]]:-2]]:[N:]]
+              [X:0]]
+            [Seq:
+              [I:[|:[==:byt:42]:[==:byt:54]]:[=:[.:mods:[M:guest_inp:0]]:[|:[.:mods:[M:guest_inp:0]]:2]]:[N:]]
+              [I:[==:byt:29]:[=:[.:mods:[M:guest_inp:0]]:[|:[.:mods:[M:guest_inp:0]]:1]]:[N:]]
+              [C:spa_process_key:ap:byt:[.:mods:[M:guest_inp:0]]]
+              [X:1]]]]]]]]
+
+; One mouse byte. Returns 1 when a 3-byte packet completed and was
+; dispatched (move + button edges).
+[F:gi_mouse@28:ap:i64:byt:i32:i32:
+  [Seq:
+    [I:[&:[==:[.:ms:[M:guest_inp:0]]:0]:[!=:[&:byt:8]:0]]:
+      [Seq:
+        [=:[.:mb:[M:guest_inp:0]]:byt]
+        [=:[.:ms:[M:guest_inp:0]]:1]
+        [X:0]]
+      [N:]]
+    [I:[==:[.:ms:[M:guest_inp:0]]:0]:[X:0]:[N:]]
+    [I:[==:[.:ms:[M:guest_inp:0]]:1]:
+      [Seq:
+        [=:[.:mdx:[M:guest_inp:0]]:[I:[!=:[&:byt:128]:0]:[-:byt:256]:byt]]
+        [=:[.:ms:[M:guest_inp:0]]:2]
+        [X:0]]
+      [N:]]
+    [=:dyv:[I:[!=:[&:byt:128]:0]:[-:byt:256]:byt]]
+    [=:[.:ms:[M:guest_inp:0]]:0]
+    [=:[.:px:[M:guest_inp:0]]:[+:[.:px:[M:guest_inp:0]]:[.:mdx:[M:guest_inp:0]]]]
+    [=:[.:py:[M:guest_inp:0]]:[-:[.:py:[M:guest_inp:0]]:dyv]]
+    [I:[<:[.:px:[M:guest_inp:0]]:0]:[=:[.:px:[M:guest_inp:0]]:0]:[N:]]
+    [I:[<:[.:py:[M:guest_inp:0]]:0]:[=:[.:py:[M:guest_inp:0]]:0]:[N:]]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:pfx:[*:[.:px:[M:guest_inp:0]]:1.0]]
+    [=:pfy:[*:[.:py:[M:guest_inp:0]]:1.0]]
+    [C:acc_on_pointer_move:ui:pfx:pfy]
+    [=:lb:[&:[.:mb:[M:guest_inp:0]]:1]]
+    [I:[&:[==:lb:1]:[==:[.:btn:[M:guest_inp:0]]:0]]:
+      [Seq:
+        [=:[.:btn:[M:guest_inp:0]]:1]
+        [=:dhit:[C:acc_on_pointer_down:ui:pfx:pfy]]
+        [C:spa_editor_pointer_down_mod:ap:dhit:pfx:pfy:0:[>>:[&:[.:mods:[M:guest_inp:0]]:2]:1]]]
+      [N:]]
+    [I:[&:[==:lb:0]:[!=:[.:btn:[M:guest_inp:0]]:0]]:
+      [Seq:
+        [=:[.:btn:[M:guest_inp:0]]:0]
+        [=:cl:[C:acc_on_pointer_up:ui:pfx:pfy]]
+        [C:spa_editor_drag_end:ap:pfx:pfy]
+        [I:[>=:cl:0]:
+          [Seq:
+            [=:mn:[C:ptr_load64:ap:88]]
+            [I:[>:[C:ptr_load32:mn:[*:cl:8]]:0]:[C:spa_handle_click:ap:cl]:[N:]]]
+          [N:]]]
+      [N:]]
+    [X:1]]]
+
+; Drain up to 256 queued events (keyboard makes + completed mouse
+; packets) into the app. Returns the dispatched count.
+[F:spa_guest_pump@30:ap:i64:i32:
+  [Seq:
+    [=:n:0]
+    [=:go:1]
+    [L:q:i32:0:256:
+      [Seq:
+        [I:[==:go:1]:
+          [Seq:
+            [=:ev:[C:sys_input_poll]]
+            [I:[==:ev:0]:
+              [=:go:0]
+              [Seq:
+                [I:[==:[>>:ev:8]:1]:[=:n:[+:n:[C:gi_kbd:ap:[&:ev:255]]]]:[N:]]
+                [I:[==:[>>:ev:8]:2]:[=:n:[+:n:[C:gi_mouse:ap:[&:ev:255]]]]:[N:]]]]]
+          [N:]]]]
+    [X:n]]]
