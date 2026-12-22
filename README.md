@@ -5,7 +5,7 @@ Asterism with Accretion + Nebula on Linux Wayland. Documents stay on disk as
 plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel has since shipped (slice 5g, guest transport 5h).
 
-> **Status:** slice 5n is implemented (2026-12-22).
+> **Status:** slice 5o is implemented (2026-12-22).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -765,6 +765,11 @@ deps/                        tracked symlinks to sibling repos
    rich bold runs and headings from the real bold pack;
    family switches re-upload GPU font regions. Italic
    packs once italic TTFs are baked.
+5o. **Slice 5o (done):** italic slots — Alegreya SC
+   MediumItalic/BoldItalic packs baked; rich italic and
+   bold-italic runs render from real italic faces via
+   4-pack combined loads (Abhaya/Aref have no italics
+   upstream and stay regular).
 5. **AI (shipped as slice 5g):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

@@ -100,4 +100,5 @@
 [F:nrt_wl_ime_active@12:wl:i64:i32:[X:0]]
 [F:spa_msdf_try_load@11:path:s:i64:[X:0]]
 [F:spa_msdf_try_load2@11:p1:s:p2:s:i64:[X:0]]
+[F:spa_msdf_try_load4@11:p1:s:p2:s:p3:s:p4:s:i64:[X:0]]
 [F:spa_msdf_gpu_apply@12:gpu:i64:font:i64:i32:[X:0]]

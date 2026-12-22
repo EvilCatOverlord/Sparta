@@ -2146,3 +2146,34 @@ font across family switches.
   yet — slot 2/3 reserved), bold-aware Sparta-side measuring
   for rich layout (slot-0 metrics currently; a few px drift
   possible on long bold runs), extended-script charsets.
+
+## 56. Slice-5o italic slots: Alegreya italic/bold-italic packs
+
+Font slots 2/3 (italic, bold-italic) wired end to end.
+Abhaya Libre and Aref Ruqaa have no italic faces upstream,
+so only Alegreya SC gains real italics: static
+MediumItalic (500) and BoldItalic (700) TTFs from
+google/fonts baked with `Accretion/tools/gen_msdf_pack.py`
+(`build_pack`; kern table absent in these TTFs, packs carry
+kern=0) into `fonts/alegreya-sc-italic.msdf` and
+`fonts/alegreya-sc-bolditalic.msdf`.
+
+- **Loading:** `spa_msdf_try_load4` (Linux wrapper, guest
+  stub 0) loads up to four packs and merges the chain
+  (merge flattens combined packs). The rich `@doc font=`
+  switch now loads quadruples: alegreya = medium + bold +
+  medium-italic + bold-italic; abhaya/aref stay pairs, asul
+  single. Combined atlas for alegreya: ~505 x 424 texels,
+  within the 262144-texel region.
+- **Emission:** rich segment slot = bold-bit + 2*italic-bit
+  (headings force the bold bit). Slots beyond the pack's
+  sub count fall back to sub 0 in placement, so italic runs
+  in abhaya docs render in the regular face (no synthetic
+  oblique).
+- **Verification:** shot mode 33 (`docs/screenshots/
+  rich-alegreya.png`: slanted italic, upright bold, slanted
+  bold-italic in one line), UI-test section 22 slot-3 node
+  assert, full `check.sh`, live smoke, CosmOS two-boot gate.
+- **Debt:** synthetic oblique for faces without italics,
+  bold/italic-aware Sparta-side measuring (slot-0 metrics),
+  extended-script charsets.
