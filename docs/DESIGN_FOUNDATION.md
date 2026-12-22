@@ -2177,3 +2177,29 @@ kern=0) into `fonts/alegreya-sc-italic.msdf` and
 - **Debt:** synthetic oblique for faces without italics,
   bold/italic-aware Sparta-side measuring (slot-0 metrics),
   extended-script charsets.
+
+## 57. Slice-5p slot-aware rich measuring
+
+Rich layout now measures words with the same font slot that
+will shape them. `spa_text_w_slot` resolves the sub-font via
+`acc_msdf_sub` (slot 0 = the combined pack's delegate, as
+before) and measures advances+kerning from it; `spa_text_w`
+delegates with slot 0 (editor/hub callers unchanged).
+`spa_rich_render`'s wrap loop and `spa_rich_emit_line`
+(line-width pre-pass and per-word widths) compute the same
+slot formula used at emission (bold bit or heading role,
+plus 2*italic bit) and measure with it. Inter-word space
+segments are their own slot-0 labels, so space widths stay
+slot-0 measured. This removes the drift where bold/italic
+words were laid out with regular-face widths (underline
+offsets and wrap points now track the shaped advances).
+
+- **Verification:** UI-test section 22 asserts sub-pointer
+  inequality and slot0-vs-slot1 measure difference on the
+  loaded alegreya quad; shots 32/33 regenerated (AE vs
+  previous fixtures ~0.1%, spacing-only); full `check.sh`,
+  live smoke, CosmOS two-boot gate (guest stub sub returns
+  the ctx font, metrics fall back as before).
+- **Debt:** inline caret editing across runs, synthetic
+  oblique for faces without italics, extended-script
+  charsets, guest HTTPS, IME inbound E2E.

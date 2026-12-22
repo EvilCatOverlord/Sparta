@@ -1265,7 +1265,9 @@
     [L:k:i32:w0:w1:
       [Seq:
         [I:[>:k:w0]:[=:lw:[+:lw:spw]]:[N:]]
-        [=:lw:[+:[C:spa_text_w:ap:[C:ptr_load64:wbuf:[+:16:[*:k:24]]]:[C:ptr_load32:wbuf:[+:4:[*:k:24]]]:size]:lw]]]]
+        [=:wf:[C:ptr_load32:wbuf:[*:k:24]]]
+        [=:wslot:[+:[I:[|:[==:[&:wf:1]:1]:[==:baserole:9]]:1:0]:[I:[==:[&:wf:2]:2]:2:0]]]
+        [=:lw:[+:[C:spa_text_w_slot:ap:[C:ptr_load64:wbuf:[+:16:[*:k:24]]]:[C:ptr_load32:wbuf:[+:4:[*:k:24]]]:size:wslot]:lw]]]]
     [=:spc:0.0]
     [I:[==:align:1]:[=:spc:[/:[-:avail:lw]:2.0]]:[N:]]
     [I:[==:align:2]:[=:spc:[-:avail:lw]]:[N:]]
@@ -1280,11 +1282,11 @@
             [=:fl:[C:ptr_load32:wbuf:[*:k:24]]]
             [=:role:baserole]
             [I:[==:[&:fl:1]:1]:[=:role:9]:[N:]]
-            [=:wwd:[C:spa_text_w:ap:[C:ptr_load64:wbuf:[+:16:[*:k:24]]]:[C:ptr_load32:wbuf:[+:4:[*:k:24]]]:size]]
+            [=:slot:[+:[I:[|:[==:[&:fl:1]:1]:[==:baserole:9]]:1:0]:[I:[==:[&:fl:2]:2]:2:0]]]
+            [=:wwd:[C:spa_text_w_slot:ap:[C:ptr_load64:wbuf:[+:16:[*:k:24]]]:[C:ptr_load32:wbuf:[+:4:[*:k:24]]]:size:slot]]
             [I:[==:[&:fl:4]:4]:
               [C:spa_rich_u_push:row:[C:spa_gui_f2i:[+:spc:xoff]]:[C:spa_gui_f2i:[*:size:0.95]]:[C:spa_gui_f2i:wwd]]
               [N:]]
-            [=:slot:[+:[I:[|:[==:[&:fl:1]:1]:[==:baserole:9]]:1:0]:[I:[==:[&:fl:2]:2]:2:0]]]
             [=:lid:[C:spa_emit_seg:ap:row:[C:sp_as_str:[C:ptr_load64:wbuf:[+:16:[*:k:24]]]]:size:line_h:0:0:role]]
             [I:[>=:lid:0]:[Seq:[C:acc_set_size:ui:lid:0:wwd:0:line_h][C:acc_set_text_font_slot:ui:lid:slot]]:[N:]]
             [=:xoff:[+:xoff:wwd]]
@@ -1370,7 +1372,9 @@
         [=:lw:0.0]
         [L:wi:i32:0:nw:
           [Seq:
-            [=:ww2:[C:spa_text_w:ap:[C:ptr_load64:wbuf:[+:16:[*:wi:24]]]:[C:ptr_load32:wbuf:[+:4:[*:wi:24]]]:size]]
+            [=:fw:[C:ptr_load32:wbuf:[*:wi:24]]]
+            [=:wslot:[+:[I:[|:[==:[&:fw:1]:1]:[&:[>=:bk:1]:[<=:bk:3]]]:1:0]:[I:[==:[&:fw:2]:2]:2:0]]]
+            [=:ww2:[C:spa_text_w_slot:ap:[C:ptr_load64:wbuf:[+:16:[*:wi:24]]]:[C:ptr_load32:wbuf:[+:4:[*:wi:24]]]:size:wslot]]
             [I:[&:[>:[+:lw:ww2]:avail]:[>:wi:lstart]]:
               [Seq:
                 [=:rw:[C:spa_rich_emit_line:ap:parent:wbuf:lstart:wi:size:lh:ba:avail:role:[I:[==:b:[-:[C:ptr_load32:ap:508]:1]]:1:0]]]
@@ -1995,9 +1999,10 @@
     [I:[==:l:1]:[=:t:[C:cat:[Ch:\48\48]:t]]:[I:[==:l:2]:[=:t:[C:cat:[Ch:\48]:t]]:[N:]]]
     [X:t]]]
 
-[F:spa_text_w@12:ap:i64:tptr:i64:tlen:i32:size:f64:f64:
+[F:spa_text_w_slot@11:ap:i64:tptr:i64:tlen:i32:size:f64:slot:i32:f64:
   [Seq:
     [=:font:[C:ptr_load64:ap:488]]
+    [I:[&:[!=:font:0]:[>:slot:0]]:[=:font:[C:acc_msdf_sub:font:slot]]:[N:]]
     [I:[==:font:0]:[X:[*:[*:tlen:1.0]:[*:size:0.65]]]:[N:]]
     [=:w:0.0]
     [=:prev:-1]
@@ -2009,6 +2014,9 @@
         [=:w:[+:w:adv]]
         [=:prev:ch]]]
     [X:w]]]
+
+[F:spa_text_w@12:ap:i64:tptr:i64:tlen:i32:size:f64:f64:
+  [X:[C:spa_text_w_slot:ap:tptr:tlen:size:0]]]
 
 [F:spa_gutter_w@13:ap:i64:f64:
   [X:[C:spa_text_w:ap:[C:str_ptr:[Ch:\32\32\49\48\48\32\32]]:7:14.0]]]
@@ -8571,6 +8579,10 @@
         [I:[==:[C:ptr_load8:[C:acc_node_ptr:ui2:ni]:242]:3]:[=:slot3seen:1]:[N:]]]]
     [I:[==:slotseen:1]:[N:]:[=:bad:[+:bad:1]]]
     [I:[==:slot3seen:1]:[N:]:[=:bad:[+:bad:1]]]
+    [=:mw0:[C:spa_text_w_slot:ap:[C:str_ptr:[Ch:\77\77\77\77]]:4:14.0:0]]
+    [=:mw1:[C:spa_text_w_slot:ap:[C:str_ptr:[Ch:\77\77\77\77]]:4:14.0:1]]
+    [I:[==:[C:acc_msdf_sub:[C:ptr_load64:ap:488]:1]:[C:acc_msdf_sub:[C:ptr_load64:ap:488]:0]]:[=:bad:[+:bad:1]]:[N:]]
+    [I:[==:mw0:mw1]:[=:bad:[+:bad:1]]:[N:]]
 
 
 
