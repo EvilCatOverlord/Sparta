@@ -37,6 +37,7 @@
         [L:i:i32:0:cnt:
           [Seq:
             [C:ptr_store64:nb:[*:i:32]:[C:ptr_load64:old:[*:i:32]]]
+            [C:ptr_store64:nb:[+:8:[*:i:32]]:[C:ptr_load64:old:[+:8:[*:i:32]]]]
             [C:ptr_store64:nb:[+:16:[*:i:32]]:[C:ptr_load64:old:[+:16:[*:i:32]]]]]]
         [C:ptr_free:old:[*:cap:32]]]
       [N:]]
@@ -150,6 +151,32 @@
         [N:]]]
     [I:[==:have:1]:[C:rich_push:kind:align:psize:cur]:[N:]]
     [X:]]]
+; Insert a block at index at (0..n), shifting later records up.
+[F:rich_insert_block@7:at:i32:kind:i32:align:i32:size:i32:txt:s:void:
+  [Seq:
+    [C:region_activate:[C:region_id:rich_doc]:0]
+    [=:n:[.:n:[M:rich_doc:0]]]
+    [I:[<:[C:rich_ensure:[+:n:1]]:1]:[X:]:[N:]]
+    [I:[<:at:0]:[=:at:0]:[N:]]
+    [I:[>:at:n]:[=:at:n]:[N:]]
+    [L:k:i32:0:[-:n:at]:
+      [Seq:
+        [=:src:[+:[.:blocks:[M:rich_doc:0]]:[*:[+:at:k]:32]]]
+        [=:dst:[+:[.:blocks:[M:rich_doc:0]]:[*:[+:at:[+:k:1]]:32]]]
+        [C:ptr_store64:dst:0:[C:ptr_load64:src:0]]
+        [C:ptr_store64:dst:8:[C:ptr_load64:src:8]]
+        [C:ptr_store64:dst:16:[C:ptr_load64:src:16]]
+        [C:ptr_store64:dst:24:[C:ptr_load64:src:24]]]]
+    [=:rec:[+:[.:blocks:[M:rich_doc:0]]:[*:at:32]]]
+    [C:ptr_store32:rec:0:kind]
+    [C:ptr_store32:rec:4:align]
+    [C:ptr_store32:rec:8:[C:len:txt]]
+    [C:ptr_store32:rec:12:size]
+    [C:ptr_store64:rec:16:[C:str_ptr:txt]]
+    [C:ptr_store64:rec:24:0]
+    [=:[.:n:[M:rich_doc:0]]:[+:n:1]]
+    [X:]]]
+
 [F:rich_nblocks@4:i32:
   [X:[.:n:[M:rich_doc:0]]]]
 

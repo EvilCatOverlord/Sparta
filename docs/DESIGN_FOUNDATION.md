@@ -2203,3 +2203,45 @@ offsets and wrap points now track the shaped advances).
 - **Debt:** inline caret editing across runs, synthetic
   oblique for faces without italics, extended-script
   charsets, guest HTTPS, IME inbound E2E.
+
+## 58. Slice-5q rich inline caret (stage 1)
+
+The rendered office view is now directly editable at caret
+grain. Emission records every word label in the RichC map
+(lid -> block/seg/word-start/row/flags/slot, pushed from
+`spa_rich_emit_line` with the block index passed through).
+Clicking a word in office preview (`spa_rich_caret_begin`,
+hooked in the live pointer-down path before the editor
+drag) maps the click x to a character offset with the
+word's slot advances (midpoint rule) and places the caret
+(block, seg, char offset), also selecting the block for
+toolbar ops. A caret bar overlay (shared overlay pool,
+after layout solve in `spa_build` preview and in
+`spa_sel_overlay` on scroll) draws at the caret position.
+
+Typing routes through `spa_rich_key` (hooked in
+`spa_process_key` ahead of the editor branch, ctrl combos
+swallowed stage 1): printable characters insert into the
+caret's segment (inheriting its flags), Backspace/Delete
+edit within the segment and merge across segment
+boundaries, Left/Right cross segments, Home/End go to
+block ends, Enter splits the block via new core
+`rich_insert_block` (kind 0). Every mutation re-serializes
+the document and saves, like toolbar ops. IME sync treats
+the live caret as focused: commits insert as rich text,
+delete-surrounding repeats back/forward edits, surrounding
+sync is skipped (stale editor buffer).
+
+- **Verification:** UI-test section 23 (place by word node,
+  type/backspace/home/end/enter-split asserts via re-parse,
+  deactivate on miss), shot mode 34 (`docs/screenshots/
+  rich-caret.png`: selected paragraph + caret bar), full
+  `check.sh` + `--gpu`, live Wayland smoke, CosmOS gate
+  (guest compiles the caret paths against stubs; no
+  pointer/key injection asserted there).
+- **Debt:** no undo/redo or selection/drag in rich caret
+  mode, no caret blink, Up/Down movement, typing `*`/`_` is
+  re-interpreted as run markers on re-parse, editor buffer
+  not synced after rich edits (reload on Edit toggle).
+  Also fixed en route: `rich_ensure` growth dropped the
+  len/size fields of copied block records.

@@ -35,6 +35,8 @@
 [R:spa_ai:1:SpaAi]
 [D:RichU:[n:i32][cap:i32][recs:i64]]
 [R:rich_u:1:RichU]
+[D:RichC:[active:i32][block:i32][seg:i32][off:i32][n:i32][cap:i32][recs:i64]]
+[R:rich_c:1:RichC]
 
 ; App pointer layout (512 bytes):
 ;   +0 doc i32   +4 tab i32   +8 mode i32(0 hub,1 doc,2 repo)   +12 focus_search i32
@@ -1257,7 +1259,7 @@
             [N:]]]
     [X:cnt]]]
 
-[F:spa_rich_emit_line@21:ap:i64:parent:i32:wbuf:i64:w0:i32:w1:i32:size:f64:line_h:f64:align:i32:avail:f64:baserole:i32:sel:i32:i32:
+[F:spa_rich_emit_line@22:ap:i64:parent:i32:wbuf:i64:w0:i32:w1:i32:size:f64:line_h:f64:align:i32:avail:f64:baserole:i32:sel:i32:blk:i32:i32:
   [Seq:
     [=:ui:[C:ptr_load64:ap:24]]
     [=:lw:0.0]
@@ -1288,7 +1290,7 @@
               [C:spa_rich_u_push:row:[C:spa_gui_f2i:[+:spc:xoff]]:[C:spa_gui_f2i:[*:size:0.95]]:[C:spa_gui_f2i:wwd]]
               [N:]]
             [=:lid:[C:spa_emit_seg:ap:row:[C:sp_as_str:[C:ptr_load64:wbuf:[+:16:[*:k:24]]]]:size:line_h:0:0:role]]
-            [I:[>=:lid:0]:[Seq:[C:acc_set_size:ui:lid:0:wwd:0:line_h][C:acc_set_text_font_slot:ui:lid:slot]]:[N:]]
+            [I:[>=:lid:0]:[Seq:[C:acc_set_size:ui:lid:0:wwd:0:line_h][C:acc_set_text_font_slot:ui:lid:slot][C:spa_rich_c_push:lid:row:blk:[C:ptr_load32:wbuf:[+:8:[*:k:24]]]:[C:ptr_load32:wbuf:[+:12:[*:k:24]]]:[C:ptr_load32:wbuf:[+:4:[*:k:24]]]:fl:slot]]:[N:]]
             [=:xoff:[+:xoff:wwd]]
             [I:[<:[+:k:1]:w1]:
               [Seq:
@@ -1301,11 +1303,13 @@
           [N:]]
         [X:row]]]
 
-[F:spa_rich_render@22:ap:i64:parent:i32:txt:s:void:
+[F:spa_rich_render@23:ap:i64:parent:i32:txt:s:void:
   [Seq:
     [C:rich_parse:txt]
     [C:region_activate:[C:region_id:rich_u]:0]
     [=:[.:n:[M:rich_u:0]]:0]
+    [C:region_activate:[C:region_id:rich_c]:0]
+    [=:[.:n:[M:rich_c:0]]:0]
     [=:dfk:[C:rich_font]]
     [=:curf:[.:docfont:[M:spa_strings:0]]]
     [I:[!:[C:streq:dfk:curf]]:
@@ -1358,8 +1362,8 @@
                           [Seq:
                             [C:ptr_store32:wbuf:[*:nw:24]:sfl]
                             [C:ptr_store32:wbuf:[+:4:[*:nw:24]]:[-:k:ws]]
-                            [C:ptr_store32:wbuf:[+:8:[*:nw:24]]:0]
-                            [C:ptr_store32:wbuf:[+:12:[*:nw:24]]:0]
+                            [C:ptr_store32:wbuf:[+:8:[*:nw:24]]:si]
+                            [C:ptr_store32:wbuf:[+:12:[*:nw:24]]:ws]
                             [C:ptr_store64:wbuf:[+:16:[*:nw:24]]:[C:str_ptr:[C:sub:sptr:ws:k]]]
                             [=:nw:[+:nw:1]]]
                           [N:]]]
@@ -1377,7 +1381,7 @@
             [=:ww2:[C:spa_text_w_slot:ap:[C:ptr_load64:wbuf:[+:16:[*:wi:24]]]:[C:ptr_load32:wbuf:[+:4:[*:wi:24]]]:size:wslot]]
             [I:[&:[>:[+:lw:ww2]:avail]:[>:wi:lstart]]:
               [Seq:
-                [=:rw:[C:spa_rich_emit_line:ap:parent:wbuf:lstart:wi:size:lh:ba:avail:role:[I:[==:b:[-:[C:ptr_load32:ap:508]:1]]:1:0]]]
+                [=:rw:[C:spa_rich_emit_line:ap:parent:wbuf:lstart:wi:size:lh:ba:avail:role:[I:[==:b:[-:[C:ptr_load32:ap:508]:1]]:1:0]:b]]
                 [I:[>=:rw:0]:[C:spa_bind:ap:rw:74:b]:[N:]]
                 [=:lstart:wi]
                 [=:lw:0.0]]
@@ -1385,7 +1389,7 @@
             [=:lw:[+:[+:lw:ww2]:spw]]]]
         [I:[<:lstart:nw]:
           [Seq:
-            [=:rw:[C:spa_rich_emit_line:ap:parent:wbuf:lstart:nw:size:lh:ba:avail:role:[I:[==:b:[-:[C:ptr_load32:ap:508]:1]]:1:0]]]
+            [=:rw:[C:spa_rich_emit_line:ap:parent:wbuf:lstart:nw:size:lh:ba:avail:role:[I:[==:b:[-:[C:ptr_load32:ap:508]:1]]:1:0]:b]]
             [I:[>=:rw:0]:[C:spa_bind:ap:rw:74:b]:[N:]]
             ]
           [N:]]
@@ -1571,6 +1575,442 @@
     [=:[.:modal:[M:spa_strings:0]]:[Ch:]]
     [X:]]]
 
+[F:spa_rich_c_push@18:lid:i32:row:i32:blk:i32:seg:i32:wstart:i32:wlen:i32:flags:i32:slot:i32:void:
+  [Seq:
+    [C:region_activate:[C:region_id:rich_c]:0]
+    [I:[==:[.:cap:[M:rich_c:0]]:0]:
+      [Seq:
+        [=:[.:recs:[M:rich_c:0]]:[C:ptr_alloc:16384]]
+        [=:[.:cap:[M:rich_c:0]]:512]]
+      [N:]]
+    [=:n:[.:n:[M:rich_c:0]]]
+    [I:[<:n:512]:
+      [Seq:
+        [=:rec:[+:[.:recs:[M:rich_c:0]]:[*:n:32]]]
+        [C:ptr_store32:rec:0:lid]
+        [C:ptr_store32:rec:4:blk]
+        [C:ptr_store32:rec:8:seg]
+        [C:ptr_store32:rec:12:wstart]
+        [C:ptr_store32:rec:16:wlen]
+        [C:ptr_store32:rec:20:row]
+        [C:ptr_store32:rec:24:flags]
+        [C:ptr_store32:rec:28:slot]
+        [=:[.:n:[M:rich_c:0]]:[+:n:1]]]
+      [N:]]
+    [X:]]]
+
+; 1 when the rich inline caret is live: doc mode, office tab,
+; preview (not source editing), no modal, caret placed.
+[F:spa_rich_caret_live@17:ap:i64:i32:
+  [Seq:
+    [C:region_activate:[C:region_id:rich_c]:0]
+    [I:[==:[C:ptr_load32:ap:8]:1]:
+      [I:[==:[C:ptr_load32:ap:124]:0]:
+        [I:[==:[C:ptr_load32:ap:136]:0]:
+          [I:[==:[C:sp_tab_kind:[C:ptr_load32:ap:4]]:3]:
+            [I:[==:[.:active:[M:rich_c:0]]:1]:[X:1]:[X:0]]
+            [X:0]]
+          [X:0]]
+        [X:0]]
+      [X:0]]
+    [X:0]]]
+
+; Pointer-down in rich preview: hit node -> caret (block,seg,char).
+; Records were pushed per word label at emission. Returns 1 if placed.
+[F:spa_rich_caret_begin@28:ap:i64:hit:i32:px:f64:py:f64:i32:
+  [Seq:
+    [C:region_activate:[C:region_id:rich_c]:0]
+    [=:[.:active:[M:rich_c:0]]:0]
+    [I:[==:[C:ptr_load32:ap:8]:1]:
+      [I:[==:[C:ptr_load32:ap:124]:0]:
+        [I:[==:[C:ptr_load32:ap:136]:0]:
+          [I:[==:[C:sp_tab_kind:[C:ptr_load32:ap:4]]:3]:
+            [I:[>=:hit:0]:
+              [Seq:
+                [=:n:[.:n:[M:rich_c:0]]]
+                [=:found:-1]
+                [=:fblk:0]
+                [=:fseg:0]
+                [=:fws:0]
+                [=:fslot:0]
+                [L:k:i32:0:n:
+                  [I:[&:[==:found:-1]:[==:[C:ptr_load32:[.:recs:[M:rich_c:0]]:[*:k:32]]:hit]]:
+                    [Seq:
+                      [=:found:k]
+                      [=:fblk:[C:ptr_load32:[.:recs:[M:rich_c:0]]:[+:4:[*:k:32]]]]
+                      [=:fseg:[C:ptr_load32:[.:recs:[M:rich_c:0]]:[+:8:[*:k:32]]]]
+                      [=:fws:[C:ptr_load32:[.:recs:[M:rich_c:0]]:[+:12:[*:k:32]]]]
+                      [=:fslot:[C:ptr_load32:[.:recs:[M:rich_c:0]]:[+:28:[*:k:32]]]]]
+                    [N:]]]
+                [I:[>=:found:0]:
+                  [Seq:
+                    [=:ui:[C:ptr_load64:ap:24]]
+                    [=:nd:[C:acc_node_ptr:ui:hit]]
+                    [=:lx:[C:acc_f32_to_f64:[C:acc_load_f32:nd:72]]]
+                    [=:sz:[C:acc_f32_to_f64:[C:acc_load_f32:nd:188]]]
+                    [=:tptr:[C:ptr_load64:nd:192]]
+                    [=:tlen:[C:ptr_load32:nd:200]]
+                    [=:font:[C:ptr_load64:ap:488]]
+                    [I:[&:[!=:font:0]:[>:fslot:0]]:[=:font:[C:acc_msdf_sub:font:fslot]]:[N:]]
+                    [=:local:[-:px:[+:lx:10.0]]]
+                    [=:cum:0.0]
+                    [=:off:0]
+                    [=:prev:-1]
+                    [=:done:0]
+                    [L:i:i32:0:tlen:
+                      [I:[==:done:0]:
+                        [Seq:
+                          [=:ch:[C:ptr_load8:tptr:i]]
+                          [=:adv:[I:[!=:font:0]:[C:acc_msdf_adv_px:font:ch:sz]:[*:sz:0.65]]]
+                          [I:[&:[>=:prev:0]:[!=:font:0]]:[=:adv:[+:adv:[C:acc_msdf_kern_px:font:prev:ch:sz]]]:[N:]]
+                          [I:[<=:[+:cum:[*:adv:0.5]]:local]:
+                            [Seq:
+                              [=:cum:[+:cum:adv]]
+                              [=:off:[+:i:1]]
+                              [=:prev:ch]]
+                            [=:done:1]]]
+                        [N:]]]
+                    [=:[.:block:[M:rich_c:0]]:fblk]
+                    [=:[.:seg:[M:rich_c:0]]:fseg]
+                    [=:[.:off:[M:rich_c:0]]:[+:fws:off]]
+                    [=:[.:active:[M:rich_c:0]]:1]
+                    [C:ptr_store32:ap:508:[+:fblk:1]]
+                    [X:1]]
+                  [N:]]]
+              [N:]]]
+          [X:0]]
+        [X:0]]
+      [X:0]]
+    [X:0]]]
+
+; Caret bar overlay at the caret's rendered position (preview only).
+[F:spa_rich_caret_overlay@18:ap:i64:ui:i64:vw:f64:vh:f64:void:
+  [Seq:
+    [I:[==:[C:spa_rich_caret_live:ap]:1]:
+      [Seq:
+        [=:blk:[.:block:[M:rich_c:0]]]
+        [=:seg:[.:seg:[M:rich_c:0]]]
+        [=:off:[.:off:[M:rich_c:0]]]
+        [=:n:[.:n:[M:rich_c:0]]]
+        [=:found:-1]
+        [=:flid:0]
+        [=:frow:0]
+        [=:fslot:0]
+        [L:k:i32:0:n:
+          [I:[==:found:-1]:
+            [Seq:
+              [=:rec:[+:[.:recs:[M:rich_c:0]]:[*:k:32]]]
+              [I:[&:[&:[==:[C:ptr_load32:rec:4]:blk]:[==:[C:ptr_load32:rec:8]:seg]]:[&:[>=:off:[C:ptr_load32:rec:12]]:[<=:off:[+:[C:ptr_load32:rec:12]:[C:ptr_load32:rec:16]]]]]:
+                [Seq:
+                  [=:found:k]
+                  [=:flid:[C:ptr_load32:rec:0]]
+                  [=:frow:[C:ptr_load32:rec:20]]
+                  [=:fslot:[C:ptr_load32:rec:28]]]
+                [N:]]]
+            [N:]]]
+        [I:[>=:found:0]:
+          [Seq:
+            [=:nd:[C:acc_node_ptr:ui:flid]]
+            [=:lx:[C:acc_f32_to_f64:[C:acc_load_f32:nd:72]]]
+            [=:ly:[C:acc_f32_to_f64:[C:acc_load_f32:nd:76]]]
+            [=:lh:[C:acc_f32_to_f64:[C:acc_load_f32:nd:84]]]
+            [=:sz:[C:acc_f32_to_f64:[C:acc_load_f32:nd:188]]]
+            [=:clx:[C:acc_f32_to_f64:[C:acc_load_f32:nd:104]]]
+            [=:cly:[C:acc_f32_to_f64:[C:acc_load_f32:nd:108]]]
+            [=:clw:[C:acc_f32_to_f64:[C:acc_load_f32:nd:112]]]
+            [=:clh:[C:acc_f32_to_f64:[C:acc_load_f32:nd:116]]]
+            [=:within:[-:off:[C:ptr_load32:[.:recs:[M:rich_c:0]]:[+:[*:found:32]:12]]]]
+            [=:pw:[C:spa_text_w_slot:ap:[C:ptr_load64:nd:192]:within:sz:fslot]]
+            [=:cm:[C:ptr_load64:ap:88]]
+            [=:x0:[C:spa_fmax:[+:[+:lx:10.0]:pw]:clx]]
+            [=:y0:[C:spa_fmax:ly:cly]]
+            [=:sw:[C:spa_fmin:1.5:[-:[+:clx:clw]:x0]]]
+            [I:[>:sw:0.05]:
+              [Seq:
+                [=:oid:[C:spa_ov_alloc:ap:ui]]
+                [I:[>=:oid:0]:
+                  [Seq:
+                    [C:spa_ov_style:ui:oid:[C:spa_role_r:ap:1]:[C:spa_role_g:ap:1]:[C:spa_role_b:ap:1]]
+                    [C:spa_ov_place:ap:ui:oid:[C:ptr_load32:cm:[+:4:[*:frow:8]]]:x0:y0:sw:lh:vw:vh]]
+                  [N:]]]
+              [N:]]]
+          [N:]]]
+      [N:]]
+    [X:]]]
+
+[F:spa_rich_edit_insert_str@26:ap:i64:txt:s:void:
+  [Seq:
+    [I:[==:[C:spa_rich_caret_live:ap]:0]:[X:]:[N:]]
+    [C:region_activate:[C:region_id:rich_c]:0]
+    [=:tab:[C:ptr_load32:ap:4]]
+    [C:rich_parse:[C:sp_tab_body:tab]]
+    [=:nb:[C:rich_nblocks]]
+    [I:[<=:nb:0]:[X:]:[N:]]
+    [=:blk:[.:block:[M:rich_c:0]]]
+    [I:[<:blk:0]:[=:blk:0]:[N:]]
+    [I:[>=:blk:nb]:[=:blk:[-:nb:1]]:[N:]]
+    [=:seg:[.:seg:[M:rich_c:0]]]
+    [=:off:[.:off:[M:rich_c:0]]]
+    [=:buf:[C:ptr_alloc:6144]]
+    [=:ns:[C:spa_rich_segs:[C:rich_btext:blk]:buf]]
+    [I:[==:ns:0]:
+      [Seq:
+        [C:spa_rich_seg_push:buf:0:0:txt]
+        [=:ns:1]
+        [=:[.:block:[M:rich_c:0]]:blk]
+        [=:[.:seg:[M:rich_c:0]]:0]
+        [=:[.:off:[M:rich_c:0]]:[C:len:txt]]]
+      [Seq:
+        [I:[<:seg:0]:[=:seg:0]:[N:]]
+        [I:[>=:seg:ns]:[=:seg:[-:ns:1]]:[N:]]
+        [=:slen:[C:ptr_load32:buf:[+:4:[*:seg:24]]]]
+        [I:[<:off:0]:[=:off:0]:[N:]]
+        [I:[>:off:slen]:[=:off:slen]:[N:]]
+        [=:stxt:[C:sp_as_str:[C:ptr_load64:buf:[+:16:[*:seg:24]]]]]
+        [=:sfl:[C:ptr_load32:buf:[*:seg:24]]]
+        [=:nt:[C:cat:[C:cat:[C:sub:stxt:0:off]:txt]:[C:sub:stxt:off:slen]]]
+        [C:spa_rich_seg_push:buf:seg:sfl:nt]
+        [=:[.:block:[M:rich_c:0]]:blk]
+        [=:[.:seg:[M:rich_c:0]]:seg]
+        [=:[.:off:[M:rich_c:0]]:[+:off:[C:len:txt]]]]]
+    [C:rich_bset_text:blk:[C:spa_rich_seg_text:buf:ns]]
+    [C:sp_tab_set_body:tab:[C:rich_serialize]]
+    [C:sp_save_doc:[C:ptr_load32:ap:0]]
+    [C:ptr_free:buf:6144]
+    [X:]]]
+
+[F:spa_rich_edit_back@26:ap:i64:void:
+  [Seq:
+    [I:[==:[C:spa_rich_caret_live:ap]:0]:[X:]:[N:]]
+    [C:region_activate:[C:region_id:rich_c]:0]
+    [=:tab:[C:ptr_load32:ap:4]]
+    [C:rich_parse:[C:sp_tab_body:tab]]
+    [=:nb:[C:rich_nblocks]]
+    [I:[<=:nb:0]:[X:]:[N:]]
+    [=:blk:[.:block:[M:rich_c:0]]]
+    [I:[<:blk:0]:[=:blk:0]:[N:]]
+    [I:[>=:blk:nb]:[=:blk:[-:nb:1]]:[N:]]
+    [=:seg:[.:seg:[M:rich_c:0]]]
+    [=:off:[.:off:[M:rich_c:0]]]
+    [=:buf:[C:ptr_alloc:6144]]
+    [=:ns:[C:spa_rich_segs:[C:rich_btext:blk]:buf]]
+    [I:[==:ns:0]:[Seq:[C:ptr_free:buf:6144][X:]]:[N:]]
+    [I:[<:seg:0]:[=:seg:0]:[N:]]
+    [I:[>=:seg:ns]:[=:seg:[-:ns:1]]:[N:]]
+    [=:slen:[C:ptr_load32:buf:[+:4:[*:seg:24]]]]
+    [I:[<:off:0]:[=:off:0]:[N:]]
+    [I:[>:off:slen]:[=:off:slen]:[N:]]
+    [I:[>:off:0]:
+      [Seq:
+        [=:stxt:[C:sp_as_str:[C:ptr_load64:buf:[+:16:[*:seg:24]]]]]
+        [=:sfl:[C:ptr_load32:buf:[*:seg:24]]]
+        [=:nt:[C:cat:[C:sub:stxt:0:[-:off:1]]:[C:sub:stxt:off:slen]]]
+        [C:spa_rich_seg_push:buf:seg:sfl:nt]
+        [=:[.:off:[M:rich_c:0]]:[-:off:1]]]
+      [I:[&:[==:off:0]:[>:seg:0]]:
+        [Seq:
+          [=:ptxt:[C:sp_as_str:[C:ptr_load64:buf:[+:16:[*:[+:seg:-1]:24]]]]]
+          [=:pfl:[C:ptr_load32:buf:[*:[-:seg:1]:24]]]
+          [=:ctxt:[C:sp_as_str:[C:ptr_load64:buf:[+:16:[*:seg:24]]]]]
+          [C:spa_rich_seg_push:buf:[-:seg:1]:pfl:[C:cat:ptxt:ctxt]]
+          [L:k:i32:seg:[-:ns:1]:
+            [Seq:
+              [=:so:[*:k:24]]
+              [=:do:[-:so:24]]
+              [C:ptr_store32:buf:do:[C:ptr_load32:buf:so]]
+              [C:ptr_store32:buf:[+:do:4]:[C:ptr_load32:buf:[+:so:4]]]
+              [C:ptr_store64:buf:[+:do:16]:[C:ptr_load64:buf:[+:so:16]]]]]
+          [=:ns:[-:ns:1]]
+          [=:[.:seg:[M:rich_c:0]]:[-:seg:1]]
+          [=:[.:off:[M:rich_c:0]]:[C:len:ptxt]]]
+        [N:]]]
+    [C:rich_bset_text:blk:[C:spa_rich_seg_text:buf:ns]]
+    [C:sp_tab_set_body:tab:[C:rich_serialize]]
+    [C:sp_save_doc:[C:ptr_load32:ap:0]]
+    [C:ptr_free:buf:6144]
+    [X:]]]
+
+[F:spa_rich_edit_fwd@26:ap:i64:void:
+  [Seq:
+    [I:[==:[C:spa_rich_caret_live:ap]:0]:[X:]:[N:]]
+    [C:region_activate:[C:region_id:rich_c]:0]
+    [=:tab:[C:ptr_load32:ap:4]]
+    [C:rich_parse:[C:sp_tab_body:tab]]
+    [=:nb:[C:rich_nblocks]]
+    [I:[<=:nb:0]:[X:]:[N:]]
+    [=:blk:[.:block:[M:rich_c:0]]]
+    [I:[<:blk:0]:[=:blk:0]:[N:]]
+    [I:[>=:blk:nb]:[=:blk:[-:nb:1]]:[N:]]
+    [=:seg:[.:seg:[M:rich_c:0]]]
+    [=:off:[.:off:[M:rich_c:0]]]
+    [=:buf:[C:ptr_alloc:6144]]
+    [=:ns:[C:spa_rich_segs:[C:rich_btext:blk]:buf]]
+    [I:[==:ns:0]:[Seq:[C:ptr_free:buf:6144][X:]]:[N:]]
+    [I:[<:seg:0]:[=:seg:0]:[N:]]
+    [I:[>=:seg:ns]:[=:seg:[-:ns:1]]:[N:]]
+    [=:slen:[C:ptr_load32:buf:[+:4:[*:seg:24]]]]
+    [I:[<:off:0]:[=:off:0]:[N:]]
+    [I:[>:off:slen]:[=:off:slen]:[N:]]
+    [I:[<:off:slen]:
+      [Seq:
+        [=:stxt:[C:sp_as_str:[C:ptr_load64:buf:[+:16:[*:seg:24]]]]]
+        [=:sfl:[C:ptr_load32:buf:[*:seg:24]]]
+        [=:nt:[C:cat:[C:sub:stxt:0:off]:[C:sub:stxt:[+:off:1]:slen]]]
+        [C:spa_rich_seg_push:buf:seg:sfl:nt]]
+      [I:[<:seg:[-:ns:1]]:
+        [Seq:
+          [=:stxt:[C:sp_as_str:[C:ptr_load64:buf:[+:16:[*:seg:24]]]]]
+          [=:sfl:[C:ptr_load32:buf:[*:seg:24]]]
+          [=:ntxt:[C:sp_as_str:[C:ptr_load64:buf:[+:16:[*:[+:seg:1]:24]]]]]
+          [C:spa_rich_seg_push:buf:seg:sfl:[C:cat:stxt:ntxt]]
+          [L:k:i32:[+:seg:1]:[-:ns:1]:
+            [Seq:
+              [=:so:[*:k:24]]
+              [=:do:[-:so:24]]
+              [C:ptr_store32:buf:do:[C:ptr_load32:buf:so]]
+              [C:ptr_store32:buf:[+:do:4]:[C:ptr_load32:buf:[+:so:4]]]
+              [C:ptr_store64:buf:[+:do:16]:[C:ptr_load64:buf:[+:so:16]]]]]
+          [=:ns:[-:ns:1]]]
+        [N:]]]
+    [C:rich_bset_text:blk:[C:spa_rich_seg_text:buf:ns]]
+    [C:sp_tab_set_body:tab:[C:rich_serialize]]
+    [C:sp_save_doc:[C:ptr_load32:ap:0]]
+    [C:ptr_free:buf:6144]
+    [X:]]]
+
+[F:spa_rich_edit_enter@26:ap:i64:void:
+  [Seq:
+    [I:[==:[C:spa_rich_caret_live:ap]:0]:[X:]:[N:]]
+    [C:region_activate:[C:region_id:rich_c]:0]
+    [=:tab:[C:ptr_load32:ap:4]]
+    [C:rich_parse:[C:sp_tab_body:tab]]
+    [=:nb:[C:rich_nblocks]]
+    [I:[<=:nb:0]:[X:]:[N:]]
+    [=:blk:[.:block:[M:rich_c:0]]]
+    [I:[<:blk:0]:[=:blk:0]:[N:]]
+    [I:[>=:blk:nb]:[=:blk:[-:nb:1]]:[N:]]
+    [=:seg:[.:seg:[M:rich_c:0]]]
+    [=:off:[.:off:[M:rich_c:0]]]
+    [=:buf:[C:ptr_alloc:6144]]
+    [=:ns:[C:spa_rich_segs:[C:rich_btext:blk]:buf]]
+    [I:[==:ns:0]:
+      [Seq:
+        [C:rich_insert_block:[+:blk:1]:0:0:0:[Ch:]]
+        [=:[.:block:[M:rich_c:0]]:[+:blk:1]]
+        [=:[.:seg:[M:rich_c:0]]:0]
+        [=:[.:off:[M:rich_c:0]]:0]
+        [C:sp_tab_set_body:tab:[C:rich_serialize]]
+        [C:sp_save_doc:[C:ptr_load32:ap:0]]
+        [C:ptr_free:buf:6144]
+        [X:]]
+      [N:]]
+    [I:[<:seg:0]:[=:seg:0]:[N:]]
+    [I:[>=:seg:ns]:[=:seg:[-:ns:1]]:[N:]]
+    [=:slen:[C:ptr_load32:buf:[+:4:[*:seg:24]]]]
+    [I:[<:off:0]:[=:off:0]:[N:]]
+    [I:[>:off:slen]:[=:off:slen]:[N:]]
+    [=:lbuf:[C:ptr_alloc:6144]]
+    [=:rbuf:[C:ptr_alloc:6144]]
+    [=:ln:0]
+    [=:rn:0]
+    [L:k:i32:0:ns:
+      [Seq:
+        [=:t:[C:sp_as_str:[C:ptr_load64:buf:[+:16:[*:k:24]]]]]
+        [=:flk:[C:ptr_load32:buf:[*:k:24]]]
+        [=:tl:[C:ptr_load32:buf:[+:4:[*:k:24]]]]
+        [=:lt:[I:[<:k:seg]:t:[I:[==:k:seg]:[C:sub:t:0:off]:[Ch:]]]]
+        [=:rt:[I:[>:k:seg]:t:[I:[==:k:seg]:[C:sub:t:off:tl]:[Ch:]]]]
+        [I:[>:[C:len:lt]:0]:
+          [Seq:
+            [C:spa_rich_seg_push:lbuf:ln:flk:lt]
+            [=:ln:[+:ln:1]]]
+          [N:]]
+        [I:[>:[C:len:rt]:0]:
+          [Seq:
+            [C:spa_rich_seg_push:rbuf:rn:flk:rt]
+            [=:rn:[+:rn:1]]]
+          [N:]]]]
+    [=:ltxt:[C:spa_rich_seg_text:lbuf:ln]]
+    [=:rtxt:[C:spa_rich_seg_text:rbuf:rn]]
+    [C:rich_bset_text:blk:ltxt]
+    [C:rich_insert_block:[+:blk:1]:0:0:0:rtxt]
+    [=:[.:block:[M:rich_c:0]]:[+:blk:1]]
+    [=:[.:seg:[M:rich_c:0]]:0]
+    [=:[.:off:[M:rich_c:0]]:0]
+    [C:sp_tab_set_body:tab:[C:rich_serialize]]
+    [C:sp_save_doc:[C:ptr_load32:ap:0]]
+    [C:ptr_free:buf:6144]
+    [C:ptr_free:lbuf:6144]
+    [C:ptr_free:rbuf:6144]
+    [X:]]]
+
+[F:spa_rich_delete_range@27:ap:i64:before:i64:after:i64:void:
+  [Seq:
+    [I:[>:before:0]:[L:k:i64:0:before:[C:spa_rich_edit_back:ap]]:[N:]]
+    [I:[>:after:0]:[L:k:i64:0:after:[C:spa_rich_edit_fwd:ap]]:[N:]]
+    [X:]]]
+
+[F:spa_rich_move@26:ap:i64:key:i32:i32:
+  [Seq:
+    [I:[==:[C:spa_rich_caret_live:ap]:0]:[X:0]:[N:]]
+    [C:region_activate:[C:region_id:rich_c]:0]
+    [=:tab:[C:ptr_load32:ap:4]]
+    [C:rich_parse:[C:sp_tab_body:tab]]
+    [=:nb:[C:rich_nblocks]]
+    [I:[<=:nb:0]:[X:1]:[N:]]
+    [=:blk:[.:block:[M:rich_c:0]]]
+    [I:[<:blk:0]:[=:blk:0]:[N:]]
+    [I:[>=:blk:nb]:[=:blk:[-:nb:1]]:[N:]]
+    [=:seg:[.:seg:[M:rich_c:0]]]
+    [=:off:[.:off:[M:rich_c:0]]]
+    [=:buf:[C:ptr_alloc:6144]]
+    [=:ns:[C:spa_rich_segs:[C:rich_btext:blk]:buf]]
+    [I:[==:ns:0]:
+      [Seq:
+        [=:[.:seg:[M:rich_c:0]]:0]
+        [=:[.:off:[M:rich_c:0]]:0]
+        [C:ptr_free:buf:6144]
+        [X:1]]
+      [N:]]
+    [I:[<:seg:0]:[=:seg:0]:[N:]]
+    [I:[>=:seg:ns]:[=:seg:[-:ns:1]]:[N:]]
+    [=:slen:[C:ptr_load32:buf:[+:4:[*:seg:24]]]]
+    [I:[<:off:0]:[=:off:0]:[N:]]
+    [I:[>:off:slen]:[=:off:slen]:[N:]]
+    [I:[==:key:105]:
+      [Seq:
+        [I:[>:off:0]:[=:off:[-:off:1]]:[I:[>:seg:0]:[Seq:[=:off:[C:ptr_load32:buf:[+:4:[*:[+:seg:-1]:24]]]][=:seg:[-:seg:1]]]:[N:]]]]
+      [I:[==:key:106]:
+        [Seq:
+          [I:[<:off:slen]:[=:off:[+:off:1]]:[I:[<:seg:[-:ns:1]]:[Seq:[=:seg:[+:seg:1]][=:off:0]]:[N:]]]]
+        [I:[==:key:102]:
+          [Seq:
+            [=:seg:0]
+            [=:off:0]]
+          [Seq:
+            [=:seg:[-:ns:1]]
+            [=:off:[C:ptr_load32:buf:[+:4:[*:seg:24]]]]]]]]
+    [=:[.:seg:[M:rich_c:0]]:seg]
+    [=:[.:off:[M:rich_c:0]]:off]
+    [C:ptr_free:buf:6144]
+    [X:1]]]
+
+[F:spa_rich_key@31:ap:i64:key:i32:mods:i32:i32:
+  [Seq:
+    [I:[==:[C:spa_rich_caret_live:ap]:0]:[X:0]:[N:]]
+    [I:[==:[&:mods:1]:1]:[X:1]:[N:]]
+    [I:[|:[|:[==:key:105]:[==:key:106]]:[|:[==:key:102]:[==:key:107]]]:[X:[C:spa_rich_move:ap:key]]:[N:]]
+    [I:[==:key:14]:[Seq:[C:spa_rich_edit_back:ap][X:1]]:[N:]]
+    [I:[==:key:111]:[Seq:[C:spa_rich_edit_fwd:ap][X:1]]:[N:]]
+    [I:[==:key:28]:[Seq:[C:spa_rich_edit_enter:ap][X:1]]:[N:]]
+    [I:[==:key:15]:[Seq:[C:spa_rich_edit_insert_str:ap:[Ch:\9]][X:1]]:[N:]]
+    [=:ch:[C:spa_evdev_to_ascii:key:mods]]
+    [I:[>=:ch:32]:
+      [Seq:
+        [C:spa_rich_edit_insert_str:ap:[C:chr:ch]]
+        [X:1]]
+    [X:0]]]]
+
 [F:spa_rich_toolbar@21:ap:i64:parent:i32:void:
   [Seq:
     [=:ui:[C:ptr_load64:ap:24]]
@@ -1614,7 +2054,7 @@
     [C:spa_bind:ap:b2:13:0]
     [X:]]]
 
-[F:spa_build_doc@23:ap:i64:root:i32:void:
+[F:spa_build_doc@24:ap:i64:root:i32:void:
   [Seq:
     [=:ui:[C:ptr_load64:ap:24]]
     [=:th:[C:ptr_load64:ap:64]]
@@ -2577,6 +3017,7 @@
       [N:]]
     [I:[!=:bp:0]:[C:spa_diag_overlay:ap:ui:vw:vh]:[N:]]
     [C:spa_rich_u_overlay:ap:ui:vw:vh]
+    [C:spa_rich_caret_overlay:ap:ui:vw:vh]
     [=:used:[C:ptr_load32:ap:208]]
     [=:ovn:[C:ptr_load32:ap:204]]
     [=:base:[C:ptr_load32:ap:200]]
@@ -4361,7 +4802,7 @@
          [N:]]]]
     [X:h]]]
 
-[F:spa_repo_filter_edit@25:ap:i64:q:s:void:
+[F:spa_repo_filter_edit@26:ap:i64:q:s:void:
   [Seq:
     [=:n:[C:len:q]]
     [=:qq:[I:[>:n:120]:[C:sub:q:0:120]:q]]
@@ -5182,7 +5623,7 @@
         [C:spa_repo_listing:ap:inside]]]
     [X:]]]
 
-[F:spa_build@24:ap:i64:void:
+[F:spa_build@25:ap:i64:void:
   [Seq:
     [=:old:[C:ptr_load64:ap:24]]
     [I:[!=:old:0]:[C:acc_destroy:old]:[N:]]
@@ -5247,7 +5688,9 @@
         [C:spa_sel_overlay:ap:ui]]
       [N:]]
     [I:[&:[==:mode:1]:[==:editing:0]]:
-      [C:spa_rich_u_overlay:ap:ui:[*:1.0:[C:ptr_load32:ap:104]]:[*:1.0:[C:ptr_load32:ap:108]]]
+      [Seq:
+        [C:spa_rich_u_overlay:ap:ui:[*:1.0:[C:ptr_load32:ap:104]]:[*:1.0:[C:ptr_load32:ap:108]]]
+        [C:spa_rich_caret_overlay:ap:ui:[*:1.0:[C:ptr_load32:ap:104]]:[*:1.0:[C:ptr_load32:ap:108]]]]
       [N:]]
     ; Focus modal input first, otherwise the search field when requested.
     [I:[!=:modal:0]:
@@ -5360,7 +5803,7 @@
         [X:1]]
       [X:0]]]]
 
-[F:spa_find_edit@25:ap:i64:q:s:void:
+[F:spa_find_edit@26:ap:i64:q:s:void:
   [Seq:
     [=:n:[C:len:q]]
     [=:qq:[I:[>:n:120]:[C:sub:q:0:120]:q]]
@@ -5404,7 +5847,7 @@
     [C:ptr_store32:ap:12:1]
     [X:]]]
 
-[F:spa_find_escape@25:ap:i64:i32:
+[F:spa_find_escape@26:ap:i64:i32:
   [Seq:
     [I:[&:[!=:[C:ptr_load32:ap:252]:0]:[&:[==:[C:ptr_load32:ap:136]:0]:[!=:[C:ptr_load32:ap:124]:0]]]:
       [Seq:
@@ -5413,7 +5856,7 @@
         [X:1]]
       [X:0]]]]
 
-[F:spa_edit_or_find_key@26:ap:i64:key:i32:mods:i32:i32:
+[F:spa_edit_or_find_key@27:ap:i64:key:i32:mods:i32:i32:
   [Seq:
     [=:ui:[C:ptr_load64:ap:24]]
     [I:[==:[C:ptr_load32:ap:252]:0]:[X:[C:spa_editor_key:ap:key:mods]]:[N:]]
@@ -5950,14 +6393,14 @@
     [I:[!=:[&:mods:2]:0]:[=:sh:1]:[N:]]
     [X:[C:spa_ascii_shift:ch:sh]]]]
 
-[F:spa_query_edit@25:ap:i64:query:s:void:
+[F:spa_query_edit@26:ap:i64:query:s:void:
   [Seq:
     [=:[.:query:[M:spa_strings:0]]:query]
     [C:ptr_store32:ap:12:1]
     [C:spa_build:ap]
     [X:]]]
 
-[F:spa_open_first_hit@25:ap:i64:void:
+[F:spa_open_first_hit@26:ap:i64:void:
   [Seq:
     [=:nh:[C:ptr_load32:ap:112]]
     [I:[>:nh:0]:
@@ -6020,7 +6463,7 @@
               [N:]]]]]]
     [X:rc]]]
 
-[F:spa_editor_key@25:ap:i64:key:i32:mods:i32:i32:
+[F:spa_editor_key@26:ap:i64:key:i32:mods:i32:i32:
   [Seq:
     [=:bp:[C:ptr_load64:ap:128]]
     [I:[==:bp:0]:[X:0]:[N:]]
@@ -6414,7 +6857,9 @@
     [=:rc:0]
     [I:[!=:modal:0]:
       [X:[C:spa_modal_key:ap:key:mods]]
-      [Seq:
+      [I:[==:[C:spa_rich_caret_live:ap]:1]:
+        [X:[C:spa_rich_key:ap:key:mods]]
+        [Seq:
         [I:[&:[|:[==:mode:1]:[==:mode:2]]:[!=:editing:0]]:
           [X:[C:spa_edit_or_find_key:ap:key:mods]]
           [Seq:
@@ -6460,7 +6905,7 @@
                         [=:rc:1]]
                       [N:]]]
                   [N:]]]]
-            [X:rc]]]]]]]
+            [X:rc]]]]]]]]
 
 [F:spa_draw@16:ap:i64:i32:
   [Seq:
@@ -7126,6 +7571,7 @@
     [=:dirty:0]
     [=:bp:[C:ptr_load64:ap:128]]
     [=:foc:[I:[|:[!=:[C:ptr_load32:ap:124]:0]:[!=:[C:ptr_load32:ap:136]:0]]:1:0]]
+    [I:[==:[C:spa_rich_caret_live:ap]:1]:[=:foc:1]:[N:]]
     [I:[!=:foc:[C:ptr_load32:ap:480]]:
       [Seq:
         [=:rx:48]
@@ -7159,7 +7605,12 @@
       [Seq:
         [=:bp:[C:ptr_load64:ap:128]]
         [=:del:[C:nrt_wl_ime_poll_delete:wl]]
-        [I:[&:[>=:del:0]:[!=:bp:0]]:
+        [I:[&:[>=:del:0]:[==:[C:spa_rich_caret_live:ap]:1]]:
+          [Seq:
+            [C:spa_rich_delete_range:ap:[>>:del:32]:[&:del:4294967295]]
+            [=:dirty:1]]
+          [N:]]
+        [I:[&:[>=:del:0]:[&:[!=:bp:0]:[!=:[C:spa_rich_caret_live:ap]:1]]]:
           [Seq:
             [C:ed_checkpoint:bp]
             [=:car:[C:ed_caret:bp]]
@@ -7172,7 +7623,9 @@
             [=:cs:[C:nrt_wl_ime_poll_commit:wl]]
             [I:[>:[C:len:cs]:0]:
               [Seq:
-                [I:[!=:bp:0]:[C:ed_insert_str:bp:cs]:[N:]]
+                [I:[==:[C:spa_rich_caret_live:ap]:1]:
+                  [C:spa_rich_edit_insert_str:ap:cs]
+                  [I:[!=:bp:0]:[C:ed_insert_str:bp:cs]:[N:]]]
                 [C:nrt_wl_str_free:cs]
                 [=:dirty:1]]
               [N:]]]
@@ -7188,7 +7641,7 @@
             [=:[.:imepre:[M:spa_strings:0]]:ps]
             [=:dirty:1]]
           [C:nrt_wl_str_free:ps]]]
-        [I:[!=:bp:0]:
+        [I:[&:[!=:bp:0]:[!=:[C:spa_rich_caret_live:ap]:1]]:
           [Seq:
             [=:car:[C:ed_caret:bp]]
             [=:ln:[C:ptr_load32:bp:0]]
@@ -7311,6 +7764,11 @@
             [=:dhit:[C:acc_on_pointer_down:ui:px:py]]
             [I:[&:[!=:[C:ptr_load32:ap:348]:0]:[==:dhit:[C:ptr_load32:ap:344]]]:
               [C:spa_gui_pointer:ap:px:py:1]
+              [N:]]
+            [I:[==:[C:spa_rich_caret_begin:ap:dhit:px:py]:1]:
+              [Seq:
+                [C:spa_build:ap]
+                [=:ui:[C:ptr_load64:ap:24]]]
               [N:]]
             [I:[==:[C:spa_editor_pointer_down_mod:ap:dhit:px:py:[C:nrt_wl_btn_time:wl]:sh]:1]:
               [Seq:
@@ -7588,7 +8046,7 @@
         [C:spa_compile_check:ap]
         [N:]]
       [N:]]
-    [I:[==:mode:32]:
+    [I:[|:[==:mode:32]:[==:mode:34]]:
       [Seq:
         [=:rtab:[C:sp_tab_add:0:-1:[Ch:\114\105\99\104\115\104\111\116]:[Ch:\82\105\99\104\32\83\104\111\116]:[Ch:\114\105\99\104\115\104\111\116\46\114\105\99\104]:99]]
         [I:[>=:rtab:0]:
@@ -7610,6 +8068,21 @@
       [N:]]
     [C:spa_build:ap]
     [I:[!=:[C:ptr_load64:ap:488]:0]:[C:spa_msdf_gpu_apply:gpu:[C:ptr_load64:ap:488]]:[N:]]
+    [I:[==:mode:34]:
+      [Seq:
+        [C:region_activate:[C:region_id:rich_c]:0]
+        [=:clid2:-1]
+        [L:ck2:i32:0:[.:n:[M:rich_c:0]]:
+          [I:[&:[==:clid2:-1]:[==:[C:ptr_load32:[.:recs:[M:rich_c:0]]:[+:4:[*:ck2:32]]]:1]]:
+            [=:clid2:[C:ptr_load32:[.:recs:[M:rich_c:0]]:[*:ck2:32]]]
+            [N:]]]
+        [I:[>=:clid2:0]:
+          [Seq:
+            [=:cnd2:[C:acc_node_ptr:[C:ptr_load64:ap:24]:clid2]]
+            [C:spa_rich_caret_begin:ap:clid2:[+:[C:acc_f32_to_f64:[C:acc_load_f32:cnd2:72]]:44.0]:[+:[C:acc_f32_to_f64:[C:acc_load_f32:cnd2:76]]:5.0]]
+            [C:spa_build:ap]]
+          [N:]]]
+      [N:]]
     [I:[==:mode:16]:
       [Seq:
         [C:ptr_store64:ap:32:vk]
@@ -8579,6 +9052,36 @@
         [I:[==:[C:ptr_load8:[C:acc_node_ptr:ui2:ni]:242]:3]:[=:slot3seen:1]:[N:]]]]
     [I:[==:slotseen:1]:[N:]:[=:bad:[+:bad:1]]]
     [I:[==:slot3seen:1]:[N:]:[=:bad:[+:bad:1]]]
+    ; 23. Rich inline caret: place by word node, type, backspace, home/end, enter split
+    [C:region_activate:[C:region_id:rich_c]:0]
+    [=:clid:-1]
+    [=:ui3:[C:ptr_load64:ap:24]]
+    [L:ck:i32:0:[.:n:[M:rich_c:0]]:
+      [I:[&:[==:clid:-1]:[==:[C:ptr_load32:[.:recs:[M:rich_c:0]]:[+:4:[*:ck:32]]]:2]]:
+        [=:clid:[C:ptr_load32:[.:recs:[M:rich_c:0]]:[*:ck:32]]]
+        [N:]]]
+    [I:[>=:clid:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:cnd:[C:acc_node_ptr:ui3:clid]]
+    [=:clx:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:72]]]
+    [=:cly:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:76]]]
+    [I:[==:[C:spa_rich_caret_begin:ap:clid:[+:clx:14.0]:[+:cly:5.0]]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_rich_caret_live:ap]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[.:block:[M:rich_c:0]]:2]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[.:seg:[M:rich_c:0]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[<=:[.:off:[M:rich_c:0]]:3]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_rich_key:ap:45:0]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>=:[C:sp_find_lit:[C:rich_btext:2]:[Ch:\120\78\101\119]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_rich_key:ap:14:0]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[<:[C:sp_find_lit:[C:rich_btext:2]:[Ch:\120\78\101\119]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_rich_key:ap:107:0]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_rich_key:ap:2:0]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>=:[C:sp_find_lit:[C:rich_btext:2]:[Ch:\49\95\95]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_rich_key:ap:102:0]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[.:off:[M:rich_c:0]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_rich_key:ap:28:0]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:rich_nblocks]:4]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_rich_caret_begin:ap:-1:0.0:0.0]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_rich_caret_live:ap]:0]:[N:]:[=:bad:[+:bad:1]]]
     [=:mw0:[C:spa_text_w_slot:ap:[C:str_ptr:[Ch:\77\77\77\77]]:4:14.0:0]]
     [=:mw1:[C:spa_text_w_slot:ap:[C:str_ptr:[Ch:\77\77\77\77]]:4:14.0:1]]
     [I:[==:[C:acc_msdf_sub:[C:ptr_load64:ap:488]:1]:[C:acc_msdf_sub:[C:ptr_load64:ap:488]:0]]:[=:bad:[+:bad:1]]:[N:]]
