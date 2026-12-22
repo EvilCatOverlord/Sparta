@@ -143,6 +143,13 @@
 [F:acc_set_shadow@4:ctx:i64:nid:i32:rad:f64:alpha:f64:void:[X:]]
 [F:acc_set_radius@5:ctx:i64:nid:i32:r:f64:void:[X:]]
 [F:acc_set_text_color@4:ctx:i64:nid:i32:r:f64:g:f64:b:f64:a:f64:void:[X:]]
+[F:acc_set_text_font_slot@4:ctx:i64:nid:i32:slot:i32:void:
+  [Seq:
+    [I:[&:[!=:ctx:0]:[>=:nid:0]]:[C:ptr_store8:[C:acc_node_ptr:ctx:nid]:242:[&:slot:255]]:[N:]]
+    [X:]]]
+[F:acc_text_font_slot@2:ctx:i64:nid:i32:i32:[X:[C:ptr_load8:[C:acc_node_ptr:ctx:nid]:242]]]
+[F:acc_msdf_merge@6:a:i64:b:i64:i64:[X:a]]
+[F:acc_msdf_sub@1:font:i64:slot:i32:i64:[X:font]]
 [F:acc_text_clear_spans@4:ctx:i64:nid:i32:void:[X:]]
 [F:acc_text_add_span@4:ctx:i64:nid:i32:start:i32:end:i32:r:f64:g:f64:b:f64:a:f64:i32:[X:0]]
 [F:acc_input_sync_flags@2:ctx:i64:void:[X:]]

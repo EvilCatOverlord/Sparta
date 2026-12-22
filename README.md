@@ -5,7 +5,7 @@ Asterism with Accretion + Nebula on Linux Wayland. Documents stay on disk as
 plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel has since shipped (slice 5g, guest transport 5h).
 
-> **Status:** slice 5m is implemented (2026-12-22).
+> **Status:** slice 5n is implemented (2026-12-22).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -760,6 +760,11 @@ deps/                        tracked symlinks to sibling repos
    layout fixes (row heights, natural segment widths,
    parse leading-space, serializer). Inline caret editing
    and per-run fonts are next stages.
+5n. **Slice 5n (done):** multi-font MSDF — Accretion combined
+   packs (merged meta/atlas, per-node font slots) render
+   rich bold runs and headings from the real bold pack;
+   family switches re-upload GPU font regions. Italic
+   packs once italic TTFs are baked.
 5. **AI (shipped as slice 5g):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

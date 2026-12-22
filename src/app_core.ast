@@ -24,7 +24,7 @@
 [Import:core/rich.ast]
 
 
-[D:SpaStrings:[query:s][modal:s][ws:s][tpath:s][wssig:s][rpath:s][rentries:s][rfile:s][clip:s][lmsg:s][ldiag:s][rroot:s][rfilter:s][find:s][guisrc:s][rowtgt:s][imepre:s][aiprompt:s][airesp:s][aistat:s][aimodel:s][aibase:s][aikey:s][docfont:s]]
+[D:SpaStrings:[query:s][modal:s][ws:s][tpath:s][wssig:s][rpath:s][rentries:s][rfile:s][clip:s][lmsg:s][ldiag:s][rroot:s][rfilter:s][find:s][guisrc:s][rowtgt:s][imepre:s][aiprompt:s][airesp:s][aistat:s][aimodel:s][aibase:s][aikey:s][docfont:s][gpufont:i64]]
 [R:spa_strings:1:SpaStrings]
 
 ; AI panel state (slice 5g): provider 0=OpenAI-compatible 1=Anthropic
@@ -1284,8 +1284,9 @@
             [I:[==:[&:fl:4]:4]:
               [C:spa_rich_u_push:row:[C:spa_gui_f2i:[+:spc:xoff]]:[C:spa_gui_f2i:[*:size:0.95]]:[C:spa_gui_f2i:wwd]]
               [N:]]
+            [=:slot:[I:[|:[==:[&:fl:1]:1]:[==:baserole:9]]:1:0]]
             [=:lid:[C:spa_emit_seg:ap:row:[C:sp_as_str:[C:ptr_load64:wbuf:[+:16:[*:k:24]]]]:size:line_h:0:0:role]]
-            [I:[>=:lid:0]:[C:acc_set_size:ui:lid:0:wwd:0:line_h]:[N:]]
+            [I:[>=:lid:0]:[Seq:[C:acc_set_size:ui:lid:0:wwd:0:line_h][C:acc_set_text_font_slot:ui:lid:slot]]:[N:]]
             [=:xoff:[+:xoff:wwd]]
             [I:[<:[+:k:1]:w1]:
               [Seq:
@@ -1309,10 +1310,11 @@
       [Seq:
         [=:[.:docfont:[M:spa_strings:0]]:dfk]
         [=:pk2:[Ch:\102\111\110\116\115\47\97\98\104\97\121\97\45\108\105\98\114\101\45\109\101\100\105\117\109\46\109\115\100\102]]
-        [I:[C:streq:dfk:[Ch:\97\108\101\103\114\101\121\97]]:[=:pk2:[Ch:\102\111\110\116\115\47\97\108\101\103\114\101\121\97\45\115\99\45\114\101\103\117\108\97\114\46\109\115\100\102]]:[N:]]
-        [I:[C:streq:dfk:[Ch:\97\114\101\102]]:[=:pk2:[Ch:\102\111\110\116\115\47\97\114\101\102\45\114\117\113\97\97\45\105\110\107\45\114\101\103\117\108\97\114\46\109\115\100\102]]:[N:]]
-        [I:[C:streq:dfk:[Ch:\97\115\117\108]]:[=:pk2:[Ch:\102\111\110\116\115\47\97\115\117\108\45\98\111\108\100\46\109\115\100\102]]:[N:]]
-        [C:ptr_store64:ap:488:[C:spa_msdf_try_load:pk2]]]
+        [=:pk3:[Ch:\102\111\110\116\115\47\97\98\104\97\121\97\45\108\105\98\114\101\45\98\111\108\100\46\109\115\100\102]]
+        [I:[C:streq:dfk:[Ch:\97\108\101\103\114\101\121\97]]:[Seq:[=:pk2:[Ch:\102\111\110\116\115\47\97\108\101\103\114\101\121\97\45\115\99\45\109\101\100\105\117\109\46\109\115\100\102]][=:pk3:[Ch:\102\111\110\116\115\47\97\108\101\103\114\101\121\97\45\115\99\45\98\111\108\100\46\109\115\100\102]]]:[N:]]
+        [I:[C:streq:dfk:[Ch:\97\114\101\102]]:[Seq:[=:pk2:[Ch:\102\111\110\116\115\47\97\114\101\102\45\114\117\113\97\97\45\105\110\107\45\114\101\103\117\108\97\114\46\109\115\100\102]][=:pk3:[Ch:\102\111\110\116\115\47\97\114\101\102\45\114\117\113\97\97\45\98\111\108\100\46\109\115\100\102]]]:[N:]]
+        [I:[C:streq:dfk:[Ch:\97\115\117\108]]:[Seq:[=:pk2:[Ch:\102\111\110\116\115\47\97\115\117\108\45\98\111\108\100\46\109\115\100\102]][=:pk3:[Ch:]]]:[N:]]
+        [C:ptr_store64:ap:488:[C:spa_msdf_try_load2:pk2:pk3]]]
       [N:]]
     [=:ui:[C:ptr_load64:ap:24]]
     [=:ww:[C:ptr_load32:ap:104]]
@@ -5178,7 +5180,6 @@
     [C:nrt_zero:[C:ptr_load64:ap:88]:2048]
     [=:ui:[C:acc_create:[C:ptr_load32:ap:104]:[C:ptr_load32:ap:108]]]
     [C:ptr_store64:ap:24:ui]
-    [I:[!=:[C:ptr_load64:ap:488]:0]:[C:acc_set_msdf_font:ui:[C:ptr_load64:ap:488]]:[N:]]
     [=:root:[C:acc_root:ui:1:0.0:0.0]]
     [=:th:[C:ptr_load64:ap:64]]
     [=:lgt:[C:spa_light:ap]]
@@ -5207,6 +5208,15 @@
       [C:spa_build_hub:ap:root]
       [I:[==:mode:2]:[C:spa_build_repo:ap:root]:[C:spa_build_doc:ap:root]]]
     [C:spa_theme_text:ap:ui]
+    [I:[!=:[C:ptr_load64:ap:488]:0]:
+      [Seq:
+        [C:acc_set_msdf_font:ui:[C:ptr_load64:ap:488]]
+        [I:[&:[!=:[C:ptr_load64:ap:48]:0]:[!=:[C:ptr_load64:ap:488]:[.:gpufont:[M:spa_strings:0]]]]:
+          [Seq:
+            [C:spa_msdf_gpu_apply:[C:ptr_load64:ap:48]:[C:ptr_load64:ap:488]]
+            [=:[.:gpufont:[M:spa_strings:0]]:[C:ptr_load64:ap:488]]]
+          [N:]]]
+      [N:]]
     [C:acc_layout_solve:ui]
     ; Sidebar virtualization: jump to the auto-centered window on doc/tab change.
     [I:[==:[C:ptr_load32:ap:456]:1]:
@@ -7199,7 +7209,7 @@
     [C:ptr_store32:ap:204:0]
     [=:cm:[C:ptr_alloc:2048]]
     [C:ptr_store64:ap:88:cm]
-    [I:[>:[C:len:msdf]:0]:[C:ptr_store64:ap:488:[C:spa_msdf_try_load:msdf]]:[C:ptr_store64:ap:488:[C:spa_msdf_try_load:[Ch:\102\111\110\116\115\47\97\98\104\97\121\97\45\108\105\98\114\101\45\109\101\100\105\117\109\46\109\115\100\102]]]]
+    [I:[>:[C:len:msdf]:0]:[C:ptr_store64:ap:488:[C:spa_msdf_try_load:msdf]]:[C:ptr_store64:ap:488:[C:spa_msdf_try_load2:[Ch:\102\111\110\116\115\47\97\98\104\97\121\97\45\108\105\98\114\101\45\109\101\100\105\117\109\46\109\115\100\102]:[Ch:\102\111\110\116\115\47\97\98\104\97\121\97\45\108\105\98\114\101\45\98\111\108\100\46\109\115\100\102]]]]
     [=:docn:[C:sp_load_workspace:workspace]]
     [I:[<:docn:0]:
       [Seq:
@@ -7472,7 +7482,7 @@
     [I:[==:mode:30]:[=:pk:[Ch:\102\111\110\116\115\47\97\114\101\102\45\114\117\113\97\97\45\98\111\108\100\46\109\115\100\102]]:[N:]]
     [I:[==:mode:31]:[=:pk:[Ch:\102\111\110\116\115\47\97\115\117\108\45\98\111\108\100\46\109\115\100\102]]:[N:]]
     [I:[|:[==:mode:17]:[>=:mode:21]]:[C:ptr_store64:ap:488:[C:spa_msdf_try_load:pk]]:[N:]]
-    [I:[==:[C:ptr_load64:ap:488]:0]:[C:ptr_store64:ap:488:[C:spa_msdf_try_load:[Ch:\102\111\110\116\115\47\97\98\104\97\121\97\45\108\105\98\114\101\45\109\101\100\105\117\109\46\109\115\100\102]]]:[N:]]
+    [I:[==:[C:ptr_load64:ap:488]:0]:[C:ptr_store64:ap:488:[C:spa_msdf_try_load2:[Ch:\102\111\110\116\115\47\97\98\104\97\121\97\45\108\105\98\114\101\45\109\101\100\105\117\109\46\109\115\100\102]:[Ch:\102\111\110\116\115\47\97\98\104\97\121\97\45\108\105\98\114\101\45\98\111\108\100\46\109\115\100\102]]]:[N:]]
     [=:th:[C:theme_load:theme]]
     [I:[==:th:0]:[X:3]:[N:]]
     [C:ptr_store64:ap:64:th]
@@ -7579,6 +7589,7 @@
           [N:]]]
       [N:]]
     [C:spa_build:ap]
+    [I:[!=:[C:ptr_load64:ap:488]:0]:[C:spa_msdf_gpu_apply:gpu:[C:ptr_load64:ap:488]]:[N:]]
     [I:[==:mode:16]:
       [Seq:
         [C:ptr_store64:ap:32:vk]
@@ -8539,6 +8550,11 @@
     [I:[>=:[C:sp_find_lit:[C:sp_tab_body:rtab]:[Ch:\95\95\78\101\119]]:0]:[N:]:[=:bad:[+:bad:1]]]
     [C:spa_build:ap]
     [I:[>:[.:n:[M:rich_u:0]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:slotseen:0]
+    [=:ui2:[C:ptr_load64:ap:24]]
+    [L:ni:i32:0:[C:ptr_load32:ui2:8]:
+      [I:[==:[C:ptr_load8:[C:acc_node_ptr:ui2:ni]:242]:1]:[=:slotseen:1]:[N:]]]
+    [I:[==:slotseen:1]:[N:]:[=:bad:[+:bad:1]]]
 
 
 

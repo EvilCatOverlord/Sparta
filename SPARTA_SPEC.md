@@ -1708,8 +1708,10 @@ Decided 2026-12-22 (slice 5i housekeeping):
   formatting toolbar (bold/italic/underline/align/kind/
   font/size), block text edit modal, underline overlay,
   `size=N` directive). True inline caret editing across
-  runs and per-run families/weights (Accretion multi-font
-  contexts) remain next.
+  runs remain next. Per-run weights shipped in slice 5n:
+  Accretion combined MSDF packs + per-node font slots render
+  bold runs/headings from the real bold pack (italic packs
+  pending italic TTFs).
   A single toggle flips the workspace between the document
   side and the code side; both live in the same project tree
   (e.g. engine design docs on the office side, the engine code

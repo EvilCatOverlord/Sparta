@@ -2099,3 +2099,50 @@ segment's flags.
   per-run family/weight packs (Accretion multi-font
   contexts), underline x drift, workspace-level
   office/code side toggle, extended-script charsets.
+
+## 55. Slice-5n multi-font MSDF: combined packs + per-node font slot
+
+Upstream Accretion slice (with the Sparta wiring): one ctx can
+now shape with several MSDF packs at once. `acc_msdf_merge`
+combines singles/combined packs (max 4 subs, equal pxr/apem)
+into a combined pack: subs keep their own buffers and metrics
+(borrowed ptrs), the combined struct carries a merged record
+table plus stacked-atlas metadata (per-slot atlas yoffsets,
+max used width). `acc_msdf_sub` resolves slots;
+`acc_msdf_adv_px`/`glyph_idx` accept slot-biased codepoints
+(slot*128+cp, clamped), `measure`/`kern` delegate to sub 0.
+Meta upload writes 128 entries per slot (region created at
+512 in `acc_gpu_create`; shader masks cp to 9 bits), atlas
+upload copies each sub's cropped rows (source stride is the
+pack's used width, not its header atlas width) into one
+stacked region. Per-node selection: `acc_set_text_font_slot`
+stores a slot byte at node+242; `acc_text_build_all`
+resolves it against the ctx font (bias via ctx+208) and
+shapes that node's run with the sub's advances/kerning and
+biased glyph cps. HUD path and single-pack contexts are
+unchanged (slot ignored).
+
+Sparta wiring: `spa_msdf_try_load2` loads a regular+bold pair
+as a combined pack (Linux wrapper; guest stub returns 0 and
+renders HUD metrics). Defaults and the rich `@doc font=`
+family switch now load pairs (abhaya/alegreya medium+bold,
+aref ink-regular+bold, asul single bold). Rich emission sets
+slot 1 (bold) for bold-flagged segments and heading roles,
+slot 0 otherwise. `spa_build` applies the ctx font after
+building the doc (so a same-build family switch takes
+effect) and re-uploads GPU meta/atlas when ap+488 changes
+(tracked in SpaStrings.gpufont; shot mode applies after its
+build too) — the GPU regions previously kept the startup
+font across family switches.
+
+- **Verification:** Accretion `test_m1_host` merge section
+  (sub resolution, biased adv/glyph delegation, measure
+  delegation, combined destroy leaving subs alive), Sparta
+  UI-test section 22 slot-node assert, shot 32 regenerated
+  (bold word and headings render in the real bold pack),
+  full `check.sh` + `--gpu`, live Wayland smoke, CosmOS
+  two-boot gate (guest stubs: slot byte stored, HUD metrics).
+- **Debt:** italic/bold-italic slots (no italic TTFs baked
+  yet — slot 2/3 reserved), bold-aware Sparta-side measuring
+  for rich layout (slot-0 metrics currently; a few px drift
+  possible on long bold runs), extended-script charsets.
