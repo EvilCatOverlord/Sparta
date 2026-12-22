@@ -1700,9 +1700,12 @@ Decided 2026-12-22 (slice 5i housekeeping):
 
 - **Two document formats in parallel, one workspace.** Code
   documents keep today's plain `.md`/`.ast` tabs with checkers;
-  office documents get a formatted model with WYSIWYG editing:
-  font family/size, bold/italic/underline, alignment
-  (left/center/right), headings, lists, and document styles.
+  office documents are kind-3 `.rich` tabs (stage 1 shipped:
+  line-format directives + `**bold**`/`*italic*`/`__underline__`
+  runs, source editing in the existing editor, measured
+  rendered view with heading sizes, alignment, per-doc font
+  family). Inline WYSIWYG editing (caret across runs,
+  formatting toolbar, per-run families/weights) is next.
   A single toggle flips the workspace between the document
   side and the code side; both live in the same project tree
   (e.g. engine design docs on the office side, the engine code

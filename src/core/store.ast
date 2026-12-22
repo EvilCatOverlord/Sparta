@@ -236,6 +236,7 @@
   [Seq:
     [I:[C:sp_ends_with:f:[Ch:46\109\100]]:[X:1]:[N:]]
     [I:[C:sp_ends_with:f:[Ch:46\97\115\116]]:[X:2]:[N:]]
+    [I:[C:sp_ends_with:f:[Ch:\46\114\105\99\104]]:[X:3]:[N:]]
     [X:0]]]
 
 [F:sp_join@1:a:s:b:s:s:

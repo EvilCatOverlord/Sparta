@@ -5,7 +5,7 @@ Asterism with Accretion + Nebula on Linux Wayland. Documents stay on disk as
 plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel has since shipped (slice 5g, guest transport 5h).
 
-> **Status:** slice 5k is implemented (2026-12-21).
+> **Status:** slice 5l is implemented (2026-12-21).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -746,6 +746,12 @@ deps/                        tracked symlinks to sibling repos
    the workspace tick and cleared on exit; the document meta
    line shows `/AGENTS: N` for other instances on the same
    tab so agents and the user can avoid colliding.
+5l. **Slice 5l (done):** office documents stage 1 — kind-3
+   `.rich` tabs (line-format directives + bold/italic/
+   underline runs) with a measured rendered view (headings,
+   alignment, per-doc font), source editing in the existing
+   editor, Office Page creation in the New Tab sheet. Inline
+   WYSIWYG editing and per-run fonts are next stages.
 5. **AI (shipped as slice 5g):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

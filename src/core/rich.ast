@@ -1,0 +1,153 @@
+; Sparta/src/core/rich.ast — office document format (tab kind 3, ".rich").
+;
+; Plain-text line format (filesystem-native like .md/.ast):
+;   @doc font=abhaya size=14        document defaults (font key)
+;   @h1/@h2/@h3 align=left|center|right
+;   @p align=left|center|right
+;   @quote / @li
+;   <content lines until blank line or next directive>
+; Inline run markers in content: **bold**, *italic*, __underline__
+; (non-nested, simple toggles; rendered by app_core spa_rich_render).
+;
+; rich_parse fills the rich_doc region: n blocks of records
+; (32B: kind i32@0 [0 para,1 h1,2 h2,3 h3,4 quote,5 li], align i32@4
+; [0 left,1 center,2 right], textlen i32@8, pad@12, text ptr i64@16,
+; pad@24). Block text joins content lines with single spaces.
+; The renderer reads blocks via rich_bkind/balign/btext.
+
+[Import:store.ast]
+
+[D:RichDoc:[n:i32][cap:i32][font:s][blocks:i64]]
+[R:rich_doc:1:RichDoc]
+
+[F:rich_ensure@6:need:i32:i32:
+  [Seq:
+    [C:region_activate:[C:region_id:rich_doc]:0]
+    [=:cap:[.:cap:[M:rich_doc:0]]]
+    [I:[>=:cap:need]:[X:1]:[N:]]
+    [=:ncap:8]
+    [L:g:i32:0:20:
+      [I:[<:ncap:need]:[=:ncap:[*:ncap:2]]:[N:]]]
+    [=:nb:[C:ptr_alloc:[*:ncap:32]]]
+    [I:[==:nb:0]:[X:0]:[N:]]
+    [=:old:[.:blocks:[M:rich_doc:0]]]
+    [I:[!=:old:0]:
+      [Seq:
+        [=:cnt:[.:n:[M:rich_doc:0]]]
+        [L:i:i32:0:cnt:
+          [Seq:
+            [C:ptr_store64:nb:[*:i:32]:[C:ptr_load64:old:[*:i:32]]]
+            [C:ptr_store64:nb:[+:16:[*:i:32]]:[C:ptr_load64:old:[+:16:[*:i:32]]]]]]
+        [C:ptr_free:old:[*:cap:32]]]
+      [N:]]
+    [=:[.:blocks:[M:rich_doc:0]]:nb]
+    [=:[.:cap:[M:rich_doc:0]]:ncap]
+    [X:1]]]
+
+[F:rich_push@7:kind:i32:align:i32:txt:s:void:
+  [Seq:
+    [C:region_activate:[C:region_id:rich_doc]:0]
+    [I:[&:[>:[C:len:txt]:0]:[==:[C:rich_ensure:[+:[.:n:[M:rich_doc:0]]:1]]:1]]:
+      [Seq:
+        [=:i:[.:n:[M:rich_doc:0]]]
+        [=:rec:[+:[.:blocks:[M:rich_doc:0]]:[*:i:32]]]
+        [C:ptr_store32:rec:0:kind]
+        [C:ptr_store32:rec:4:align]
+        [C:ptr_store32:rec:8:[C:len:txt]]
+        [C:ptr_store32:rec:12:0]
+        [C:ptr_store64:rec:16:[C:str_ptr:txt]]
+        [C:ptr_store64:rec:24:0]
+        [=:[.:n:[M:rich_doc:0]]:[+:i:1]]]
+      [N:]]
+    [X:]]]
+
+[F:rich_parse@8:txt:s:void:
+  [Seq:
+    [C:region_activate:[C:region_id:rich_doc]:0]
+    [=:[.:n:[M:rich_doc:0]]:0]
+    [=:[.:font:[M:rich_doc:0]]:[Ch:\97\98\104\97\121\97]]
+    [=:kind:0]
+    [=:align:0]
+    [=:cur:[Ch:]]
+    [=:have:0]
+    [=:done:0]
+    [=:n:[C:len:txt]]
+    [=:pos:0]
+    [L:li:i32:0:[+:n:1]:
+      [I:[==:done:0]:
+        [Seq:
+          [=:e:-1]
+          [L:j:i32:pos:n:
+            [I:[&:[==:e:-1]:[==:[C:byte:txt:j]:10]]:[=:e:j]:[N:]]]
+          [=:last:0]
+          [I:[<:e:0]:
+            [Seq:
+              [=:e:n]
+              [=:last:1]]
+            [N:]]
+          [=:line:[C:sub:txt:pos:e]]
+          [I:[&:[>:[C:len:line]:0]:[==:[C:byte:line:[-:[C:len:line]:1]]:13]]:
+            [=:line:[C:sub:line:0:[-:[C:len:line]:1]]]
+            [N:]]
+          [I:[C:sp_starts_with:line:[Ch:\64]]:
+            [Seq:
+              [I:[==:have:1]:
+                [Seq:
+                  [C:rich_push:kind:align:cur]
+                  [=:cur:[Ch:]]
+                  [=:have:0]]
+                [N:]]
+              [=:align:[I:[>=:[C:sp_find_lit:line:[Ch:\97\108\105\103\110\61\99\101\110\116\101\114]]:0]:1:[I:[>=:[C:sp_find_lit:line:[Ch:\97\108\105\103\110\61\114\105\103\104\116]]:0]:2:0]]]
+              [I:[C:sp_starts_with:line:[Ch:\64\104\49]]:[Seq:[=:kind:1][=:have:1]]:[N:]]
+              [I:[C:sp_starts_with:line:[Ch:\64\104\50]]:[Seq:[=:kind:2][=:have:1]]:[N:]]
+              [I:[C:sp_starts_with:line:[Ch:\64\104\51]]:[Seq:[=:kind:3][=:have:1]]:[N:]]
+              [I:[C:sp_starts_with:line:[Ch:\64\113]]:[Seq:[=:kind:4][=:have:1]]:[N:]]
+              [I:[C:sp_starts_with:line:[Ch:\64\108]]:[Seq:[=:kind:5][=:have:1]]:[N:]]
+              [I:[C:sp_starts_with:line:[Ch:\64\112]]:[Seq:[=:kind:0][=:have:1]]:[N:]]
+              [I:[C:sp_starts_with:line:[Ch:\64\100]]:
+                [Seq:
+                  [=:fp:[C:sp_find_lit:line:[Ch:\102\111\110\116\61]]]
+                  [I:[>=:fp:0]:
+                    [Seq:
+                      [=:fs:[+:fp:5]]
+                      [=:fe:[C:len:line]]
+                      [L:k:i32:fs:[C:len:line]:
+                        [I:[&:[==:fe:[C:len:line]]:[==:[C:byte:line:k]:32]]:[=:fe:k]:[N:]]]
+                      [=:[.:font:[M:rich_doc:0]]:[C:sub:line:fs:fe]]]
+                    [N:]]
+                  [=:have:0]]
+                [N:]]]
+            [I:[==:[C:len:line]:0]:
+              [Seq:
+                [I:[==:have:1]:
+                  [Seq:
+                    [C:rich_push:kind:align:cur]
+                    [=:cur:[Ch:]]
+                    [=:have:0]]
+                  [N:]]]
+              [Seq:
+                [I:[==:have:0]:
+                  [Seq:
+                    [=:have:1]
+                    [=:cur:line]]
+                  [Seq:
+                    [=:cur:[C:cat:[C:cat:cur:[Ch:\32]]:line]]]]]]]
+          [I:[==:last:1]:[=:done:1]:[N:]]
+          [=:pos:[+:e:1]]]
+        [N:]]]
+    [I:[==:have:1]:[C:rich_push:kind:align:cur]:[N:]]
+    [X:]]]
+[F:rich_nblocks@4:i32:
+  [X:[.:n:[M:rich_doc:0]]]]
+
+[F:rich_font@4:s:
+  [X:[.:font:[M:rich_doc:0]]]]
+
+[F:rich_bkind@4:i:i32:i32:
+  [X:[C:ptr_load32:[.:blocks:[M:rich_doc:0]]:[*:i:32]]]]
+
+[F:rich_balign@4:i:i32:i32:
+  [X:[C:ptr_load32:[.:blocks:[M:rich_doc:0]]:[+:4:[*:i:32]]]]]
+
+[F:rich_btext@4:i:i32:s:
+  [X:[C:sp_as_str:[C:ptr_load64:[.:blocks:[M:rich_doc:0]]:[+:16:[*:i:32]]]]]]

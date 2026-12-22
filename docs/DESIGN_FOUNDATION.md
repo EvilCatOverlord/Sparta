@@ -1993,3 +1993,47 @@ user and AI agents avoid stepping on each other:
   with kind/path, fresh seeded agent counted, stale seed
   ignored, self excluded, count drops after unlink), full
   `check.sh`, CosmOS two-boot gate, live smoke.
+
+## 53. Slice-5l office documents stage 1: .rich format + rendered view
+
+First stage of the dual-format workspace (SPEC section 11):
+office tabs (kind 3, `.rich` files) coexist with code/markdown
+tabs in the same doc tree; the page-kind label reads OFFICE
+PAGE. Editing is source-text based for now (the existing
+editor on the `.rich` file, autosave as usual); the rendered
+view is the WYSIWYG surface, and inline rich editing is the
+next stage.
+
+- **Format** (`src/core/rich.ast`, shared host/guest):
+  line-based directives `@doc font=<key>`, `@h1/@h2/@h3`,
+  `@p`, `@quote`, `@li`, optional `align=left|center|right`;
+  content lines join into blocks; blank line ends a block.
+  Inline runs: `**bold**`, `*italic*`, `__underline__`
+  (non-nested toggles). `rich_parse` fills a region buffer
+  (kind/align/text per block + doc font key).
+- **Rendering** (`spa_rich_render`): per block, segments are
+  parsed, words wrapped by measured pack widths
+  (`spa_text_w`), and lines emitted as row panels of segment
+  labels (heading sizes/roles, alignment via measured
+  spacer panels, bullet prefix for list items, block gap
+  spacers). Per-doc family: `@doc font=` switches the loaded
+  pack (abhaya/alegreya/aref/asul map to `fonts/*.msdf`,
+  cached in SpaStrings.docfont; applies from the next frame
+  after a doc switch). Bold currently renders in the brighter
+  title role and underline is parsed/preserved but not yet
+  drawn — per-run family/weight switching needs multi-font
+  Accretion contexts (recorded debt, with inline editing).
+- **Creation:** New Tab sheet gains an Office Page button
+  (action 73 -> `spa_create_tab` kind 3); skeleton body is
+  `@doc font=abhaya` + `@h1 <title>` + empty paragraph.
+  `sp_kind_for` maps `.rich` to kind 3 everywhere
+  (manifest load, search).
+- **Verification:** UI-test section 21 (create/kind/parse
+  counts/render build/source-edit save roundtrip), shot
+  mode 32 fixture (`docs/screenshots/rich-office.png`),
+  full `check.sh`, CosmOS two-boot gate (compile path;
+  guest renders fallback HUD metrics via stubs).
+- **Debt:** inline WYSIWYG editing (caret across runs,
+  formatting toolbar), per-run fonts/weights (Accretion
+  multi-font contexts), underline rendering, workspace-level
+  office/code side toggle, extended-script charsets.
