@@ -12,6 +12,7 @@ mkdir -p build/test_tmp/roundtrip
 cp -R workspace build/test_tmp/tabs_ws
 cp -R workspace build/test_tmp/ui_workspace
 cp -R workspace build/test_tmp/repo_workspace
+cp -R workspace build/test_tmp/appstub_ws
 
 ./build/test_core
 ./build/test_editor
@@ -19,6 +20,7 @@ cp -R workspace build/test_tmp/repo_workspace
 ./build/test_asterism
 ./build/test_jit_preview
 ./build/test_nocaps
+./build/test_appstub
 
 ./build/sparta --probe
 

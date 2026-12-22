@@ -1,0 +1,143 @@
+; Sparta/src/cosmos/nrt_stub.ast — Nebula/Wayland/Vulkan + theme stubs
+; for the CosmOS Ring-3 target.
+;
+; The Linux app links the real Nebula runtime (Wayland surface, Vulkan
+; device/commands/images, JIT binder) and Accretion's theme loader. On
+; Ring-3 there is no window server, GPU, or host process table, so this
+; module provides the same symbol surface as inert implementations:
+; handles are small integers, queries return empty/zero, and the two
+; functions with pure semantics (nrt_zero, nrt_parse_int) are real.
+; Theme stubs mirror theme.ast's ctx layout (mode i64 at +8; 0 = dark)
+; so app-side theme_mode/theme_color/theme_num calls work unchanged.
+; Compiler/JIT/clipboard paths that would spawn host processes degrade
+; to "unavailable" results instead of trapping; the headless gate smoke
+; never reaches them.
+
+[F:nrt_zero@1:base:i64:nbytes:i64:void:
+  [Seq:
+    [L:i:i64:0:nbytes:
+      [C:ptr_store8:base:i:0]]
+    [X:]]]
+
+[F:nrt_parse_int@1:txt:s:i64:
+  [Seq:
+    [=:n:[C:len:txt]]
+    [=:i:0]
+    [=:neg:0]
+    [I:[&:[>:n:0]:[==:[C:byte:txt:0]:45]]:
+      [Seq:
+        [=:neg:1]
+        [=:i:1]]
+      [N:]]
+    [=:acc:0]
+    [L:q:i32:0:18:
+      [Seq:
+        [I:[<:i:n]:
+          [Seq:
+            [=:c:[C:byte:txt:i]]
+            [I:[&:[>=:c:48]:[<=:c:57]]:
+              [Seq:
+                [=:acc:[+:[*:acc:10]:[-:c:48]]]
+                [=:i:[+:i:1]]]
+              [=:i:n]]]
+          [N:]]]
+      ]
+    [X:[I:[==:neg:1]:[-:0:acc]:acc]]]]
+
+[F:nrt_fail@2:code:s:detail:s:void:[X:]]
+
+[F:nrt_ctx_create@8:enable_val:i32:enable_wl:i32:i64:[X:0]]
+[F:nrt_ctx_destroy@7:ctx:i64:void:[X:]]
+[F:nrt_ctx_val_errors@6:ctx:i64:i32:[X:0]]
+[F:nrt_buf_create@7:ctx:i64:sz:i64:usage:i32:host_vis:i32:bda:i32:i64:[X:0]]
+[F:nrt_buf_destroy@7:ctx:i64:nb:i64:void:[X:]]
+[F:nrt_image_create@7:ctx:i64:w:i32:h:i32:vk_fmt:i32:usage:i32:i64:[X:0]]
+[F:nrt_image_destroy@7:ctx:i64:ni:i64:void:[X:]]
+[F:nrt_cmd_begin@7:ctx:i64:i64:[X:0]]
+[F:nrt_cmd_submit_and_wait@7:ctx:i64:i32:[X:0]]
+[F:nrt_cmd_copy_img_to_buf@7:ctx:i64:vk_img:i64:vk_buf:i64:w:i32:h:i32:void:[X:]]
+[F:nrt_cmd_img_barrier@7:ctx:i64:vk_img:i64:old_l:i32:new_l:i32:src_st:i64:src_ac:i64:dst_st:i64:dst_ac:i64:void:[X:]]
+[F:nrt_cmd_mem_barrier@7:ctx:i64:src_st:i64:src_ac:i64:dst_st:i64:dst_ac:i64:void:[X:]]
+[F:nrt_write_ppm_rgba8@3:path:s:rgba_ptr:i64:w:i32:h:i32:i32:[X:0]]
+
+[F:nrt_wl_probe_ifaces@12:i32:[X:0]]
+[F:nrt_wl_create@13:ctx:i64:w:i32:h:i32:title:s:i64:[X:0]]
+[F:nrt_wl_destroy@12:ctx:i64:wl:i64:void:[X:]]
+[F:nrt_wl_poll@11:wl:i64:i32:[X:0]]
+[F:nrt_wl_width@11:wl:i64:i32:[X:1280]]
+[F:nrt_wl_height@11:wl:i64:i32:[X:800]]
+[F:nrt_wl_ptr_x@11:wl:i64:f64:[X:0.0]]
+[F:nrt_wl_ptr_y@11:wl:i64:f64:[X:0.0]]
+[F:nrt_wl_ptr_moved@11:wl:i64:i32:[X:0]]
+[F:nrt_wl_btn_edge@11:wl:i64:i32:[X:0]]
+[F:nrt_wl_btn_up_edge@11:wl:i64:i32:[X:0]]
+[F:nrt_wl_btn_time@11:wl:i64:i32:[X:0]]
+[F:nrt_wl_scroll_dy@11:wl:i64:f64:[X:0.0]]
+[F:nrt_wl_key_count@11:wl:i64:i32:[X:0]]
+[F:nrt_wl_key_at@11:wl:i64:i:i32:i32:[X:-1]]
+[F:nrt_wl_key_mods@11:wl:i64:i:i32:i32:[X:0]]
+[F:nrt_wl_kbd_mods@11:wl:i64:i32:[X:0]]
+[F:nrt_wl_clear_edges@11:wl:i64:void:[X:]]
+[F:nrt_wl_present_img@13:ctx:i64:wl:i64:src_img:i64:i32:[X:0]]
+[F:nrt_wl_clip_copy@11:wl:i64:text:s:i32:[X:0]]
+[F:nrt_wl_clip_paste_str@11:wl:i64:cap:i32:s:[X:[Ch:]]]
+[F:nrt_wl_str_free@11:s:s:void:[X:]]
+
+; ---- Ambiguity-free GPU helpers used by spa_draw (never reached in smoke) ----
+[F:acc_gpu_create@11:vk_ctx:i64:spv_path:s:nref_path:s:i64:[X:0]]
+[F:acc_gpu_destroy@11:vk_ctx:i64:gpu:i64:void:[X:]]
+[F:acc_gpu_record@13:vk_ctx:i64:gpu:i64:ui:i64:target_img:i64:i32:[X:0]]
+[F:acc_gpu_set_preview@13:vk_ctx:i64:gpu:i64:fb:i64:w:i32:h:i32:i32:[X:1]]
+[F:acc_gpu_upload@9:gpu:i64:ui:i64:void:[X:]]
+[F:acc_focus_next@3:ctx:i64:i32:[X:[C:ptr_load32:ctx:88]]]
+[F:acc_text_color_explicit@4:ctx:i64:nid:i32:i32:[X:0]]
+
+; ---- Theme stubs (mirror theme.ast ctx layout: mode i64 at +8) ----
+[F:theme_load@11:path:s:i64:
+  [Seq:
+    [=:th:[C:ptr_alloc:512]]
+    [I:[==:th:0]:[X:0]:[N:]]
+    [L:i:i32:0:512:
+      [C:ptr_store8:th:i:0]]
+    [=:ln:[C:len:path]]
+    [=:light:0]
+    [L:i:i32:0:ln:
+      [I:[&:[<=:[+:i:5]:ln]:[&:[==:[C:byte:path:i]:108]:[&:[==:[C:byte:path:[+:i:1]]:105]:[&:[==:[C:byte:path:[+:i:2]]:103]:[&:[==:[C:byte:path:[+:i:3]]:104]:[==:[C:byte:path:[+:i:4]]:116]]]]]]:[=:light:1]:[N:]]]
+    [C:ptr_store64:th:8:light]
+    [X:th]]]
+
+[F:theme_destroy@7:th:i64:void:[X:]]
+
+[F:theme_mode@7:th:i64:i64:
+  [X:[C:ptr_load64:th:8]]]
+
+[F:theme_color@9:th:i64:id:i64:ch:i64:f64:[X:0.5]]
+
+[F:theme_num@9:th:i64:id:i64:f64:[X:6.0]]
+
+; ---- JIT preview stubs (compiler JIT unavailable in guest) ----
+; spa_gui_f2i: truncating f64->i32 via accumulator recursion (the real
+; one walks a region-backed stepper from jit_preview.ast).
+[F:rt_f2i_acc@2:v:f64:n:i32:i32:
+  [Seq:
+    [I:[<:v:1.0]:[X:n]:[X:[C:rt_f2i_acc:[-:v:1.0]:[+:n:1]]]]]]
+
+[F:spa_gui_f2i@3:v:f64:i32:[X:[C:rt_f2i_acc:v:0]]]
+
+; Run-file job stub: writes a STATUS=1 result file, returns 0 (ran).
+[F:spa_jit_run_file@20:path:s:out:s:i32:
+  [Seq:
+    [C:sp_write_file:out:[Ch:\83\84\65\84\85\83\61\49\10]]
+    [X:0]]]
+
+[F:spa_jit_status_of@4:txt:s:i32:[X:1]]
+
+[F:spa_gui_write_fixture@3:path:s:i32:[X:0]]
+
+[F:jit_compile_file@19:path:s:i64:[X:0]]
+[F:jit_dispose@5:handle:i64:i32:[X:0]]
+[F:jit_preview_open@10:handle:i64:w:i32:h:i32:i64:[X:0]]
+[F:jit_preview_event@3:ses:i64:ty:i32:a:i32:b:i32:c:i32:i32:[X:0]]
+[F:jit_preview_frame@8:ses:i64:i64:[X:0]]
+[F:jit_preview_fb@3:ses:i64:i64:[X:0]]
+[F:jit_preview_close@4:ses:i64:i32:[X:0]]

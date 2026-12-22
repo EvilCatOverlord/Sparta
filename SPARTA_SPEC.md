@@ -1315,6 +1315,24 @@ and now persist their filesystem across a real reboot through RDFS v2:
   clipboard/IME and theme files are not yet bridged on CosmOS; headless core
   tests do not call the Wayland clipboard path.
 
+**Slice 4y addendum (real app logic on the Ring-3 stub):** the app logic
+moved verbatim to `src/app_core.ast` (the Linux wrapper `src/app.ast`
+keeps renderer/theme/Wayland imports, `main`, and the JIT-preview
+import), `src/cosmos/nrt_stub.ast` supplies the inert window/GPU/theme
+surface (real `nrt_zero`/`nrt_parse_int`), and `src/cosmos/runtime.ast`
+gained the `rt_argc`/`rt_argv`/`rt_clock_ns`/`rt_proc_spawn`/
+`rt_wait_status`/`rt_put`/`rt_readlink`/`rt_symlink`/`rt_stat_mtime`/
+`rt_stat_size` intrinsics. An f32-store contract bug was fixed in the
+stub (`f32_bits` takes an f64 payload — `acc_store_f32` passes its f64
+through directly, and Ring-3 `rt_f32_bits` gained `cvtsd2ss`); before
+the fix every solver rect read back 0 when hit-tested. Proof is
+host-side in `tests/test_appstub.ast` (hub → doc → edit → type → back
+through `spa_build`/`spa_ui_click`/`spa_process_key` on the stub);
+the in-guest app smoke is blocked on an upstream
+`asterism_ring0_init_strings` fault at app scale (pre-`r3_main`,
+entry-probe verified) and lands with that fix. Linux `--ui-test` and
+all GPU shots are unchanged after the split.
+
 ---
 
 ## 7. Asterism mode

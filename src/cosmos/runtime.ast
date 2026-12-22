@@ -772,3 +772,45 @@
     [C:rfs_wk:idx:0]
     [=:[.:dirty:[M:rfs_hdr:0]]:1]
     [X:1]]]
+
+; ---- Process/argv/clock/stat intrinsics used by app_core (stubbed) ----
+; argv is empty (Ring-3 entry is r3_main, no host argv); clock is a
+; monotonic 1ms-per-call counter (watcher gates measure deltas);
+; spawn always fails (no host processes in guest: compiler/JIT paths
+; degrade to their documented unavailable results); stat_size reports
+; real RAM-FS lengths; mtime/readlink/symlink report none (the RAM FS
+; has no symlinks or mtimes).
+[D:RfsClk:[v:i64]]
+[R:rt_clk:1:RfsClk]
+
+[F:rt_argc@38:i64:[X:1]]
+
+[F:rt_argv@38:i:i64:i64:[X:[C:str_ptr:[Ch:]]]]
+
+[F:rt_clock_ns@38:i64:
+  [Seq:
+    [=:n:[+:[.:v:[M:rt_clk:0]]:1000000]]
+    [=:[.:v:[M:rt_clk:0]]:n]
+    [X:n]]]
+
+[F:rt_getpid@38:i64:[X:1]]
+
+[F:rt_proc_spawn@38:path:i64:args:i64:env:i64:i64:[X:-1]]
+
+[F:rt_wait_status@38:pid:i64:i64:[X:0]]
+
+[F:rt_put@38:p:i64:fd:i64:i64:[X:0]]
+
+[F:rt_readlink@38:path:i64:i64:[X:[C:str_ptr:[Ch:]]]]
+
+[F:rt_symlink@38:target:i64:path:i64:i64:[X:0]]
+
+[F:rt_stat_mtime@38:path:i64:follow:i64:i64:[X:0]]
+
+[F:rt_stat_size@38:path:i64:follow:i64:i64:
+  [Seq:
+    [C:rfs_ensure]
+    [=:idx:[C:rfs_find:path]]
+    [I:[<:idx:0]:[X:0]:[N:]]
+    [I:[!=:[C:rfs_gk:idx]:2]:[X:0]:[N:]]
+    [X:[C:rfs_gd:idx]]]]

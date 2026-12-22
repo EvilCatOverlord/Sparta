@@ -252,9 +252,13 @@ CosmOS backend artifact, not just an audit:
    offsets, layout solver with fixed/fill/percent/auto sizing and scroll
    clipping, hit-testing, focus/text-input; paint setters are no-ops).
    Gate smoke (5d/6d) proves layout, click hit-testing, scroll shift, and
-   focus/typing. Remaining: drive the real `--ui-test` state logic on the
-   stub (needs the `nrt_*` window/GPU surface stubbed or factored out of
-   `src/app.ast`).
+   focus/typing. Slice 4y split `src/app_core.ast` out of the Linux
+   wrapper, added `src/cosmos/nrt_stub.ast` (window/GPU/theme inert
+   surface) and the `rt_*` process/argv/clock/stat intrinsics, and
+   proves the real app flow (hub → doc → edit → type → back) host-side
+   in `tests/test_appstub.ast`; the in-guest app smoke is blocked on
+   an upstream `asterism_ring0_init_strings` fault at app scale
+   (pre-`r3_main`, verified by entry probe) and lands with that fix.
 3. **Filesystem writes:** Linux uses native `rename`/`unlink`/`rmdir`/
    `fsync_path` behind `sp_write_file`, `spa_mv`, `spa_rm_one`, `spa_rmdir`
    (no shell spawns). On CosmOS the headless core maps them onto the RAM FS

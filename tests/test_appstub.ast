@@ -1,0 +1,86 @@
+; Sparta/tests/test_appstub.ast
+; Host-side proof that the real app logic (src/app_core.ast) runs against
+; the CosmOS Ring-3 Accretion/Nebula stubs (src/cosmos/acc_stub.ast +
+; nrt_stub.ast): hub -> open doc -> edit -> type -> back, all through the
+; app's own build/click/key handlers with stub layout + hit-testing.
+; The same code linked into the Ring-3 gate currently dies in
+; asterism_ring0_init_strings before main at app scale (upstream
+; compiler/crt0 issue, see DESIGN_FOUNDATION slice 4y); this host run
+; isolates stub semantics from that blocker.
+
+[Import:../src/cosmos/acc_stub.ast]
+[Import:../src/cosmos/nrt_stub.ast]
+[Import:../src/app_core.ast]
+
+[F:t_i@4:got:i32:want:i32:name:s:i32:
+  [I:[==:got:want]:
+    [X:0]
+    [Seq:
+      [C:put:[Ch:\70\65\73\76\32]]
+      [C:put:name]
+      [C:put:[Ch:\32\40\103\111\116\61]]
+      [C:put:[C:sp_i2s:got]]
+      [C:put:[Ch:\44\32\119\97\110\116\61]]
+      [C:put:[C:sp_i2s:want]]
+      [C:put:[Ch:\41]]
+      [C:put:[Ch:\10]]
+      [X:1]]]]
+
+[F:main@60:i32:
+  [Seq:
+    [C:region_activate:[C:region_id:spa_strings]:0]
+    [=:fails:0]
+    [=:root:[Ch:\98\117\105\108\100\47\116\101\115\116\95\116\109\112\47\97\112\112\115\116\117\98\95\119\115]]
+    [=:nd:[C:sp_load_workspace:root]]
+    [=:fails:[+:[C:t_i:nd:3:[Ch:\97\112\112\115\116\117\98\32\100\111\99\115]]:fails]]
+    [=:ap:[C:ptr_alloc:512]]
+    [C:nrt_zero:ap:512]
+    [=:cm:[C:ptr_alloc:2048]]
+    [C:nrt_zero:cm:2048]
+    [C:ptr_store64:ap:88:cm]
+    [C:ptr_store64:ap:64:[C:theme_load:[Ch:\100\97\114\107]]]
+    [C:ptr_store32:ap:104:1280]
+    [C:ptr_store32:ap:108:800]
+    [C:ptr_store32:ap:160:-1]
+    [C:ptr_store32:ap:180:-1]
+    [=:[.:ws:[M:spa_strings:0]]:root]
+    [=:[.:tpath:[M:spa_strings:0]]:[Ch:\100\97\114\107]]
+    [=:[.:wssig:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:rpath:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:rentries:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:rfile:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:query:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:modal:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:clip:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:lmsg:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:ldiag:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:rroot:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:rfilter:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:find:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:rowtgt:[M:spa_strings:0]]:[Ch:]]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:fails:[+:[C:t_i:[I:[!=:ui:0]:1:0]:1:[Ch:\97\112\112\115\116\117\98\32\98\117\105\108\100]]:fails]]
+    [=:card:[C:spa_find_node:ap:ui:1:0:1]]
+    [=:fails:[+:[C:t_i:[I:[>=:card:0]:1:0]:1:[Ch:\97\112\112\115\116\117\98\32\99\97\114\100\32\102\111\117\110\100]]:fails]]
+    [=:fails:[+:[C:spa_ui_click:ap:ui:card]:fails]]
+    [=:fails:[+:[C:t_i:[C:ptr_load32:ap:8]:1:[Ch:\97\112\112\115\116\117\98\32\100\111\99\32\109\111\100\101]]:fails]]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:edbtn:[C:spa_find_node:ap:ui:5:0:1]]
+    [=:fails:[+:[C:t_i:[I:[>=:edbtn:0]:1:0]:1:[Ch:\97\112\112\115\116\117\98\32\101\100\105\116\32\98\117\116\116\111\110]]:fails]]
+    [=:fails:[+:[C:spa_ui_click:ap:ui:edbtn]:fails]]
+    [=:fails:[+:[C:t_i:[C:ptr_load32:ap:124]:1:[Ch:\97\112\112\115\116\117\98\32\101\100\105\116\105\110\103]]:fails]]
+    [=:bp:[C:ptr_load64:ap:128]]
+    [=:len0:[C:ptr_load32:bp:0]]
+    [C:spa_process_key:ap:30:0]
+    [=:fails:[+:[C:t_i:[C:ptr_load32:bp:0]:[+:len0:1]:[Ch:\97\112\112\115\116\117\98\32\116\121\112\101\100]]:fails]]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:back:[C:spa_find_node:ap:ui:3:0:1]]
+    [=:fails:[+:[C:t_i:[I:[>=:back:0]:1:0]:1:[Ch:\97\112\112\115\116\117\98\32\98\97\99\107\32\102\111\117\110\100]]:fails]]
+    [=:fails:[+:[C:spa_ui_click:ap:ui:back]:fails]]
+    [=:fails:[+:[C:t_i:[C:ptr_load32:ap:8]:0:[Ch:\97\112\112\115\116\117\98\32\104\117\98\32\97\103\97\105\110]]:fails]]
+    [I:[==:fails:0]:
+      [Seq:[C:put:[Ch:\111\107\32\115\112\97\114\116\97\95\97\112\112\115\116\117\98\32\40\97\108\108\32\99\104\101\99\107\115\32\112\97\115\115\101\100\41\10]][X:0]]
+      [Seq:[C:put:[Ch:\70\65\73\76\32\115\112\97\114\116\97\95\97\112\112\115\116\117\98\32\102\97\105\108\117\114\101\115\61]][C:put:[C:sp_i2s:fails]][C:put:[Ch:\10]][X:1]]]]]

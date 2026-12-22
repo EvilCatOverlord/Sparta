@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 4x is implemented and runnable (2026-12-21).
+> **Status:** slice 4y is implemented and runnable (2026-12-21).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -654,10 +654,19 @@ deps/                        tracked symlinks to sibling repos
    (fixed/fill/percent/auto, scroll clipping), hit-testing, focus and
    text-input handling; gate smoke proves layout/click/scroll/focus/
    typing in both boots. Paint-only setters are no-ops (no renderer yet).
-4y. **Next:** drive the real app UI state (`--ui-test` logic) on the stub,
-   check-job service process over IPC, Accretion-B presentation/input +
-   theme assets; editor polish: input method (IME), true MSDF typography;
-   AI last.
+4y. **Slice 4y (done):** real app logic on the Ring-3 stub —
+   `src/app_core.ast` split out of the Linux wrapper (`src/app.ast` keeps
+   renderer/theme/Wayland/main + JIT preview), `src/cosmos/nrt_stub.ast`
+   (40 `nrt_*` + 5 `theme_*` inert surface, real `nrt_zero`/`nrt_parse_int`),
+   Ring-3 `rt_*` process/argv/clock/stat intrinsics, and an f32-store
+   contract fix (`f32_bits` takes the f64 payload; Ring-3 `rt_f32_bits`
+   gained `cvtsd2ss`); proven host-side by `tests/test_appstub.ast`
+   (hub → doc → edit → type → back through the app's own handlers). The
+   in-guest app smoke awaits an upstream ring0 string-init fix (fault
+   before `r3_main` at app scale).
+4z. **Next:** check-job service process over IPC, Accretion-B
+   presentation/input + theme assets; editor polish: input method (IME),
+   true MSDF typography; AI last.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

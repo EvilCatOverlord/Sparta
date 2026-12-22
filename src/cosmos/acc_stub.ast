@@ -22,40 +22,18 @@
 [F:acc_load_f32@2:base:i64:off:i64:f32:
   [X:[C:u32_as_f32:[C:ptr_load32:base:off]]]]
 
-; Numeric f64 -> f32 conversion by IEEE rebias (Ring-3 object mode has no
-; cast intrinsic and no Nebula nrt_f32_to_u32; layout magnitudes are
-; ordinary floats, denormals flush to zero).
+; Numeric f64 -> f32 conversion. Contract note (verified host-side):
+; f32_bits takes an f64 payload and returns the f32 bit pattern
+; (native rt_f32_bits does cvtsd2ss first; the Ring-3 asm helper in
+; runtime_asm.S mirrors that). Feeding an actual f32 value into
+; f32_bits reinterprets its low bits as f64 and yields 0, so
+; acc_store_f32 must pass its f64 argument straight through -- this
+; is exactly Nebula's nrt_store_f32/nrt_f32_to_u32 pattern.
 [F:acc_f64_to_f32@2:v:f64:f32:
-  [Seq:
-    [=:bits:[C:f64_bits:v]]
-    [=:sgn:[I:[<:bits:0]:1:0]]
-    [=:exp:[&:[>>:bits:52]:2047]]
-    [=:mant:[&:bits:4503599627370495]]
-    [I:[>=:exp:2047]:
-      [X:[C:u32_as_f32:[|:[<<:sgn:31]:[|:2139095040:[>>:mant:29]]]]]
-      [N:]]
-    [I:[<=:exp:0]:
-      [X:[C:u32_as_f32:[<<:sgn:31]]]
-      [N:]]
-    [=:e2:[-:exp:896]]
-    [=:m23:[>>:mant:29]]
-    [=:rem:[&:mant:536870911]]
-    [I:[|:[>:rem:268435456]:[&:[==:rem:268435456]:[!=:[&:m23:1]:0]]]:
-      [Seq:
-        [=:m23:[+:m23:1]]
-        [I:[>=:m23:8388608]:
-          [Seq:
-            [=:m23:0]
-            [=:e2:[+:e2:1]]]
-          [N:]]]
-      [N:]]
-    [I:[>=:e2:255]:
-      [X:[C:u32_as_f32:[|:[<<:sgn:31]:2139095040]]]
-      [N:]]
-    [X:[C:u32_as_f32:[|:[<<:sgn:31]:[|:[<<:e2:23]:m23]]]]]]
+  [X:[C:u32_as_f32:[C:f32_bits:v]]]]
 
 [F:acc_store_f32@3:base:i64:off:i64:v:f64:void:
-  [Seq:[C:ptr_store32:base:off:[C:f32_bits:[C:acc_f64_to_f32:v]]][X:]]]
+  [Seq:[C:ptr_store32:base:off:[C:f32_bits:v]][X:]]]
 
 [F:acc_f32_to_f64@1:v:f64:f64:[X:v]]
 
@@ -258,6 +236,7 @@
     [I:[<:id:0]:[X:-1]:[N:]]
     [C:acc_set_size:ctx:id:0:sx:0:sy]
     [C:acc_set_pos:ctx:id:cx:cy]
+    [C:ptr_store32:[C:acc_node_ptr:ctx:id]:28:0]
     [X:id]]]
 
 ; ---- Layout solver (subset: absolute/row/col, fixed/fill/percent/auto) ----

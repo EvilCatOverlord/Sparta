@@ -1451,12 +1451,12 @@ stubbed out — so UI state logic can run and be tested in-guest.
   (fill/stroke/shadow/radius/text-color/spans/glow/image) are accepted
   no-ops. Tier numbers mirror Accretion's so a future app build against
   the stub type-checks unchanged.
-- **Float support:** Ring-3 object mode lacks Nebula's `nrt_f32_to_u32`
-  and any f64→f32 cast intrinsic; the stub does IEEE rebias in pure
-  Asterism (`acc_f64_to_f32`: exponent rebias + round-to-nearest-even on
-  the 29-bit remainder, denormals flush to zero) and the shim asm gained
-  `rt_u32_as_f32`/`rt_f32_bits` bitcast helpers (the `rt_f64_bits` pair
-  already existed in CosmOS crt0).
+- **Float support:** the shim asm gained `rt_u32_as_f32`/`rt_f32_bits`
+  bitcast helpers (the `rt_f64_bits` pair already existed in CosmOS
+  crt0). Slice 4y corrected the conversion contract (see §40):
+  `f32_bits` takes an f64 payload, so `acc_store_f32` passes its f64
+  argument straight through and `rt_f32_bits` does `cvtsd2ss` first,
+  exactly like the native runtime and Nebula's `nrt_store_f32`.
 - **Proof:** gate sections 5d/6d build a sidebar+main+scroll-view tree
   with buttons and a text input in both boots: layout rects resolve,
   pointer down/up clicks button 2, scrolling shifts content, clicking
@@ -1470,3 +1470,63 @@ stubbed out — so UI state logic can run and be tested in-guest.
   themes, IME (no `zwp_text_input` in Nebula yet) and MSDF typography
   (pipeline exists in Accretion `micro10_shell`/`msdf_font.ast` +
   Nebula `msdf_atlas`, not in the `renderer_nebula` label path) remain.
+
+## 40. Slice-4y real app logic on the Ring-3 stub (host-proven; guest blocked upstream)
+
+Slice 4y drives the real application state logic — hub build, card click,
+document open, Edit toggle, typing through `spa_process_key`, Back —
+against the exact CosmOS Ring-3 Accretion/Nebula stub surface, and
+proves it in `tests/test_appstub.ast` (`ok sparta_appstub`). The same
+code linked into the CosmOS guest currently dies before `r3_main`
+(verified with an entry `sys_log` probe that never fires; the fault is
+in `asterism_ring0_init_strings` at app scale, exit before main), so
+the in-guest app smoke is deferred to an upstream compiler/crt0 fix
+while every stub semantic is proven host-side with the identical
+Asterism sources.
+
+- **App split:** `src/app.ast` is now the thin Linux wrapper
+  (renderer/theme/Wayland imports + `main`); all shared logic moved
+  verbatim to `src/app_core.ast`, and `jit_preview.ast` is imported by
+  the wrapper only. Import order is preserved, so Linux behavior is
+  unchanged: `--ui-test`, `--probe` and all 23 GPU shots are
+  pixel-identical (AE 0) after the split.
+- **`src/cosmos/nrt_stub.ast` (new):** the 40 `nrt_*` symbols plus 5
+  `theme_*` symbols `app_core` calls, with real `nrt_zero` /
+  `nrt_parse_int` and a theme stub honoring dark/light by the
+  `light` path substring (mode at ctx+8, mirroring `theme.ast`).
+  Window/GPU/clipboard calls are inert; compiler/JIT paths degrade to
+  their documented "unavailable" results (`spa_jit_run_file` writes a
+  `STATUS=1` file, `jit_compile_file`/`jit_preview_*` return 0,
+  `spa_gui_f2i` truncates via an accumulator recursion). Missing
+  `acc_gpu_*` / `acc_focus_next` / `acc_text_color_explicit` stubs were
+  added here; glow nodes are invisible in the stub solver.
+- **Ring-3 process intrinsics:** `src/cosmos/runtime.ast` gained
+  `rt_argc`/`rt_argv` (empty argv), `rt_clock_ns` (monotonic 1 ms/call
+  counter for watcher gates), `rt_getpid`, `rt_proc_spawn` (always
+  fails: no host processes in-guest), `rt_wait_status`, `rt_put`,
+  `rt_readlink`/`rt_symlink` (none: the RAM FS has no symlinks),
+  `rt_stat_mtime` (none) and a real-length `rt_stat_size`.
+- **Float conversion bug found and fixed:** the stub's original
+  `acc_store_f32` piped the f32 returned by `acc_f64_to_f32` through
+  `f32_bits`, which reinterprets the low 32 bits as f64 and produced
+  0 — every solved rect read back 0 host-side (the 4x gate smoke
+  clicked by node id, not hit-test, so it stayed green). Verified
+  contract: `f32_bits` takes an f64 payload (native `rt_f32_bits`
+  does `cvtsd2ss` first; Nebula's `nrt_f32_to_u32` is
+  `f32_bits(v) & mask` for `v:f64`). The stub now mirrors that
+  (`acc_store_f32` = `ptr_store32(..., f32_bits(v))`,
+  `acc_f64_to_f32` = `u32_as_f32(f32_bits(v))`), and the Ring-3 asm
+  helper gained the missing `cvtsd2ss`. Host round-trips
+  (1280.0, 236.5, -3.5) and the full appstub flow verify it.
+- **Proof:** `tests/test_appstub.ast` imports `acc_stub` + `nrt_stub`
+  + `app_core`, activates `spa_strings`, loads the fixture workspace
+  and runs hub → card (kind-filtered button) → doc mode → Edit →
+  `editing=1` → type → Back → hub, all through the app's own
+  `spa_build`/`spa_find_node`/`spa_ui_click`/`spa_process_key` with
+  stub layout + hit-testing. `tools/check.sh`, `--gpu` (shots
+  unchanged) and `tools/cosmos_check.sh` (4x gate sections 5d/6d
+  unchanged) all pass.
+- **Debt:** in-guest `--ui-test` awaits the upstream ring0
+  string-init fix at app scale; check-job *service process* over IPC,
+  Accretion-B presentation/input/themes, IME and MSDF typography
+  remain.

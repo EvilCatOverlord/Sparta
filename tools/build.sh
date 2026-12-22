@@ -18,4 +18,5 @@ mkdir -p build
 "$CC" tests/test_asterism.ast build/test_asterism
 "$CC" tests/test_jit_preview.ast build/test_jit_preview
 "$CC" tests/test_nocaps.ast build/test_nocaps
+"$CC" tests/test_appstub.ast build/test_appstub
 echo "Built build/sparta and core test binaries"

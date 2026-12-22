@@ -37,6 +37,7 @@ rt_u32_as_f32:
   ret
 .globl rt_f32_bits
 rt_f32_bits:
+  cvtsd2ss %xmm0, %xmm0
   movd %xmm0, %eax
   ret
 .section .note.GNU-stack,"",@progbits
