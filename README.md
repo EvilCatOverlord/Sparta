@@ -5,7 +5,7 @@ Asterism with Accretion + Nebula on Linux Wayland. Documents stay on disk as
 plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel has since shipped (slice 5g, guest transport 5h).
 
-> **Status:** slice 5j is implemented (2026-12-21).
+> **Status:** slice 5k is implemented (2026-12-21).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -740,6 +740,12 @@ deps/                        tracked symlinks to sibling repos
    metrics migrated to measured pack advances (columns,
    mouse caret mapping, selection/diag overlays, IME rect);
    screenshots refreshed.
+5k. **Slice 5k (done):** agent presence — per-instance
+   heartbeat records in `<ws>/.sparta/presence/` (id, kind,
+   doc/tab, path, activity, ts; 30 s staleness), written by
+   the workspace tick and cleared on exit; the document meta
+   line shows `/AGENTS: N` for other instances on the same
+   tab so agents and the user can avoid colliding.
 5. **AI (shipped as slice 5g):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

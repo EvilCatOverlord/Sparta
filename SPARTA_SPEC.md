@@ -1716,13 +1716,16 @@ Decided 2026-12-22 (slice 5i housekeeping):
   real TTFs via `Accretion/tools/gen_msdf_pack.py` into
   `fonts/` at the repo root, ASCII-printable charset today
   (extended scripts are later work in the text engine).
-- **Agent presence (collaboration, agent-first):** before or
-  alongside WYSIWYG, documents need a lightweight presence/
-  activity record (who/what is editing which tab, heartbeat,
-  soft locks) so the user and AI agents working in the same
-  workspace can see each other's in-progress work and avoid
-  collisions. Human multi-user collaboration builds on the
-  same record later.
+- **Agent presence (collaboration, agent-first):** shipped
+  in slice 5k — per-instance heartbeat records in
+  `<ws>/.sparta/presence/` (id, kind, doc/tab, path,
+  activity, ts; 30 s staleness). Sparta writes its own from
+  the workspace tick (tab/doc change or 4 s), clears it on
+  exit, and shows same-tab others in the document meta line
+  (`/AGENTS: N`); external agents read the same files to
+  avoid collisions. Hub-wide presence and soft locks are
+  later refinements; human multi-user collaboration builds
+  on the same record.
 - **Online backup:** deferred design item (provider-agnostic,
   local-first files stay authoritative; backup is a copy,
   not a sync dependency).

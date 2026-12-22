@@ -1965,3 +1965,31 @@ screenshots regenerated (hub AE ~1.6% vs the HUD shots).
   diag squiggle X ignores the caret-glyph shift; IME rect
   remains approximate and inbound IME still untested
   end-to-end; extended-script charsets in packs.
+
+## 52. Slice-5k agent presence (heartbeat records)
+
+Documents now carry a lightweight presence record so the
+user and AI agents avoid stepping on each other:
+
+- **Own record:** `<ws>/.sparta/presence/sparta-<pid>.json`,
+  rewritten by `spa_pres_write` when the open doc/tab
+  changes or every 4 s (driven from `spa_ws_tick`): id,
+  kind `user`, doc/tab ids, tab file path, activity
+  (`viewing`/`editing` from the edit flag), and `ts`
+  (clock seconds). The directory is created on first write;
+  `spa_cleanup` unlinks the record on exit.
+- **Reading:** `spa_pres_count` scans the presence
+  directory for other instances' fresh records (age <= 30 s
+  by `ts`, own file excluded) whose JSON names the same tab
+  path; the count is cached at ap+500 (refreshed with the
+  heartbeat) and shown in the document meta line as
+  `/AGENTS: N` when nonzero. External agents use the same
+  files plainly (mtime/`ts` staleness, substring tab match).
+- **Scope v1:** same-tab awareness only; hub presence and
+  cross-tab summaries are follow-ups, as are records from
+  the guest build (the code paths are shared, dirent/readfile
+  exist in-guest, but the gate does not assert them).
+- **Verification:** UI-test section 20 (own record written
+  with kind/path, fresh seeded agent counted, stale seed
+  ignored, self excluded, count drops after unlink), full
+  `check.sh`, CosmOS two-boot gate, live smoke.
