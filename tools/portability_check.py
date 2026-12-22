@@ -64,7 +64,7 @@ CORE_FILES = sorted(glob.glob(os.path.join(ROOT, "src/core/*.ast")))
 # --emit-ring0-object. Only the ring-3 syscall bridge Exts are permitted.
 COSMOS_FILES = sorted(glob.glob(os.path.join(ROOT, "src/cosmos/*.ast")))
 COSMOS_ALLOWED_IMPORTS = {
-    "runtime.ast", "../core/editor.ast", "../core/search.ast",
+    "runtime.ast", "acc_stub.ast", "../core/editor.ast", "../core/search.ast",
     "../core/asterism_check.ast", "../core/store.ast",
 }
 COSMOS_ALLOWED_EXTS = {"sys_log", "sys_log_str", "sys_vm_reserve", "sys_ipc_call", "sys_shm_op"}
@@ -133,7 +133,13 @@ def main():
             cosmos_exts[name] = cosmos_exts.get(name, 0) + 1
             if name not in COSMOS_ALLOWED_EXTS:
                 errors.append(f"{rel}: disallowed ring-3 Ext {name}")
-        if re.search(r"\[(?:C|Ext):(?:nrt_|acc_|theme_|sys_(?!log|log_str|vm_reserve|ipc_call|shm_op))", text):
+        # acc_stub.ast *defines* the Accretion API surface for Ring-3, so it
+        # legitimately calls its own acc_* helpers; other cosmos sources must not.
+        if rel in ("src/cosmos/acc_stub.ast", "src/cosmos/sparta_core_r3.ast"):
+            banned = r"\[(?:C|Ext):(?:nrt_|theme_|sys_(?!log|log_str|vm_reserve|ipc_call|shm_op))"
+        else:
+            banned = r"\[(?:C|Ext):(?:nrt_|acc_|theme_|sys_(?!log|log_str|vm_reserve|ipc_call|shm_op))"
+        if re.search(banned, text):
             errors.append(f"{rel}: disallowed host/presentation/OS identifier")
         if re.search(r"/bin/|/tmp/", text):
             errors.append(f"{rel}: host shell/tmp path in ring-3 backend")

@@ -1426,3 +1426,47 @@ callers.
   service-spawn path in the guest. Full `asterism-s2` compilation cannot
   run in-guest; the native checker is the CosmOS check semantics.
   Presentation/input/themes, IME and MSDF remain.
+
+## 39. Slice-4x Accretion stub for Ring-3
+
+Presentation is the last unbridged boundary: the app is written against
+Accretion's retained-node API, but Ring-3 has no renderer. Slice 4x lands
+the headless half of that boundary — a stub implementing the Accretion
+*scene/layout/input* semantics the app's logic depends on, with paint
+stubbed out — so UI state logic can run and be tested in-guest.
+
+- **`src/cosmos/acc_stub.ast`:** manual node array (320-byte records)
+  mirroring the real Accretion field offsets the app reads (kind@8,
+  visible@28, z@32, focusable@36, pos@48/52, solved rect@72–84, clip
+  @104–116, flags@180, text len@200, scroll@204/208, depth@212, text
+  buf@216), ctx fields (count@8, down/active@80/84, focus@88, pointer
+  @96/100/104). Layout solver: absolute/row/column modes, fixed/fill/
+  percent/auto sizing (intrinsic bottom-up pass for mode 3), scroll-view
+  content height + offset translation, clip-rect propagation. Hit-test
+  (visible + z-order + rect/clip containment), pointer down/up click
+  semantics (active-node match, toggle/outliner flag flip), scroll
+  set/on-scroll with clamping, focus-on-focusable-down, and text-input
+  buffer editing (`acc_on_char`/`acc_on_backspace`) mirror
+  `input.ast`/`layout.ast`/`scene.ast`. Paint-only setters
+  (fill/stroke/shadow/radius/text-color/spans/glow/image) are accepted
+  no-ops. Tier numbers mirror Accretion's so a future app build against
+  the stub type-checks unchanged.
+- **Float support:** Ring-3 object mode lacks Nebula's `nrt_f32_to_u32`
+  and any f64→f32 cast intrinsic; the stub does IEEE rebias in pure
+  Asterism (`acc_f64_to_f32`: exponent rebias + round-to-nearest-even on
+  the 29-bit remainder, denormals flush to zero) and the shim asm gained
+  `rt_u32_as_f32`/`rt_f32_bits` bitcast helpers (the `rt_f64_bits` pair
+  already existed in CosmOS crt0).
+- **Proof:** gate sections 5d/6d build a sidebar+main+scroll-view tree
+  with buttons and a text input in both boots: layout rects resolve,
+  pointer down/up clicks button 2, scrolling shifts content, clicking
+  the input focuses it, typing/backspace edit its buffer. The
+  portability audit now whitelists the stub (and its gate consumer) for
+  `acc_*` identifiers.
+- **Debt:** driving the real `src/app.ast` UI logic on the stub needs
+  the `nrt_*` window/GPU surface stubbed or factored out (the app's
+  compiler shell-outs/JIT fork/clipboard paths are Linux-seam code);
+  paint remains absent (no renderer); job-service process over IPC,
+  themes, IME (no `zwp_text_input` in Nebula yet) and MSDF typography
+  (pipeline exists in Accretion `micro10_shell`/`msdf_font.ast` +
+  Nebula `msdf_atlas`, not in the `renderer_nebula` label path) remain.

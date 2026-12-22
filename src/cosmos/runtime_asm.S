@@ -27,4 +27,16 @@ rt_streq:
 .Ldiff:
   xorl %eax, %eax
   ret
+/* Float bitcast helpers for AsterismLang bitcast intrinsics in
+ * --emit-ring0-object mode (the ring0 emitter does not include them;
+ * the native runtime emits rt_u32_as_f32 etc. into its own image).
+ * SysV: u32/i32 args in edi, f32/f64 args in xmm0, results mirrored. */
+.globl rt_u32_as_f32
+rt_u32_as_f32:
+  movd %edi, %xmm0
+  ret
+.globl rt_f32_bits
+rt_f32_bits:
+  movd %xmm0, %eax
+  ret
 .section .note.GNU-stack,"",@progbits

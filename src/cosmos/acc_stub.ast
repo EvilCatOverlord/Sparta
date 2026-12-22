@@ -1,0 +1,597 @@
+; Sparta/src/cosmos/acc_stub.ast — Accretion retained-UI stub for CosmOS Ring-3.
+;
+; Implements the Accretion API surface Sparta's app uses (scene/widgets/
+; input/layout subset) over a manual node array, mirroring the real
+; Accretion node field offsets the app reads (kind@8, visible@28, z@32,
+; focusable@36, pos@48/52, spec@56/60 solved rect@72..84, clip@104..116,
+; flags@180, text len@200, scroll@204/208, depth@212, text buf@216), the
+; ctx fields the app touches (count@8, down/active@80/84, focus@88,
+; pointer@92/96/100/104), size modes (0 fixed, 1 fill, 2 percent, 3 auto
+; intrinsic) and layout modes (0 absolute, 1 horizontal, 2 vertical).
+; Paint-only setters (fill/stroke/shadow/radius/text color/spans) are
+; accepted and ignored: there is no renderer on this target yet. This is
+; the bring-up foundation for running headless --ui-test state logic in
+; Ring-3 (see docs/COSMOS_PORTABILITY.md); it is NOT a rendering backend.
+;
+; Node records are 320 bytes (real Accretion uses 256-byte SoA lanes;
+; the app only reaches nodes through acc_node_ptr + the offsets above,
+; which this stub preserves). Stub-internal fields live at +232..284:
+; parent@232 role@236 lmode@240 pad@244 gap@248 wm@252 specw@256 hm@260
+; spech@264 clip_children@272 focusable@276 textptr@280.
+
+[F:acc_load_f32@2:base:i64:off:i64:f32:
+  [X:[C:u32_as_f32:[C:ptr_load32:base:off]]]]
+
+; Numeric f64 -> f32 conversion by IEEE rebias (Ring-3 object mode has no
+; cast intrinsic and no Nebula nrt_f32_to_u32; layout magnitudes are
+; ordinary floats, denormals flush to zero).
+[F:acc_f64_to_f32@2:v:f64:f32:
+  [Seq:
+    [=:bits:[C:f64_bits:v]]
+    [=:sgn:[I:[<:bits:0]:1:0]]
+    [=:exp:[&:[>>:bits:52]:2047]]
+    [=:mant:[&:bits:4503599627370495]]
+    [I:[>=:exp:2047]:
+      [X:[C:u32_as_f32:[|:[<<:sgn:31]:[|:2139095040:[>>:mant:29]]]]]
+      [N:]]
+    [I:[<=:exp:0]:
+      [X:[C:u32_as_f32:[<<:sgn:31]]]
+      [N:]]
+    [=:e2:[-:exp:896]]
+    [=:m23:[>>:mant:29]]
+    [=:rem:[&:mant:536870911]]
+    [I:[|:[>:rem:268435456]:[&:[==:rem:268435456]:[!=:[&:m23:1]:0]]]:
+      [Seq:
+        [=:m23:[+:m23:1]]
+        [I:[>=:m23:8388608]:
+          [Seq:
+            [=:m23:0]
+            [=:e2:[+:e2:1]]]
+          [N:]]]
+      [N:]]
+    [I:[>=:e2:255]:
+      [X:[C:u32_as_f32:[|:[<<:sgn:31]:2139095040]]]
+      [N:]]
+    [X:[C:u32_as_f32:[|:[<<:sgn:31]:[|:[<<:e2:23]:m23]]]]]]
+
+[F:acc_store_f32@3:base:i64:off:i64:v:f64:void:
+  [Seq:[C:ptr_store32:base:off:[C:f32_bits:[C:acc_f64_to_f32:v]]][X:]]]
+
+[F:acc_f32_to_f64@1:v:f64:f64:[X:v]]
+
+[F:acc_create@2:w:i32:h:i32:i64:
+  [Seq:
+    [=:ctx:[C:ptr_alloc:512]]
+    [I:[==:ctx:0]:[X:0]:[N:]]
+    [L:i:i32:0:512:
+      [C:ptr_store8:ctx:i:0]]
+    [C:ptr_store32:ctx:0:w]
+    [C:ptr_store32:ctx:4:h]
+    [C:ptr_store32:ctx:88:-1]
+    [C:ptr_store32:ctx:92:-1]
+    [X:ctx]]]
+
+[F:acc_destroy@2:ctx:i64:void:[X:]]
+
+; Grow the node array to hold at least `need` records (doubling, zeroed).
+[F:acc_ensure_nodes@3:ctx:i64:need:i32:i32:
+  [Seq:
+    [=:cap:[C:ptr_load32:ctx:12]]
+    [I:[>=:cap:need]:[X:1]:[N:]]
+    [=:nc:[I:[==:cap:0]:64:[*:cap:2]]]
+    [L:g:i32:0:40:
+      [I:[&:[<:nc:need]:[>:nc:0]]:[=:nc:[*:nc:2]]:[N:]]]
+    [I:[|:[<=:nc:0]:[<:nc:need]]:[X:0]:[N:]]
+    [=:nb:[C:ptr_alloc:[*:nc:320]]]
+    [I:[==:nb:0]:[X:0]:[N:]]
+    [L:z:i32:0:[*:nc:320]:
+      [C:ptr_store8:nb:z:0]]
+    [=:old:[C:ptr_load64:ctx:16]]
+    [=:oc:[C:ptr_load32:ctx:8]]
+    [I:[!=:old:0]:
+      [Seq:
+        [L:i:i32:0:[*:oc:320]:
+          [C:ptr_store8:nb:i:[C:ptr_load8:old:i]]]]
+      [N:]]
+    [I:[!=:old:0]:[C:ptr_free:old:[*:cap:320]]:[N:]]
+    [C:ptr_store64:ctx:16:nb]
+    [C:ptr_store32:ctx:12:nc]
+    [X:1]]]
+
+[F:acc_node_ptr@1:ctx:i64:nid:i32:i64:
+  [X:[+:[C:ptr_load64:ctx:16]:[*:nid:320]]]]
+
+[F:acc_add_node@4:ctx:i64:parent:i32:kind:i32:role:i32:i32:
+  [Seq:
+    [=:cnt:[C:ptr_load32:ctx:8]]
+    [I:[==:[C:acc_ensure_nodes:ctx:[+:cnt:1]]:0]:[X:-1]:[N:]]
+    [=:nd:[C:acc_node_ptr:ctx:cnt]]
+    [C:ptr_store32:nd:232:parent]
+    [C:ptr_store32:nd:236:role]
+    [C:ptr_store32:nd:8:kind]
+    [C:ptr_store32:nd:28:1]
+    [C:ptr_store32:nd:32:cnt]
+    [C:ptr_store32:ctx:8:[+:cnt:1]]
+    [X:cnt]]]
+
+[F:acc_set_layout@4:ctx:i64:nid:i32:mode:i32:pad:f64:gap:f64:void:
+  [Seq:
+    [=:nd:[C:acc_node_ptr:ctx:nid]]
+    [C:ptr_store32:nd:240:mode]
+    [C:acc_store_f32:nd:244:pad]
+    [C:acc_store_f32:nd:248:gap]
+    [X:]]]
+
+[F:acc_set_size@4:ctx:i64:nid:i32:wm:i32:w:f64:hm:i32:h:f64:void:
+  [Seq:
+    [=:nd:[C:acc_node_ptr:ctx:nid]]
+    [C:ptr_store32:nd:252:wm]
+    [C:acc_store_f32:nd:256:w]
+    [C:ptr_store32:nd:260:hm]
+    [C:acc_store_f32:nd:264:h]
+    [X:]]]
+
+[F:acc_set_pos@4:ctx:i64:nid:i32:x:f64:y:f64:void:
+  [Seq:
+    [=:nd:[C:acc_node_ptr:ctx:nid]]
+    [C:acc_store_f32:nd:48:x]
+    [C:acc_store_f32:nd:52:y]
+    [X:]]]
+
+[F:acc_set_visible@4:ctx:i64:nid:i32:vis:i32:void:
+  [Seq:
+    [C:ptr_store32:[C:acc_node_ptr:ctx:nid]:28:vis]
+    [X:]]]
+
+[F:acc_set_focusable@4:ctx:i64:nid:i32:foc:i32:void:
+  [Seq:
+    [C:ptr_store32:[C:acc_node_ptr:ctx:nid]:36:foc]
+    [C:ptr_store32:[C:acc_node_ptr:ctx:nid]:276:foc]
+    [X:]]]
+
+[F:acc_set_clip_children@4:ctx:i64:nid:i32:clip:i32:void:
+  [Seq:
+    [C:ptr_store32:[C:acc_node_ptr:ctx:nid]:272:clip]
+    [X:]]]
+
+[F:acc_set_text@4:ctx:i64:nid:i32:txt:s:scale:f64:void:
+  [Seq:
+    [C:ptr_store64:[C:acc_node_ptr:ctx:nid]:280:[C:str_ptr:txt]]
+    [X:]]]
+
+; Paint-only setters: accepted, ignored (no renderer on this target).
+[F:acc_set_fill@4:ctx:i64:nid:i32:r:f64:g:f64:b:f64:a:f64:void:[X:]]
+[F:acc_set_stroke@4:ctx:i64:nid:i32:w:f64:r:f64:g:f64:b:f64:a:f64:void:[X:]]
+[F:acc_set_shadow@4:ctx:i64:nid:i32:rad:f64:alpha:f64:void:[X:]]
+[F:acc_set_radius@5:ctx:i64:nid:i32:r:f64:void:[X:]]
+[F:acc_set_text_color@4:ctx:i64:nid:i32:r:f64:g:f64:b:f64:a:f64:void:[X:]]
+[F:acc_text_clear_spans@4:ctx:i64:nid:i32:void:[X:]]
+[F:acc_text_add_span@4:ctx:i64:nid:i32:start:i32:end:i32:r:f64:g:f64:b:f64:a:f64:i32:[X:0]]
+[F:acc_input_sync_flags@2:ctx:i64:void:[X:]]
+
+[F:acc_root@6:ctx:i64:lmode:i32:pad:f64:gap:f64:i32:
+  [Seq:
+    [=:id:[C:acc_add_node:ctx:-1:0:0]]
+    [I:[<:id:0]:[X:-1]:[N:]]
+    [C:acc_set_layout:ctx:id:lmode:pad:gap]
+    [C:acc_set_size:ctx:id:1:0.0:1:0.0]
+    [C:ptr_store32:[C:acc_node_ptr:ctx:id]:272:1]
+    [X:id]]]
+
+[F:acc_panel@6:ctx:i64:parent:i32:lmode:i32:wm:i32:w:f64:hm:i32:h:f64:pad:f64:gap:f64:i32:
+  [Seq:
+    [=:id:[C:acc_add_node:ctx:parent:0:0]]
+    [I:[<:id:0]:[X:-1]:[N:]]
+    [C:acc_set_layout:ctx:id:lmode:pad:gap]
+    [C:acc_set_size:ctx:id:wm:w:hm:h]
+    [C:ptr_store32:[C:acc_node_ptr:ctx:id]:272:1]
+    [X:id]]]
+
+[F:acc_label@6:ctx:i64:parent:i32:txt:s:scale:f64:wm:i32:w:f64:h:f64:i32:
+  [Seq:
+    [=:id:[C:acc_add_node:ctx:parent:4:4]]
+    [I:[<:id:0]:[X:-1]:[N:]]
+    [C:acc_set_size:ctx:id:wm:w:0:h]
+    [C:acc_set_text:ctx:id:txt:scale]
+    [X:id]]]
+
+[F:acc_button@6:ctx:i64:parent:i32:label:s:wm:i32:w:f64:h:f64:i32:
+  [Seq:
+    [=:id:[C:acc_add_node:ctx:parent:1:1]]
+    [I:[<:id:0]:[X:-1]:[N:]]
+    [C:acc_set_size:ctx:id:wm:w:0:h]
+    [C:acc_set_focusable:ctx:id:1]
+    [C:acc_set_text:ctx:id:label:14.0]
+    [X:id]]]
+
+[F:acc_scroll_view@6:ctx:i64:parent:i32:wm:i32:w:f64:hm:i32:h:f64:pad:f64:gap:f64:i32:
+  [Seq:
+    [=:id:[C:acc_add_node:ctx:parent:8:0]]
+    [I:[<:id:0]:[X:-1]:[N:]]
+    [C:acc_set_layout:ctx:id:2:pad:gap]
+    [C:acc_set_size:ctx:id:wm:w:hm:h]
+    [C:ptr_store32:[C:acc_node_ptr:ctx:id]:272:1]
+    [X:id]]]
+
+[F:acc_outliner_row@6:ctx:i64:parent:i32:label:s:depth:i32:expanded:i32:h:f64:i32:
+  [Seq:
+    [=:id:[C:acc_add_node:ctx:parent:11:1]]
+    [I:[<:id:0]:[X:-1]:[N:]]
+    [C:acc_set_size:ctx:id:1:0.0:0:h]
+    [C:acc_set_focusable:ctx:id:1]
+    [C:ptr_store32:[C:acc_node_ptr:ctx:id]:212:depth]
+    [C:ptr_store32:[C:acc_node_ptr:ctx:id]:180:[I:[!=:expanded:0]:8:0]]
+    [C:acc_set_text:ctx:id:label:12.0]
+    [X:id]]]
+
+[F:acc_text_input@6:ctx:i64:parent:i32:init_txt:s:wm:i32:w:f64:h:f64:i32:
+  [Seq:
+    [=:id:[C:acc_add_node:ctx:parent:10:4]]
+    [I:[<:id:0]:[X:-1]:[N:]]
+    [C:acc_set_size:ctx:id:wm:w:0:h]
+    [C:acc_set_focusable:ctx:id:1]
+    [=:eb:[C:ptr_alloc:128]]
+    [I:[==:eb:0]:[X:-1]:[N:]]
+    [L:z:i32:0:128:
+      [C:ptr_store8:eb:z:0]]
+    [=:ln:[C:len:init_txt]]
+    [I:[>:ln:120]:[=:ln:120]:[N:]]
+    [=:sp:[C:str_ptr:init_txt]]
+    [L:i:i32:0:ln:
+      [C:ptr_store8:eb:i:[C:ptr_load8:sp:i]]]
+    [=:nd:[C:acc_node_ptr:ctx:id]]
+    [C:ptr_store64:nd:216:eb]
+    [C:ptr_store64:nd:192:eb]
+    [C:ptr_store32:nd:200:ln]
+    [C:acc_store_f32:nd:188:13.0]
+    [X:id]]]
+
+[F:acc_add_image_node@5:ctx:i64:parent:i32:role:i32:i32:
+  [Seq:
+    [=:id:[C:acc_add_node:ctx:parent:7:role]]
+    [I:[<:id:0]:[X:-1]:[N:]]
+    [X:id]]]
+
+[F:acc_add_glow@5:ctx:i64:nid:i32:cx:f64:cy:f64:sx:f64:sy:f64:cr:f64:cg:f64:cb:f64:op:f64:i32:
+  [Seq:
+    [=:id:[C:acc_add_node:ctx:nid:0:0]]
+    [I:[<:id:0]:[X:-1]:[N:]]
+    [C:acc_set_size:ctx:id:0:sx:0:sy]
+    [C:acc_set_pos:ctx:id:cx:cy]
+    [X:id]]]
+
+; ---- Layout solver (subset: absolute/row/col, fixed/fill/percent/auto) ----
+
+[F:acc_resolve_dim@2:mode:i32:spec:f64:avail:f64:fill_sz:f64:f64:
+  [Seq:
+    [I:[|:[==:mode:0]:[==:mode:3]]:[X:spec]:[N:]]
+    [I:[==:mode:1]:[X:fill_sz]:[N:]]
+    [X:[*:spec:avail]]]]
+
+[F:acc_solve_node@5:ctx:i64:id:i32:x:f64:y:f64:w:f64:h:f64:pcx:f64:pcy:f64:pcw:f64:pch:f64:pclip:i32:void:
+  [Seq:
+    [=:nd:[C:acc_node_ptr:ctx:id]]
+    [C:acc_store_f32:nd:72:x]
+    [C:acc_store_f32:nd:76:y]
+    [C:acc_store_f32:nd:80:w]
+    [C:acc_store_f32:nd:84:h]
+    [=:cx:pcx]
+    [=:cy:pcy]
+    [=:cw:pcw]
+    [=:ch2:pch]
+    [I:[==:pclip:1]:
+      [Seq:
+        [=:cx:[I:[>:x:pcx]:x:pcx]]
+        [=:cy:[I:[>:y:pcy]:y:pcy]]
+        [=:cw:[-:[I:[<:[+:x:w]:[+:pcx:pcw]]:[+:x:w]:[+:pcx:pcw]]:cx]]
+        [=:ch2:[-:[I:[<:[+:y:h]:[+:pcy:pch]]:[+:y:h]:[+:pcy:pch]]:cy]]
+        [I:[<:cw:0.0]:[=:cw:0.0]:[N:]]
+        [I:[<:ch2:0.0]:[=:ch2:0.0]:[N:]]]
+      [N:]]
+    [C:acc_store_f32:nd:104:cx]
+    [C:acc_store_f32:nd:108:cy]
+    [C:acc_store_f32:nd:112:cw]
+    [C:acc_store_f32:nd:116:ch2]
+    [C:acc_solve_kids:ctx:id:x:y:w:h:cx:cy:cw:ch2]
+    [X:]]]
+
+[F:acc_place_row@5:ctx:i64:id:i32:x:f64:y:f64:w:f64:h:f64:cx:f64:cy:f64:cw:f64:chh:f64:myclip:i32:void:
+  [Seq:
+    [=:pd:[C:acc_f32_to_f64:[C:acc_load_f32:[C:acc_node_ptr:ctx:id]:244]]]
+    [=:gp:[C:acc_f32_to_f64:[C:acc_load_f32:[C:acc_node_ptr:ctx:id]:248]]]
+    [=:cnt:[C:ptr_load32:ctx:8]]
+    [=:ox:[+:x:pd]]
+    [=:oy:[+:y:pd]]
+    [=:ow:[-:w:[*:2.0:pd]]]
+    [=:oh:[-:h:[*:2.0:pd]]]
+    [=:fixed:0.0]
+    [=:nfill:0]
+    [=:nvis:0]
+    [L:i:i32:0:cnt:
+      [Seq:
+        [=:cnd:[C:acc_node_ptr:ctx:i]]
+        [I:[&:[==:[C:ptr_load32:cnd:232]:id]:[==:[C:ptr_load32:cnd:28]:1]]:
+          [Seq:
+            [=:nvis:[+:nvis:1]]
+            [I:[==:[C:ptr_load32:cnd:252]:1]:[=:nfill:[+:nfill:1]]:[N:]]
+            [=:fixed:[+:fixed:[C:acc_resolve_dim:[C:ptr_load32:cnd:252]:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:256]]:ow:0.0]]]
+          [N:]]]
+      [N:]]]
+    [=:share:0.0]
+    [I:[>:nfill:0]:
+      [=:share:[/:[-:[-:ow:fixed]:[*:gp:[-:nvis:1]]]:[*:1.0:nfill]]]
+      [N:]]
+    [I:[<:share:0.0]:[=:share:0.0]:[N:]]
+    [=:cur:ox]
+    [L:i:i32:0:cnt:
+      [Seq:
+        [=:cnd:[C:acc_node_ptr:ctx:i]]
+        [I:[&:[==:[C:ptr_load32:cnd:232]:id]:[==:[C:ptr_load32:cnd:28]:1]]:
+          [Seq:
+            [=:cw2:[C:acc_resolve_dim:[C:ptr_load32:cnd:252]:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:256]]:ow:share]]
+            [=:ch2:[C:acc_resolve_dim:[C:ptr_load32:cnd:260]:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:264]]:oh:oh]]
+            [C:acc_solve_node:ctx:i:cur:oy:cw2:ch2:cx:cy:cw:chh:myclip]
+            [=:cur:[+:cur:[+:cw2:gp]]]
+          [N:]]]
+      [N:]]]
+    [X:]]]
+
+[F:acc_place_col@5:ctx:i64:id:i32:x:f64:y:f64:w:f64:h:f64:cx:f64:cy:f64:cw:f64:chh:f64:myclip:i32:void:
+  [Seq:
+    [=:nd:[C:acc_node_ptr:ctx:id]]
+    [=:pd:[C:acc_f32_to_f64:[C:acc_load_f32:nd:244]]]
+    [=:gp:[C:acc_f32_to_f64:[C:acc_load_f32:nd:248]]]
+    [=:cnt:[C:ptr_load32:ctx:8]]
+    [=:ox:[+:x:pd]]
+    [=:oy:[+:y:pd]]
+    [=:ow:[-:w:[*:2.0:pd]]]
+    [=:oh:[-:h:[*:2.0:pd]]]
+    [=:soff:0.0]
+    [I:[==:[C:ptr_load32:nd:8]:8]:
+      [=:soff:[C:acc_f32_to_f64:[C:acc_load_f32:nd:204]]]
+      [N:]]
+    [=:fixed:0.0]
+    [=:nfill:0]
+    [=:nvis:0]
+    [L:i:i32:0:cnt:
+      [Seq:
+        [=:cnd:[C:acc_node_ptr:ctx:i]]
+        [I:[&:[==:[C:ptr_load32:cnd:232]:id]:[==:[C:ptr_load32:cnd:28]:1]]:
+          [Seq:
+            [=:nvis:[+:nvis:1]]
+            [I:[==:[C:ptr_load32:cnd:260]:1]:[=:nfill:[+:nfill:1]]:[N:]]
+            [=:fixed:[+:fixed:[C:acc_resolve_dim:[C:ptr_load32:cnd:260]:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:264]]:oh:0.0]]]
+          [N:]]]
+      [N:]]]
+    [=:share:0.0]
+    [I:[>:nfill:0]:
+      [=:share:[/:[-:[-:oh:fixed]:[*:gp:[-:nvis:1]]]:[*:1.0:nfill]]]
+      [N:]]
+    [I:[<:share:0.0]:[=:share:0.0]:[N:]]
+    [=:cur:[-:oy:soff]]
+    [=:sumh:0.0]
+    [L:i:i32:0:cnt:
+      [Seq:
+        [=:cnd:[C:acc_node_ptr:ctx:i]]
+        [I:[&:[==:[C:ptr_load32:cnd:232]:id]:[==:[C:ptr_load32:cnd:28]:1]]:
+          [Seq:
+            [=:cw2:[C:acc_resolve_dim:[C:ptr_load32:cnd:252]:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:256]]:ow:ow]]
+            [=:ch2:[C:acc_resolve_dim:[C:ptr_load32:cnd:260]:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:264]]:oh:share]]
+            [C:acc_solve_node:ctx:i:ox:cur:cw2:ch2:cx:cy:cw:chh:myclip]
+            [=:sumh:[+:sumh:[+:ch2:gp]]]
+            [=:cur:[+:cur:[+:ch2:gp]]]
+          [N:]]]
+      [N:]]]
+    [I:[==:[C:ptr_load32:nd:8]:8]:
+      [C:acc_store_f32:nd:208:[+:[*:2.0:pd]:[I:[>:nvis:0]:[-:sumh:gp]:0.0]]]
+      [N:]]
+    [X:]]]
+
+[F:acc_solve_kids@5:ctx:i64:id:i32:x:f64:y:f64:w:f64:h:f64:cx:f64:cy:f64:cw:f64:chh:f64:void:
+  [Seq:
+    [=:nd:[C:acc_node_ptr:ctx:id]]
+    [=:lm:[C:ptr_load32:nd:240]]
+    [=:pd:[C:acc_f32_to_f64:[C:acc_load_f32:nd:244]]]
+    [=:cnt:[C:ptr_load32:ctx:8]]
+    [=:myclip:[C:ptr_load32:nd:272]]
+    [I:[==:lm:0]:
+      [Seq:
+        [L:i:i32:0:cnt:
+          [Seq:
+            [=:cnd:[C:acc_node_ptr:ctx:i]]
+            [I:[&:[==:[C:ptr_load32:cnd:232]:id]:[==:[C:ptr_load32:cnd:28]:1]]:
+              [Seq:
+                [=:px2:[+:[+:x:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:48]]]:pd]]
+                [=:py2:[+:[+:y:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:52]]]:pd]]
+                [=:cw2:[C:acc_resolve_dim:[C:ptr_load32:cnd:252]:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:256]]:[-:w:[*:2.0:pd]]:[-:w:[*:2.0:pd]]]]
+                [=:ch2:[C:acc_resolve_dim:[C:ptr_load32:cnd:260]:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:264]]:[-:h:[*:2.0:pd]]:[-:h:[*:2.0:pd]]]]
+                [C:acc_solve_node:ctx:i:px2:py2:cw2:ch2:cx:cy:cw:chh:myclip]]
+              [N:]]]
+          [N:]]]
+      [N:]]
+    [I:[==:lm:1]:[C:acc_place_row:ctx:id:x:y:w:h:cx:cy:cw:chh:myclip]:[N:]]
+    [I:[==:lm:2]:[C:acc_place_col:ctx:id:x:y:w:h:cx:cy:cw:chh:myclip]:[N:]]
+    [X:]]]
+
+; Intrinsic auto sizing (mode 3): bottom-up spec widths/heights from
+; children's spec values (sum along the layout axis, max across it).
+[F:acc_intrinsic@5:ctx:i64:cnt:i32:void:
+  [Seq:
+    [L:rp:i32:0:cnt:
+      [Seq:
+        [=:p:[-:[-:cnt:1]:rp]]
+        [I:[>=:p:0]:
+          [Seq:
+            [=:pnd:[C:acc_node_ptr:ctx:p]]
+            [I:[|:[==:[C:ptr_load32:pnd:252]:3]:[==:[C:ptr_load32:pnd:260]:3]]:
+              [Seq:
+                [=:lm:[C:ptr_load32:pnd:240]]
+                [=:pd2:[C:acc_f32_to_f64:[C:acc_load_f32:pnd:244]]]
+                [=:gp:[C:acc_f32_to_f64:[C:acc_load_f32:pnd:248]]]
+                [=:sumw:0.0]
+                [=:sumh:0.0]
+                [=:maxw:0.0]
+                [=:maxh:0.0]
+                [=:nc:0]
+                [L:k:i32:0:cnt:
+                  [Seq:
+                    [=:cnd:[C:acc_node_ptr:ctx:k]]
+                    [I:[&:[==:[C:ptr_load32:cnd:232]:p]:[==:[C:ptr_load32:cnd:28]:1]]:
+                      [Seq:
+                        [=:nc:[+:nc:1]]
+                        [=:cw3:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:256]]]
+                        [=:ch3:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:264]]]
+                        [=:sumw:[+:sumw:cw3]]
+                        [=:sumh:[+:sumh:ch3]]
+                        [I:[>:cw3:maxw]:[=:maxw:cw3]:[N:]]
+                        [I:[>:ch3:maxh]:[=:maxh:ch3]:[N:]]]
+                      [N:]]]
+                  ]
+                [=:tg:[I:[>:nc:1]:[*:gp:[-:nc:1]]:0.0]]
+                [I:[==:[C:ptr_load32:pnd:252]:3]:
+                  [C:acc_store_f32:pnd:256:[+:[I:[==:lm:1]:[+:sumw:tg]:maxw]:[*:2.0:pd2]]]
+                  [N:]]
+                [I:[==:[C:ptr_load32:pnd:260]:3]:
+                  [C:acc_store_f32:pnd:264:[+:[I:[==:lm:2]:[+:sumh:tg]:maxh]:[*:2.0:pd2]]]
+                  [N:]]]
+              [N:]]
+            [N:]]]
+      [N:]]]
+    [X:]]]
+
+[F:acc_layout_solve@6:ctx:i64:void:
+  [Seq:
+    [=:cnt:[C:ptr_load32:ctx:8]]
+    [=:vw:[*:1.0:[C:ptr_load32:ctx:0]]]
+    [=:vh:[*:1.0:[C:ptr_load32:ctx:4]]]
+    [C:acc_intrinsic:ctx:cnt]
+    [L:i:i32:0:cnt:
+      [Seq:
+        [=:nd:[C:acc_node_ptr:ctx:i]]
+        [I:[==:[C:ptr_load32:nd:232]:-1]:
+          [Seq:
+            [=:rw:[C:acc_resolve_dim:[C:ptr_load32:nd:252]:[C:acc_f32_to_f64:[C:acc_load_f32:nd:256]]:vw:vw]]
+            [=:rh:[C:acc_resolve_dim:[C:ptr_load32:nd:260]:[C:acc_f32_to_f64:[C:acc_load_f32:nd:264]]:vh:vh]]
+            [I:[&:[==:[C:ptr_load32:nd:252]:0]:[<=:rw:0.0]]:[=:rw:vw]:[N:]]
+            [I:[&:[==:[C:ptr_load32:nd:260]:0]:[<=:rh:0.0]]:[=:rh:vh]:[N:]]
+            [C:acc_solve_node:ctx:i:[C:acc_f32_to_f64:[C:acc_load_f32:nd:48]]:[C:acc_f32_to_f64:[C:acc_load_f32:nd:52]]:rw:rh:0.0:0.0:vw:vh:1]]
+          [N:]]]
+      ]
+    [X:]]]
+
+; ---- Hit testing and pointer/key input (mirrors Accretion input.ast) ----
+
+[F:acc_hit_test@6:ctx:i64:px:f64:py:f64:i32:
+  [Seq:
+    [=:cnt:[C:ptr_load32:ctx:8]]
+    [=:best:-1]
+    [=:bestz:-2147483647]
+    [L:i:i32:0:cnt:
+      [Seq:
+        [=:nd:[C:acc_node_ptr:ctx:i]]
+        [I:[==:[C:ptr_load32:nd:28]:1]:
+          [Seq:
+            [=:z:[C:ptr_load32:nd:32]]
+            [I:[>=:z:bestz]:
+              [Seq:
+                [=:x:[C:acc_f32_to_f64:[C:acc_load_f32:nd:72]]]
+                [=:y:[C:acc_f32_to_f64:[C:acc_load_f32:nd:76]]]
+                [=:w:[C:acc_f32_to_f64:[C:acc_load_f32:nd:80]]]
+                [=:h:[C:acc_f32_to_f64:[C:acc_load_f32:nd:84]]]
+                [=:cx2:[C:acc_f32_to_f64:[C:acc_load_f32:nd:104]]]
+                [=:cy2:[C:acc_f32_to_f64:[C:acc_load_f32:nd:108]]]
+                [=:cw2:[C:acc_f32_to_f64:[C:acc_load_f32:nd:112]]]
+                [=:ch2:[C:acc_f32_to_f64:[C:acc_load_f32:nd:116]]]
+                [I:[&:[&:[>=:px:x]:[<=:px:[+:x:w]]]:[&:[>=:py:y]:[<=:py:[+:y:h]]]]:
+                  [I:[&:[&:[>=:px:cx2]:[<=:px:[+:cx2:cw2]]]:[&:[>=:py:cy2]:[<=:py:[+:cy2:ch2]]]]:
+                    [Seq:
+                      [=:best:i]
+                      [=:bestz:z]]
+                    [N:]]]
+              [N:]]]
+          [N:]]]
+      ]]
+    [X:best]]]
+
+[F:acc_on_pointer_down@7:ctx:i64:px:f64:py:f64:i32:
+  [Seq:
+    [C:acc_store_f32:ctx:96:px]
+    [C:acc_store_f32:ctx:100:py]
+    [C:ptr_store32:ctx:104:1]
+    [C:ptr_store32:ctx:92:-1]
+    [=:hit:[C:acc_hit_test:ctx:px:py]]
+    [C:ptr_store32:ctx:80:hit]
+    [C:ptr_store32:ctx:84:hit]
+    [I:[>=:hit:0]:
+      [Seq:
+        [I:[==:[C:ptr_load32:[C:acc_node_ptr:ctx:hit]:36]:1]:[C:ptr_store32:ctx:88:hit]:[N:]]]
+      [N:]]
+    [X:hit]]]
+
+[F:acc_on_pointer_up@7:ctx:i64:px:f64:py:f64:i32:
+  [Seq:
+    [C:acc_store_f32:ctx:96:px]
+    [C:acc_store_f32:ctx:100:py]
+    [C:ptr_store32:ctx:104:0]
+    [=:hit:[C:acc_hit_test:ctx:px:py]]
+    [=:act:[C:ptr_load32:ctx:84]]
+    [I:[&:[>=:act:0]:[==:hit:act]]:
+      [Seq:
+        [=:nd:[C:acc_node_ptr:ctx:act]]
+        [I:[|:[==:[C:ptr_load32:nd:8]:2]:[==:[C:ptr_load32:nd:8]:11]]:
+          [C:ptr_store32:nd:180:[^:[C:ptr_load32:nd:180]:8]]
+          [N:]]
+        [X:act]]
+      [X:-1]]]]
+
+[F:acc_on_pointer_move@7:ctx:i64:px:f64:py:f64:i32:
+  [Seq:
+    [C:acc_store_f32:ctx:96:px]
+    [C:acc_store_f32:ctx:100:py]
+    [=:hit:[C:acc_hit_test:ctx:px:py]]
+    [C:ptr_store32:ctx:80:hit]
+    [X:hit]]]
+
+[F:acc_scroll_set@4:ctx:i64:nid:i32:sy:f64:void:
+  [Seq:
+    [=:nd:[C:acc_node_ptr:ctx:nid]]
+    [=:chv:[C:acc_f32_to_f64:[C:acc_load_f32:nd:208]]]
+    [=:vh:[C:acc_f32_to_f64:[C:acc_load_f32:nd:80]]]
+    [=:mx:[-:chv:vh]]
+    [I:[<:mx:0.0]:[=:mx:0.0]:[N:]]
+    [=:v:sy]
+    [I:[<:v:0.0]:[=:v:0.0]:[N:]]
+    [I:[>:v:mx]:[=:v:mx]:[N:]]
+    [C:acc_store_f32:nd:204:v]
+    [X:]]]
+
+[F:acc_on_scroll@7:ctx:i64:nid:i32:dy:f64:void:
+  [Seq:
+    [=:cur:[C:acc_f32_to_f64:[C:acc_load_f32:[C:acc_node_ptr:ctx:nid]:204]]]
+    [C:acc_scroll_set:ctx:nid:[+:cur:dy]]
+    [C:acc_layout_solve:ctx]
+    [X:]]]
+
+[F:acc_on_char@4:ctx:i64:ch:i32:i32:
+  [Seq:
+    [=:foc:[C:ptr_load32:ctx:88]]
+    [I:[<:foc:0]:[X:0]:[N:]]
+    [=:nd:[C:acc_node_ptr:ctx:foc]]
+    [I:[!=:[C:ptr_load32:nd:8]:10]:[X:0]:[N:]]
+    [=:eb:[C:ptr_load64:nd:216]]
+    [=:ln:[C:ptr_load32:nd:200]]
+    [I:[|:[==:eb:0]:[>=:ln:120]]:[X:0]:[N:]]
+    [C:ptr_store8:eb:ln:ch]
+    [C:ptr_store32:nd:200:[+:ln:1]]
+    [X:1]]]
+
+[F:acc_on_backspace@4:ctx:i64:i32:
+  [Seq:
+    [=:foc:[C:ptr_load32:ctx:88]]
+    [I:[<:foc:0]:[X:0]:[N:]]
+    [=:nd:[C:acc_node_ptr:ctx:foc]]
+    [I:[!=:[C:ptr_load32:nd:8]:10]:[X:0]:[N:]]
+    [=:ln:[C:ptr_load32:nd:200]]
+    [I:[<=:ln:0]:[X:0]:[N:]]
+    [C:ptr_store32:nd:200:[-:ln:1]]
+    [X:1]]]

@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 4w is implemented and runnable (2026-12-21).
+> **Status:** slice 4x is implemented and runnable (2026-12-21).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -649,9 +649,15 @@ deps/                        tracked symlinks to sibling repos
    structural checker in-process and return an asterism-s2-shaped
    diagnostic log + status (1 ok / 2 errors / 3 unavailable) parseable by
    `ast_parse_diags`; gate proves ok/broken/missing jobs in both boots.
-4x. **Next:** CosmOS Ring-3 adapters III (remaining) — check-job service
-   process over IPC, Accretion-B presentation/input + theme assets;
-   editor polish: input method (IME), true MSDF typography; AI last.
+4x. **Slice 4x (done):** Accretion stub for Ring-3 (`src/cosmos/acc_stub.ast`)
+   — node storage mirroring real Accretion field offsets, layout solver
+   (fixed/fill/percent/auto, scroll clipping), hit-testing, focus and
+   text-input handling; gate smoke proves layout/click/scroll/focus/
+   typing in both boots. Paint-only setters are no-ops (no renderer yet).
+4y. **Next:** drive the real app UI state (`--ui-test` logic) on the stub,
+   check-job service process over IPC, Accretion-B presentation/input +
+   theme assets; editor polish: input method (IME), true MSDF typography;
+   AI last.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

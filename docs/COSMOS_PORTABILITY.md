@@ -247,9 +247,14 @@ CosmOS backend artifact, not just an audit:
    whole-FS snapshot to per-file RDFS namespace objects if RDFS gains path
    delete/list/stat, and load the demo workspace from NVMe into the same
    adapter.
-2. **Headless UI state (`--ui-test-repo` without draw):** stub the presentation
-   boundary (no-op GPU/window) and run the existing scripted UI tests, which
-   exercise every state transition and hit-test mapping.
+2. **Headless UI state (`--ui-test-repo` without draw):** stub landed in
+   4x (`src/cosmos/acc_stub.ast`: node array mirroring real Accretion field
+   offsets, layout solver with fixed/fill/percent/auto sizing and scroll
+   clipping, hit-testing, focus/text-input; paint setters are no-ops).
+   Gate smoke (5d/6d) proves layout, click hit-testing, scroll shift, and
+   focus/typing. Remaining: drive the real `--ui-test` state logic on the
+   stub (needs the `nrt_*` window/GPU surface stubbed or factored out of
+   `src/app.ast`).
 3. **Filesystem writes:** Linux uses native `rename`/`unlink`/`rmdir`/
    `fsync_path` behind `sp_write_file`, `spa_mv`, `spa_rm_one`, `spa_rmdir`
    (no shell spawns). On CosmOS the headless core maps them onto the RAM FS
