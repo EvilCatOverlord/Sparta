@@ -1841,3 +1841,65 @@ GUI-only panel (modal 9, sidebar button, actions 62-72):
 - **Debt:** killing the curl child on stop, per-model
   effort and credentials, `\u` surrogate pairs, in-guest
   transport, full-resolution presentation.
+
+## 49. Slice-5h guest AI transport over net_stack_srv (Photon-proven)
+
+The AI panel now works in-guest over plain HTTP:
+
+- **Architecture:** `spa_ai_send` dispatches body-building as
+  before, then calls the `spa_ai_guest_send` hook. Linux and
+  the host appstub define it as return-0 (curl path); the
+  guest implementation lives in `src/cosmos/guest_ai.ast`
+  (gate-linked only, Exts inherited from `runtime.ast`).
+  When the gate stores a `net_stack_srv` endpoint (+1) at
+  ap+492, the hook runs one synchronous HTTP/1.1 POST over
+  the service IPC ops (attach SHM / DNS / connect / send /
+  recv / close), tokenizes the whole reply with the shared
+  adapter extractor, and sets the same done/error status
+  strings as the Linux path. No endpoint configured -> falls
+  through to the curl path, which reports transport
+  unavailable in-guest. HTTPS is debt (tls13 client next).
+- **Gate:** new `r3_ai_guest` phase (boots 5j/6j, bases
+  950/970) spawns `net_stack_srv` (RDFS Object 8) with the
+  endpoint in slot 0, waits for DHCP, configures Ollama
+  against `http://10.0.2.2:18765` (Photon SLIRP aliases the
+  gateway to host 127.0.0.1; `tools/cosmos_check.sh` runs
+  `tests/mock_ai_server.py` on the host with a trap-guarded
+  lifecycle), sends, and asserts the streamed token lands in
+  `airesp` with aistat `done`. Boot timeout default raised
+  to 240 s for the DHCP/connect polls.
+- **Ring-0 lowering quirk:** a loop-carried local updated
+  inside a nested branch (`start`/`respoff` in the line
+  tokenizer) read back as the loop variable in ring0-object
+  code (host native lowering is unaffected; Linux tick uses
+  the same pattern fine). Worked around by recomputing each
+  line start with a backward-scan helper (`ga_ls`) instead
+  of carrying state. Worth an upstream compiler look.
+- **`net_tcp_recv` ambiguity:** the service returns 0 both
+  on EOF and on poll timeout, so the guest recv loop retries
+  zero-length reads (16x) before declaring EOF.
+- **Upstream fixes ridden along (separate commits):**
+  CosmOS - nvbt boot path now runs `e1000e_init_and_test`
+  (it never did, so MAC cache stayed 0 and the net service
+  exited 1 under Photon; QEMU masked it via its default
+  MAC), net_stack_srv poll/serve loops: bare `[Break]`
+  6th-arg items deleted (executed by the new lowering,
+  service died after one request), serve loop wrapped in
+  `Seq` with conditional break on shutdown and bound
+  raised 2e9->4e9; DROPPED_STATEMENT sites fixed in kernel
+  (mm/sched/vmem/irq/cap/amdvi) and micro10 (fb_smoke_wm,
+  nebula_ui, nebula_hal, hal_v2_vectors, msdf_font).
+  Photon - DROPPED sites in devices/lab/net/snapshot/vcpu.
+  Note: `make build/kernel.elf` still trips on
+  fb_smoke_wm.elf link (`rt_*` undefined); the shipped
+  kernel.elf here was relinked manually from existing
+  objects (kmain.o rebuilt, dummy fb blob) - the proper
+  fix is an upstream link rule/acc_rt gap for their lane.
+- **Verification:** `./tools/check.sh` (+gpu earlier),
+  `./tools/cosmos_check.sh` both boots under Photon with
+  the host mock live (guest request captured by the mock,
+  token `Hello mock world` assembled in-guest), live smoke
+  unaffected.
+- **Debt:** HTTPS via tls13_https_cli, streaming (non-
+  blocking) guest recv, Photon fb_smoke_wm link rule,
+  compiler loop-carried local aliasing in ring0 lowering.

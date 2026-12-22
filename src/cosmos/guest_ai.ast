@@ -1,0 +1,228 @@
+; Sparta/src/cosmos/guest_ai.ast — guest (CosmOS Ring-3) AI transport.
+;
+; spa_ai_guest_send is the guest implementation of the hook app_core's
+; spa_ai_send calls before the Linux curl path (the Linux wrapper in
+; app.ast and the host appstub test define it as return-0). When the
+; gate has stored a net_stack_srv endpoint handle (+1 encoded) at
+; ap+492, this performs one synchronous HTTP/1.1 POST over the net
+; service IPC + 16 KiB SHM (ops: 1 attach, 2 DNS, 3 connect, 4 send,
+; 5 recv, 6 close), then tokenizes the reply with the shared adapter
+; extractor. Plain HTTP only in this slice; HTTPS rides the tls13
+; client later. Any failure sets aistat and still returns 1
+; (handled); return 0 only when no endpoint is configured (caller
+; falls through to the curl path, which reports transport
+; unavailable in-guest). Linked only into the Ring-3 gate TU, which
+; also imports runtime.ast (sys_ipc_call/sys_shm_op declarations).
+
+[F:ga_cp@21:va:i64:wp:i64:s:s:i64:
+  [Seq:
+    [L:i:i32:0:[C:spa_ai_slen:s]:
+      [C:ptr_store8:va:[+:wp:i]:[C:byte:s:i]]]
+    [X:[+:wp:[C:spa_ai_slen:s]]]]]
+
+[F:ga_ip4@10:s:s:i64:
+  [Seq:
+    [=:acc:0]
+    [=:part:0]
+    [=:dots:0]
+    [=:bad:0]
+    [L:i:i32:0:[C:len:s]:
+      [Seq:
+        [=:c:[C:byte:s:i]]
+        [I:[==:c:46]:
+          [Seq:
+            [=:acc:[|:[<<:acc:8]:part]]
+            [=:part:0]
+            [=:dots:[+:dots:1]]]
+          [I:[&:[>=:c:48]:[<=:c:57]]:
+            [Seq:
+              [=:part:[+:[*:part:10]:[-:c:48]]]
+              [I:[>:part:255]:[=:bad:1]:[N:]]]
+            [N:]]]]
+    ]
+    [X:[I:[|:[!=:dots:3]:[==:bad:1]]:-1:[|:[<<:acc:8]:part]]]]]
+
+[F:ga_fail@10:ap:i64:msg:s:i32:
+  [Seq:
+    [C:region_activate:[C:region_id:spa_ai]:0]
+    [=:[.:aistat:[M:spa_strings:0]]:msg]
+    [=:[.:job:[M:spa_ai:0]]:0]
+    [=:[.:respoff:[M:spa_ai:0]]:0]
+    [X:1]]]
+
+[F:ga_ls@10:raw:s:bstart:i32:lend:i32:i32:
+  [Seq:
+    [=:ls:bstart]
+    [L:j:i32:bstart:lend:
+      [I:[==:[C:byte:raw:j]:10]:[=:ls:[+:j:1]]:[N:]]]
+    [X:ls]]]
+
+[F:ga_tokenize@26:ap:i64:raw:s:bstart:i32:prov:i32:void:
+  [Seq:
+    [C:region_activate:[C:region_id:spa_ai]:0]
+    [L:i:i32:bstart:[C:spa_ai_slen:raw]:
+      [Seq:
+        [I:[|:[==:[C:byte:raw:i]:10]:[==:[+:i:1]:[C:spa_ai_slen:raw]]]:
+          [Seq:
+            [=:lend:[I:[==:[C:byte:raw:i]:10]:i:[+:i:1]]]
+            [=:tok:[C:spa_ai_token_of:[C:sub:raw:[C:ga_ls:raw:bstart:lend]:lend]:prov]]
+            
+            
+            
+            [I:[>:[C:spa_ai_slen:tok]:0]:
+              [Seq:
+                [I:[<=:[+:[C:spa_ai_slen:[.:airesp:[M:spa_strings:0]]]:[C:spa_ai_slen:tok]]:65536]:
+                  [=:[.:airesp:[M:spa_strings:0]]:[C:cat:[.:airesp:[M:spa_strings:0]]:tok]]
+                  [N:]]]]
+              [N:]]]
+
+          [N:]]]
+    [X:]]]
+
+[F:spa_ai_guest_send@28:ap:i64:i32:
+  [Seq:
+    [C:region_activate:[C:region_id:spa_ai]:0]
+    [=:epraw:[C:ptr_load64:ap:492]]
+    [I:[==:epraw:0]:[X:0]:[N:]]
+    [=:ep:[-:epraw:1]]
+    [=:url:[.:url:[M:spa_ai:0]]]
+    [=:body:[.:body:[M:spa_ai:0]]]
+    [=:hdr:[.:hdr:[M:spa_ai:0]]]
+    [=:prov:[.:provider:[M:spa_ai:0]]]
+    [I:[!=:[C:sub:url:0:7]:[Ch:\104\116\116\112\58\47\47]]:
+      [X:[C:ga_fail:ap:[Ch:\116\114\97\110\115\112\111\114\116\32\117\110\97\118\97\105\108\97\98\108\101]]]
+      [N:]]
+    [=:n:[C:spa_ai_slen:url]]
+    [=:colon:-1]
+    [=:slash:-1]
+    [L:i:i32:0:n:
+      [Seq:
+        [I:[==:slash:-1]:
+          [Seq:
+            [I:[&:[>=:i:7]:[&:[==:[C:byte:url:i]:58]:[==:colon:-1]]]:[=:colon:i]:[N:]]
+            [I:[&:[>=:i:7]:[==:[C:byte:url:i]:47]]:[=:slash:i]:[N:]]]
+          [N:]]]]
+    [=:hostend:[I:[>=:colon:0]:colon:[I:[>=:slash:0]:slash:n]]]
+    [=:host:[C:sub:url:7:hostend]]
+    [=:port:80]
+    [I:[>=:colon:0]:
+      [Seq:
+        [=:port:0]
+        [=:pend:[I:[>=:slash:0]:slash:n]]
+        [L:j:i32:[+:colon:1]:pend:
+          [=:port:[+:[*:port:10]:[-:[C:byte:url:j]:48]]]]
+      [N:]]]
+    [=:path:[I:[>=:slash:0]:[C:sub:url:slash:n]:[Ch:\47]]]
+    [=:va:550628229120]
+    [=:sh:[C:sys_ipc_call:ep:1:0]]
+    [I:[<:sh:0]:
+      [X:[C:ga_fail:ap:[Ch:\101\114\114\111\114\58\32\110\101\116\32\115\104\109]]]
+      [N:]]
+    [I:[!=:[C:sys_shm_op:1:sh:va]:va]:
+      [X:[C:ga_fail:ap:[Ch:\101\114\114\111\114\58\32\115\104\109\32\109\97\112]]]
+      [N:]]
+    [=:ip:[C:ga_ip4:host]]
+    [I:[<:ip:0]:
+      [Seq:
+        [L:i:i32:0:[C:spa_ai_slen:host]:
+          [C:ptr_store8:va:i:[C:byte:host:i]]]
+        [C:ptr_store8:va:[C:spa_ai_slen:host]:0]
+        [=:ip:[C:sys_ipc_call:ep:2:0]]]
+      [N:]]
+    [I:[<=:ip:0]:
+      [Seq:
+        [C:sys_shm_op:2:sh:va]
+        [X:[C:ga_fail:ap:[Ch:\101\114\114\111\114\58\32\100\110\115]]]]
+      [N:]]
+    [=:dst:[|:[<<:ip:16]:port]]
+    [I:[!=:[C:sys_ipc_call:ep:3:dst]:0]:
+      [Seq:
+        [C:sys_shm_op:2:sh:va]
+        [X:[C:ga_fail:ap:[Ch:\101\114\114\111\114\58\32\99\111\110\110\101\99\116]]]]
+      [N:]]
+    ; request head in SHM, header lines with LF -> CRLF
+    [=:wp:0]
+    [=:wp:[C:ga_cp:va:wp:[Ch:\80\79\83\84\32]]]
+    [=:wp:[C:ga_cp:va:wp:path]]
+    [=:wp:[C:ga_cp:va:wp:[Ch:\32\72\84\84\80\47\49\46\49\13\10\72\111\115\116\58\32]]]
+    [=:wp:[C:ga_cp:va:wp:host]]
+    [=:wp:[C:ga_cp:va:wp:[Ch:\13\10]]]
+    [L:i:i32:0:[C:spa_ai_slen:hdr]:
+      [Seq:
+        [=:hc:[C:byte:hdr:i]]
+        [I:[==:hc:10]:
+          [Seq:
+            [C:ptr_store8:va:wp:13]
+            [=:wp:[+:wp:1]]]
+          [N:]]
+        [C:ptr_store8:va:wp:hc]
+        [=:wp:[+:wp:1]]]]
+    [=:wp:[C:ga_cp:va:wp:[Ch:\67\111\110\116\101\110\116\45\76\101\110\103\116\104\58\32]]]
+    [=:wp:[C:ga_cp:va:wp:[C:sp_i2s:[C:spa_ai_slen:body]]]]
+    [=:wp:[C:ga_cp:va:wp:[Ch:\13\10\67\111\110\110\101\99\116\105\111\110\58\32\99\108\111\115\101\13\10\13\10]]]
+    [=:sent:[C:sys_ipc_call:ep:4:wp]]
+    [I:[!=:sent:wp]:
+      [Seq:
+        [C:sys_ipc_call:ep:6:0]
+        [C:sys_shm_op:2:sh:va]
+        [X:[C:ga_fail:ap:[Ch:\101\114\114\111\114\58\32\115\101\110\100]]]]
+      [N:]]
+    ; body in <=14000-byte chunks
+    [=:blen:[C:spa_ai_slen:body]]
+    [=:off:0]
+    [L:q:i32:0:64:
+      [I:[<:off:blen]:
+        [Seq:
+          [=:cend:[I:[>:[+:off:14000]:blen]:blen:[+:off:14000]]]
+          [L:i:i32:0:[-:cend:off]:
+            [C:ptr_store8:va:i:[C:byte:body:[+:off:i]]]]
+          [=:cs:[C:sys_ipc_call:ep:4:[-:cend:off]]]
+          [=:off:cend]
+        [N:]]]]
+    ; recv until EOF (Connection: close), cap 65536 bytes
+    [=:raw:[Ch:]]
+    [=:rerr:0]
+    [=:eof:0]
+    [=:zeros:0]
+    [L:q:i32:0:64:
+      [Seq:
+        [I:[&:[==:rerr:0]:[&:[==:eof:0]:[<:[C:spa_ai_slen:raw]:65536]]]:
+          [Seq:
+            [=:n2:[C:sys_ipc_call:ep:5:14000]]
+            [I:[<:n2:0]:[=:rerr:1]:[N:]]
+            [I:[==:n2:0]:
+              [Seq:
+                [=:zeros:[+:zeros:1]]
+                [I:[>=:zeros:16]:[=:eof:1]:[N:]]]
+              [N:]]
+            [I:[>:n2:0]:[=:zeros:0]:[N:]]
+            [I:[>:n2:0]:
+              [Seq:
+                [=:chunkstr:[Ch:]]
+                [L:i:i32:0:n2:
+                  [=:chunkstr:[C:cat:chunkstr:[C:chr:[C:ptr_load8:va:i]]]]]
+                [=:raw:[C:cat:raw:chunkstr]]]
+              [N:]]]
+          [N:]]]]
+    [C:sys_ipc_call:ep:6:0]
+    [C:sys_shm_op:2:sh:va]
+    [=:[.:gen:[M:spa_ai:0]]:[+:[.:gen:[M:spa_ai:0]]:1]]
+    [=:[.:job:[M:spa_ai:0]]:0]
+    [=:[.:respoff:[M:spa_ai:0]]:0]
+    [=:[.:airesp:[M:spa_strings:0]]:[Ch:]]
+    [I:[==:rerr:1]:
+      [X:[C:ga_fail:ap:[Ch:\101\114\114\111\114\58\32\114\101\99\118]]]
+      [N:]]
+    [=:hend:[C:sp_find_lit:raw:[Ch:\13\10\13\10]]]
+    [=:bstart:[I:[>=:hend:0]:[+:hend:4]:0]]
+    [=:code:[C:sub:raw:9:12]]
+    [I:[!=:code:[Ch:\50\48\48]]:
+      [Seq:
+        [=:[.:aistat:[M:spa_strings:0]]:[C:cat:[Ch:\101\114\114\111\114\58\32\104\116\116\112\32]:code]]
+        [X:1]]
+      [N:]]
+    [C:ga_tokenize:ap:raw:bstart:prov]
+    [I:[>:[C:spa_ai_slen:[.:airesp:[M:spa_strings:0]]]:0]:
+      [=:[.:aistat:[M:spa_strings:0]]:[Ch:\100\111\110\101]]
+      [=:[.:aistat:[M:spa_strings:0]]:[Ch:\100\111\110\101\32\40\101\109\112\116\121\32\114\101\115\112\111\110\115\101\41]]]
+    [X:1]]]

@@ -99,12 +99,19 @@ ld -T "$COSMOS/user/user.ld" -nostdlib -z max-page-size=0x1000 \
   -o "$OUT/gpu_srv.elf" \
   "$OUT/crt0_r3.o" "$OUT/rdfs_rt.o" "$OUT/gpu_srv.o"
 
+# 2d. Build the CosmOS net_stack_srv ELF (Object 8; the gate spawns it
+#     for the guest AI-transport phase over its IPC socket protocol).
+"$CC" "$COSMOS/user/net_stack_srv.ast" "$OUT/net_stack_srv.o" --emit-ring0-object
+ld -T "$COSMOS/user/user.ld" -nostdlib -z max-page-size=0x1000 \
+  -o "$OUT/net_stack_srv.elf" \
+  "$OUT/crt0_r3.o" "$OUT/rdfs_rt.o" "$OUT/net_stack_srv.o"
+
 # 3. Build an RDFS v2 NVMe image with the ELF as Object 2 (the -nvbt target),
 #    a 4096-byte zero blob as Object 3 (Sparta persistence snapshot), and
 #    the check-job service ELF as Object 4.
 "$CC" "$COSMOS/rdfs_v2/mkrdfs.ast" "$OUT/mkrdfs"
 truncate -s 4096 "$OUT/sparta_store.bin"
-"$OUT/mkrdfs" "$OUT/sparta_boot.img" 4096 "$OUT/sparta_core.elf" "$OUT/sparta_store.bin" "$OUT/sparta_check_svc.elf" "$ROOT/deps/accretion/bin/themes/dark.m10theme" "$ROOT/deps/accretion/bin/themes/light.m10theme" "$OUT/gpu_srv.elf"
+"$OUT/mkrdfs" "$OUT/sparta_boot.img" 4096 "$OUT/sparta_core.elf" "$OUT/sparta_store.bin" "$OUT/sparta_check_svc.elf" "$ROOT/deps/accretion/bin/themes/dark.m10theme" "$ROOT/deps/accretion/bin/themes/light.m10theme" "$OUT/gpu_srv.elf" "$OUT/net_stack_srv.elf"
 
 # 4. Boot the existing CosmOS kernel in -nvbt mode (kernel filename marker).
 cp "$KERNEL" "$OUT/kernel-nvbt.elf"
@@ -126,10 +133,10 @@ boot_once() {
     log="$OUT/photon-$label.log"
     slog="$pout/serial.log"
     set +e
-    timeout -k 2 "${COSMOS_TIMEOUT:-60}" "$PHOTON_BIN" boot \
+    timeout -k 2 "${COSMOS_TIMEOUT:-240}" "$PHOTON_BIN" boot \
       --kernel "$OUT/kernel-nvbt.elf" --cmdline kernel-nvbt.elf \
       --cpus 4 --mem-mb 128 --vgpu --nvme "$img" --outdir "$pout" \
-      --timeout "${COSMOS_TIMEOUT:-60}" \
+      --timeout "${COSMOS_TIMEOUT:-240}" \
       > "$log" 2>&1
     prc=$?
     set -e
@@ -155,7 +162,7 @@ boot_once() {
   fi
   log="$OUT/qemu-$label.log"
   set +e
-  timeout "${COSMOS_TIMEOUT:-60}" "$QEMU_BIN" "${KVM_ARGS[@]}" \
+  timeout "${COSMOS_TIMEOUT:-240}" "$QEMU_BIN" "${KVM_ARGS[@]}" \
     -machine q35,kernel-irqchip=split -device intel-iommu -smp 4 -m 128M -net none \
     -kernel "$OUT/kernel-nvbt.elf" \
     -drive "file=$img,format=raw,if=none,id=nvme0" \
@@ -183,6 +190,13 @@ boot_once() {
     exit 1
   fi
 }
+
+# Host mock AI provider for the guest-transport phase (slice 5h):
+# the guest net stack dials 10.0.2.2:18765, aliased to 127.0.0.1.
+python3 "$ROOT/tests/mock_ai_server.py" 18765 &
+MOCK_PID=$!
+trap 'kill $MOCK_PID 2>/dev/null || true' EXIT
+sleep 1
 
 # Boot 1 (fresh image): creates workspace, saves through RDFS Object 3, logs new_ok.
 boot_once boot1 "[SPARTA-R3] new_ok=1"

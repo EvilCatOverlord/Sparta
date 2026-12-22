@@ -15,6 +15,7 @@
 [F:spa_msdf_try_load@11:path:s:i64:[X:[C:acc_msdf_load:path]]]
 
 [F:spa_msdf_gpu_apply@12:gpu:i64:font:i64:i32:[X:[C:acc_gpu_set_msdf_font:gpu:font]]]
+[F:spa_ai_guest_send@11:ap:i64:i32:[X:0]]
 
 [F:main@60:i32:
   [Seq:

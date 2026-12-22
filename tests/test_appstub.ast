@@ -13,6 +13,9 @@
 [Import:../deps/accretion/src/theme_core.ast]
 [Import:../src/app_core.ast]
 
+; Host stub: guest AI transport is gate-only (guest_ai.ast).
+[F:spa_ai_guest_send@11:ap:i64:i32:[X:0]]
+
 [F:t_i@4:got:i32:want:i32:name:s:i32:
   [I:[==:got:want]:
     [X:0]

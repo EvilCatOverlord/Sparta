@@ -1530,8 +1530,12 @@ By explicit user direction AI waits until the app is largely complete.
   context is the current tab body (<= 32 KiB) with explicit
   `[Current document]` / `[Request]` markers. Responses are
   proposed text until Apply inserts them at the caret.
-- In-guest (CosmOS) the panel/config operate but transport
-  reports unavailable until the native HTTP/TLS backend.
+- In-guest (CosmOS) the panel/config operate over the
+  `net_stack_srv` IPC socket API: one synchronous HTTP/1.1
+  POST per send (16 KiB SHM, chunked send/recv, tokenized
+  with the same adapters). Plain HTTP only for now; HTTPS
+  rides the tls13 client as follow-up. With no endpoint
+  configured the guest send reports transport unavailable.
 
 ---
 

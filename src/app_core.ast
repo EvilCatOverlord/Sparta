@@ -6177,7 +6177,7 @@
 
 ; Build the request for the current config and start a detached
 ; curl job (compiler-job pattern). Returns 1 when started.
-[F:spa_ai_send@28:ap:i64:i32:
+[F:spa_ai_send@29:ap:i64:i32:
   [Seq:
     [C:region_activate:[C:region_id:spa_ai]:0]
     [I:[!=:[.:job:[M:spa_ai:0]]:0]:[X:0]:[N:]]
@@ -6234,6 +6234,7 @@
     [=:body:[.:body:[M:spa_ai:0]]]
     [=:hdr:[.:hdr:[M:spa_ai:0]]]
     [=:url:[.:url:[M:spa_ai:0]]]
+    [I:[==:[C:spa_ai_guest_send:ap]:1]:[X:1]:[N:]]
     [=:tag:[C:sp_i2s:[C:spa_pid_tag]]]
     [=:req:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\97\105\95]:[C:cat:tag:[Ch:\46\106\115\111\110]]]]
     [=:hdrf:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\97\105\95]:[C:cat:tag:[Ch:\46\104\100\114]]]]
