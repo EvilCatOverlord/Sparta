@@ -1553,10 +1553,77 @@
     [I:[==:l:1]:[=:t:[C:cat:[Ch:\48\48]:t]]:[I:[==:l:2]:[=:t:[C:cat:[Ch:\48]:t]]:[N:]]]
     [X:t]]]
 
+[F:spa_text_w@12:ap:i64:tptr:i64:tlen:i32:size:f64:f64:
+  [Seq:
+    [=:font:[C:ptr_load64:ap:488]]
+    [I:[==:font:0]:[X:[*:[*:tlen:1.0]:[*:size:0.65]]]:[N:]]
+    [=:w:0.0]
+    [=:prev:-1]
+    [L:i:i32:0:tlen:
+      [Seq:
+        [=:ch:[C:ptr_load8:tptr:i]]
+        [=:adv:[C:acc_msdf_adv_px:font:ch:size]]
+        [I:[>=:prev:0]:[=:adv:[+:adv:[C:acc_msdf_kern_px:font:prev:ch:size]]]:[N:]]
+        [=:w:[+:w:adv]]
+        [=:prev:ch]]]
+    [X:w]]]
+
+[F:spa_gutter_w@13:ap:i64:f64:
+  [X:[C:spa_text_w:ap:[C:str_ptr:[Ch:\32\32\49\48\48\32\32]]:7:14.0]]]
+
+[F:spa_seg_w@16:ap:i64:bp:i64:cs:i32:n:i32:car:i32:f64:
+  [Seq:
+    [=:font:[C:ptr_load64:ap:488]]
+    [I:[==:font:0]:[X:[*:[*:n:1.0]:9.1]]:[N:]]
+    [=:txt:[C:ed_text:bp]]
+    [=:w:0.0]
+    [=:prev:-1]
+    [=:tot:[+:n:[I:[>=:car:0]:1:0]]]
+    [L:d:i32:0:tot:
+      [Seq:
+        [=:ch:[I:[==:d:car]:124:[C:byte:txt:[+:[+:cs:d]:[I:[&:[>=:car:0]:[>:d:car]]:-1:0]]]]]
+        [=:adv:[C:acc_msdf_adv_px:font:ch:14.0]]
+        [I:[>=:prev:0]:[=:adv:[+:adv:[C:acc_msdf_kern_px:font:prev:ch:14.0]]]:[N:]]
+        [=:w:[+:w:adv]]
+        [=:prev:ch]]]
+    [X:w]]]
+
+[F:spa_col_at@16:ap:i64:bp:i64:cs:i32:maxd:i32:car:i32:px:f64:gx:f64:i32:
+  [Seq:
+    [=:font:[C:ptr_load64:ap:488]]
+    [I:[==:font:0]:
+      [Seq:
+        [=:dcol:0]
+        [L:k:i32:0:512:
+          [I:[&:[<:k:maxd]:[>=:px:[+:[+:gx:4.55]:[*:9.1:k]]]]:
+            [=:dcol:[+:k:1]]
+            [N:]]]
+        [X:dcol]]
+      [N:]]
+    [=:txt:[C:ed_text:bp]]
+    [=:accw:0.0]
+    [=:prev:-1]
+    [=:dcol:0]
+    [L:d:i32:0:maxd:
+      [Seq:
+        [=:ch:[I:[==:d:car]:124:[C:byte:txt:[+:[+:cs:d]:[I:[&:[>=:car:0]:[>:d:car]]:-1:0]]]]]
+        [=:adv:[C:acc_msdf_adv_px:font:ch:14.0]]
+        [I:[>=:prev:0]:[=:adv:[+:adv:[C:acc_msdf_kern_px:font:prev:ch:14.0]]]:[N:]]
+        [I:[>=:px:[+:[+:gx:accw]:[/:adv:2.0]]]:
+          [=:dcol:[+:d:1]]
+          [N:]]
+        [=:accw:[+:accw:adv]]
+        [=:prev:ch]]]
+    [X:dcol]]]
+
 [F:spa_edit_cols@18:ap:i64:i32:
   [Seq:
     [=:w:[C:ptr_load32:ap:104]]
-    [X:[C:spa_clamp_i:[-:[/:[-:w:364]:9]:7]:28:88]]]]
+    [I:[==:[C:ptr_load64:ap:488]:0]:
+      [X:[C:spa_clamp_i:[-:[/:[-:w:364]:9]:7]:28:88]]
+      [N:]]
+    [=:am:[/:[C:spa_text_w:ap:[C:str_ptr:[Ch:\109\109\109\109\109\109\109\109\109\109]]:10:14.0]:10.0]]
+    [X:[C:spa_clamp_i:[-:[C:spa_gui_f2i:[/:[*:[-:w:364]:1.0]:am]]:7]:28:88]]]]
 
 [F:spa_chunks@16:ll:i32:cols:i32:i32:
   [X:[+:[/:ll:cols]:1]]]
@@ -1919,6 +1986,7 @@
 [F:spa_ov_one@18:ap:i64:ui:i64:recs:i64:idx:i32:ss:i32:se:i32:hr:f64:hg:f64:hb:f64:vw:f64:vh:f64:i32:
   [Seq:
     [=:ok:0]
+    [=:bp:[C:ptr_load64:ap:128]]
     [=:o:[+:16:[*:idx:16]]]
     [=:lid:[C:ptr_load32:recs:o]]
     [=:cs:[C:ptr_load32:recs:[+:o:4]]]
@@ -1944,8 +2012,8 @@
         [I:[&:[>=:car:0]:[>:b:car]]:
           [=:b:[+:b:1]]
           [N:]]
-        [=:x0:[C:spa_fmax:[+:[:+:lx:10.0]:[*:9.1:[+:a:7]]]:clx]]
-        [=:x1:[C:spa_fmin:[+:[:+:lx:10.0]:[*:9.1:[+:b:7]]]:[+:clx:clw]]]
+        [=:x0:[C:spa_fmax:[+:[+:lx:10.0]:[+:[C:spa_gutter_w:ap]:[C:spa_seg_w:ap:bp:cs:a:car]]]:clx]]
+        [=:x1:[C:spa_fmin:[+:[+:lx:10.0]:[+:[C:spa_gutter_w:ap]:[C:spa_seg_w:ap:bp:cs:b:car]]]:[+:clx:clw]]]
         [=:y0:[C:spa_fmax:[+:ly:2.0]:cly]]
         [=:y1:[C:spa_fmin:[-:[+:ly:lh]:2.0]:[+:cly:clh]]]
         [=:sw:[-:x1:x0]]
@@ -2002,7 +2070,7 @@
             [=:clw:[C:acc_f32_to_f64:[C:acc_load_f32:nd:112]]]
             [=:clh:[C:acc_f32_to_f64:[C:acc_load_f32:nd:116]]]
             [=:cs:[C:ptr_load32:cm:[+:[*:lid:8]:4]]]
-            [=:gx:[+:[+:[:+:lx:10.0]:[*:9.1:dc]]:-0.1]]
+            [=:gx:[-:[+:[+:lx:10.0]:[+:[C:spa_gutter_w:ap]:[C:spa_seg_w:ap:[C:ptr_load64:ap:128]:cs:[-:dc:7]:-1]]]:0.1]]
             [=:gy:[+:[+:ly:[-:lh:2.6]]:0.0]]
             [=:gok:1]
             [I:[&:[>:clw:0.01]:[>:clh:0.01]]:[N:]:[=:gok:0]]
@@ -2125,13 +2193,8 @@
     [=:clen:[-:ce:cs]]
     [=:maxd:clen]
     [I:[>=:coff:0]:[=:maxd:[+:maxd:1]]:[N:]]
-    [=:gx:[+:[+:lx:10.0]:63.7]]
-    [=:thr:[+:gx:4.55]]
-    [=:dcol:0]
-    [L:k:i32:0:512:
-      [I:[&:[<:k:maxd]:[>=:px:[+:thr:[*:9.1:k]]]]:
-        [=:dcol:[+:k:1]]
-        [N:]]]
+    [=:gx:[+:[+:lx:10.0]:[C:spa_gutter_w:ap]]]
+    [=:dcol:[C:spa_col_at:ap:bp:cs:maxd:coff:px:gx]]
     [=:boff:0]
     [I:[<:coff:0]:
       [=:boff:[C:spa_imin:dcol:clen]]
@@ -6518,7 +6581,7 @@
             [=:vis:[+:vis:[/:[C:ed_caret_col:bp0]:cols]]]
             [=:sw:[C:acc_f32_to_f64:[C:acc_load_f32:sn:80]]]
             [=:cur:[C:acc_f32_to_f64:[C:acc_load_f32:sn:204]]]
-            [=:rx:[C:spa_gui_f2i:[+:[+:[C:acc_f32_to_f64:[C:acc_load_f32:sn:72]]:18.0]:[*:[-:[C:ed_caret_col:bp0]:[*:[/:[C:ed_caret_col:bp0]:cols]:cols]]:[/:[-:sw:36.0]:[*:cols:1.0]]]]]]
+            [=:rx:[C:spa_gui_f2i:[+:[+:[C:acc_f32_to_f64:[C:acc_load_f32:sn:72]]:18.0]:[C:spa_text_w:ap:[C:str_ptr:[C:sub:[C:ed_line_text:bp0:[C:ed_caret_line:bp0]]:[*:[/:[C:ed_caret_col:bp0]:cols]:cols]:[C:ed_caret_col:bp0]]]:[C:len:[C:sub:[C:ed_line_text:bp0:[C:ed_caret_line:bp0]]:[*:[/:[C:ed_caret_col:bp0]:cols]:cols]:[C:ed_caret_col:bp0]]]:14.0]]]]
             [=:ry:[C:spa_gui_f2i:[-:[+:[C:acc_f32_to_f64:[C:acc_load_f32:sn:76]]:[*:vis:26.0]]:cur]]]]
           [N:]]
         [C:nrt_wl_ime_set_focus:wl:foc:rx:ry:8:20]
@@ -6595,7 +6658,7 @@
     [C:ptr_store32:ap:204:0]
     [=:cm:[C:ptr_alloc:2048]]
     [C:ptr_store64:ap:88:cm]
-    [I:[>:[C:len:msdf]:0]:[C:ptr_store64:ap:488:[C:spa_msdf_try_load:msdf]]:[N:]]
+    [I:[>:[C:len:msdf]:0]:[C:ptr_store64:ap:488:[C:spa_msdf_try_load:msdf]]:[C:ptr_store64:ap:488:[C:spa_msdf_try_load:[Ch:\102\111\110\116\115\47\97\98\104\97\121\97\45\108\105\98\114\101\45\109\101\100\105\117\109\46\109\115\100\102]]]]
     [=:docn:[C:sp_load_workspace:workspace]]
     [I:[<:docn:0]:
       [Seq:
@@ -6868,6 +6931,7 @@
     [I:[==:mode:30]:[=:pk:[Ch:\102\111\110\116\115\47\97\114\101\102\45\114\117\113\97\97\45\98\111\108\100\46\109\115\100\102]]:[N:]]
     [I:[==:mode:31]:[=:pk:[Ch:\102\111\110\116\115\47\97\115\117\108\45\98\111\108\100\46\109\115\100\102]]:[N:]]
     [I:[|:[==:mode:17]:[>=:mode:21]]:[C:ptr_store64:ap:488:[C:spa_msdf_try_load:pk]]:[N:]]
+    [I:[==:[C:ptr_load64:ap:488]:0]:[C:ptr_store64:ap:488:[C:spa_msdf_try_load:[Ch:\102\111\110\116\115\47\97\98\104\97\121\97\45\108\105\98\114\101\45\109\101\100\105\117\109\46\109\115\100\102]]]:[N:]]
     [=:th:[C:theme_load:theme]]
     [I:[==:th:0]:[X:3]:[N:]]
     [C:ptr_store64:ap:64:th]

@@ -243,6 +243,11 @@
   [Seq:
     [I:[!=:ctx:0]:[C:ptr_store64:ctx:200:font]:[N:]]
     [X:]]]
+[F:acc_msdf_adv_px@3:font:i64:cp:i64:size:f64:f64:
+  [X:0.0]]
+
+[F:acc_msdf_kern_px@3:font:i64:l:i64:r:i64:size:f64:f64:
+  [X:0.0]]
 
 ; ---- Layout solver (subset: absolute/row/col, fixed/fill/percent/auto) ----
 

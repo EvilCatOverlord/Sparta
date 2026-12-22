@@ -1930,3 +1930,38 @@ The AI panel now works in-guest over plain HTTP:
   off the 9.1px assumption), extended-script charsets
   (Arabic for Ruqaa faces needs text-engine shaping), italic
   packs, WYSIWYG format itself, agent presence, backup.
+
+## 51. Slice-5j MSDF as the default typography (metric migration)
+
+The HUD bitmap is no longer the default on Linux: live runs
+and all shot modes load `fonts/abhaya-libre-medium.msdf`
+when no explicit pack is given (argv7 / shot 17 / 21-31
+still override; guest keeps HUD via the return-0 stub, and
+a missing pack file also falls back to HUD). Tracked
+screenshots regenerated (hub AE ~1.6% vs the HUD shots).
+
+- **Measured metrics** (`spa_text_w`/`spa_gutter_w`/
+  `spa_seg_w`/`spa_col_at`): widths sum pack advances +
+  kern pairs exactly as `acc_text_place_run_msdf` lays
+  glyphs out (caret `|` glyph included in segment widths),
+  falling back to the old `0.65*size` grid when no font is
+  loaded, so headless/UI tests (font 0) are bit-identical.
+- **Editor migration:** `spa_edit_cols` derives columns
+  from the pack's `m` advance at size 14 (clamped as
+  before, minus the same 7-char gutter allowance); mouse
+  offset mapping accumulates per-glyph advances through
+  the chunk (half-advance thresholds, caret glyph aware);
+  selection overlay and diagnostic squiggle X positions
+  measure segment prefixes; IME caret rect measures the
+  caret-line prefix. Chunking stays char-count based in
+  the shared core (guest-safe); rows wrap conservatively
+  by the `m` advance.
+- **Verification:** build + full `check.sh` (HUD-path UI
+  tests unchanged), `--gpu` shots (23 frames, new MSDF
+  defaults), live 3-frame smoke with the default pack,
+  CosmOS two-boot gate (guest HUD unchanged).
+- **Debt:** gutter width assumes the 3-digit line-number
+  prefix (pre-existing approximation, now font-measured);
+  diag squiggle X ignores the caret-glyph shift; IME rect
+  remains approximate and inbound IME still untested
+  end-to-end; extended-script charsets in packs.
