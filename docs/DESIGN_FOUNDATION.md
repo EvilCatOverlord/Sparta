@@ -1744,3 +1744,37 @@ checkout):
   they activate automatically when e.g. fcitx5 is present.
 - **Debt:** inline preedit at caret, modal-field commit routing,
   full-resolution presentation, MSDF typography, AI.
+
+## 47. Slice-5f MSDF typography in the label path (opt-in)
+
+True MSDF text is now available in the production label path,
+off by default so existing rendering is bit-identical:
+
+- **Accretion (`67b77ea`, this lane coordinated around the
+  constraints WIP):** `accretion_ui.nsl` gains an MSDF glyph
+  branch (per-codepoint plane bounds + atlas rects from
+  `msdf_meta`, bilinear RGB atlas sampling, median coverage via
+  `msdf_cov`, screen px-range from pack metrics) selected by
+  `msdf_on`/`atlas_*` params, alongside the unchanged 5x7 HUD
+  branch. `renderer_nebula` creates/binds the meta+atlas BDA
+  regions and exposes `acc_gpu_set_msdf_font` (uploads via
+  `msdf_font_upload_meta/atlas`). `text.ast` shapes with pack
+  advances/kerning/measure when `acc_set_msdf_font(ctx, font)`
+  is set (ctx+200), writing the same glyph records.
+- **Sparta:** opt-in via shot mode 17 (hub scene with the
+  micro10 pack; screenshot in `docs/screenshots/msdf-hub.png`)
+  or an optional 7th live arg (pack path). The font pointer
+  rides ap+488: `spa_build` applies it to each new ui ctx, and
+  shot/live apply it to the GPU context after creation. Guest
+  links inert stubs (`acc_set_msdf_font`, `spa_msdf_try_load`,
+  `spa_msdf_gpu_apply`).
+- **Verification:** default shots pixel-identical (AE 0, MSDF
+  off), mode-17 shot renders real MSDF text (pixel stats sane,
+  ~1.5% pixels differ from HUD hub), live run with a pack arg
+  clean, UI test + CosmOS gate green. Note: builds were flaky
+  this slice while the parallel Accretion lane had
+  `constraints.ast` mid-edit; final verification ran on a
+  consistent tree.
+- **Debt:** MSDF as default (needs layout-metric migration for
+  all views + shot refresh), inline IME preedit at caret,
+  full-resolution presentation, AI.

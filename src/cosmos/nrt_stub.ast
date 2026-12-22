@@ -98,3 +98,5 @@
 [F:nrt_wl_ime_preedit_cursor@12:wl:i64:which:i32:i32:[X:0]]
 [F:nrt_wl_ime_poll_delete@12:wl:i64:i64:[X:-1]]
 [F:nrt_wl_ime_active@12:wl:i64:i32:[X:0]]
+[F:spa_msdf_try_load@11:path:s:i64:[X:0]]
+[F:spa_msdf_gpu_apply@12:gpu:i64:font:i64:i32:[X:0]]

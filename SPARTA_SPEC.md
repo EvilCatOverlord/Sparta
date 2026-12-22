@@ -1393,6 +1393,17 @@ shows preedit in the meta line. Verified live against KWin
 (bind/enable/surrounding/commit survive; version 2 advertised).
 Inbound IME events need a local IME engine (fcitx5) to exercise.
 
+**Slice 5f addendum (MSDF typography, opt-in):** Accretion's label
+path gains an MSDF branch (`accretion_ui.nsl` msdf_meta/msdf_atlas
+BDA regions + median-coverage sampling; `acc_gpu_set_msdf_font`
+uploads from an `msdf_font` pack; `text.ast` shapes with pack
+advances/kerning via `acc_set_msdf_font`) — upstream `67b77ea`.
+Sparta enables it via shot mode 17 or a live pack-path argument
+(font pointer at ap+488, applied per-build to the ui ctx and to
+the GPU context); default HUD rendering stays bit-identical
+(verified AE 0), MSDF hub shot differs ~1.5% of pixels with sane
+stats. Making MSDF the default remains debt.
+
 ---
 
 ## 7. Asterism mode

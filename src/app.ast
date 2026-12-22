@@ -7,6 +7,14 @@
 [Import:../deps/accretion/src/../deps/nebula/nebula-rt/src/wl_surface.ast]
 [Import:app_core.ast]
 [Import:jit_preview.ast]
+[Import:../deps/accretion/src/msdf_font.ast]
+
+; MSDF pack loading lives in the Linux wrapper (guest links stubs
+; in nrt_stub instead): load a .msdf pack, and apply it to a GPU
+; context. app_core calls these from spa_shot/spa_run_live.
+[F:spa_msdf_try_load@11:path:s:i64:[X:[C:msdf_font_load:path]]]
+
+[F:spa_msdf_gpu_apply@12:gpu:i64:font:i64:i32:[X:[C:acc_gpu_set_msdf_font:gpu:font]]]
 
 [F:main@60:i32:
   [Seq:
@@ -65,4 +73,4 @@
     [I:[>=:[C:argc]:6]:[=:ws:[C:argv:5]]:[N:]]
     [=:repo:[Ch:]]
     [I:[>=:[C:argc]:7]:[=:repo:[C:argv:6]]:[N:]]
-    [X:[C:spa_run_live:spv:nref:theme:frames:ws:repo]]]]
+    [X:[C:spa_run_live:spv:nref:theme:frames:ws:repo:[I:[>=:[C:argc]:8]:[C:argv:7]:[Ch:]]]]]]

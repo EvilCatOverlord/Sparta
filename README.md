@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 5e is implemented (2026-12-21).
+> **Status:** slice 5f is implemented (2026-12-21).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -704,8 +704,14 @@ deps/                        tracked symlinks to sibling repos
    preedit shown in the meta line). Live-verified against KWin
    (bind/enable/surrounding survive); inbound commit/preedit
    events await a locally installed IME engine.
-5f. **Next:** true MSDF typography in the Accretion label path;
-   AI last.
+5f. **Slice 5f (done):** MSDF typography in the label path (opt-in) —
+   Accretion `67b77ea` adds the MSDF glyph branch to
+   `accretion_ui.nsl`, region upload/bind in `renderer_nebula`,
+   and pack-metric shaping in `text.ast`; Sparta enables it via
+   shot mode 17 (see `docs/screenshots/msdf-hub.png`) or a live
+   pack-path arg. Default HUD rendering is bit-identical.
+5g. **Next:** AI panel (provider/model GUI config, adapters,
+   reasoning effort, streaming).
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

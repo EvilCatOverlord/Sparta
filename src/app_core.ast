@@ -22,6 +22,7 @@
 [Import:core/editor.ast]
 [Import:core/asterism_check.ast]
 
+
 [D:SpaStrings:[query:s][modal:s][ws:s][tpath:s][wssig:s][rpath:s][rentries:s][rfile:s][clip:s][lmsg:s][ldiag:s][rroot:s][rfilter:s][find:s][guisrc:s][rowtgt:s][imepre:s]]
 [R:spa_strings:1:SpaStrings]
 
@@ -4656,6 +4657,7 @@
     [C:nrt_zero:[C:ptr_load64:ap:88]:2048]
     [=:ui:[C:acc_create:[C:ptr_load32:ap:104]:[C:ptr_load32:ap:108]]]
     [C:ptr_store64:ap:24:ui]
+    [I:[!=:[C:ptr_load64:ap:488]:0]:[C:acc_set_msdf_font:ui:[C:ptr_load64:ap:488]]:[N:]]
     [=:root:[C:acc_root:ui:1:0.0:0.0]]
     [=:th:[C:ptr_load64:ap:64]]
     [=:lgt:[C:spa_light:ap]]
@@ -5884,7 +5886,7 @@
       [N:]]
     [X:dirty]]]
 
-[F:spa_run_live@29:spv:s:nref:s:theme:s:frames:i32:workspace:s:repo:s:i32:
+[F:spa_run_live@29:spv:s:nref:s:theme:s:frames:i32:workspace:s:repo:s:msdf:s:i32:
   [Seq:
     [=:ap:[C:ptr_alloc:512]]
     [I:[==:ap:0]:[X:20]:[N:]]
@@ -5900,6 +5902,7 @@
     [C:ptr_store32:ap:204:0]
     [=:cm:[C:ptr_alloc:2048]]
     [C:ptr_store64:ap:88:cm]
+    [I:[>:[C:len:msdf]:0]:[C:ptr_store64:ap:488:[C:spa_msdf_try_load:msdf]]:[N:]]
     [=:docn:[C:sp_load_workspace:workspace]]
     [I:[<:docn:0]:
       [Seq:
@@ -5934,6 +5937,7 @@
     [=:gpu:[C:acc_gpu_create:vk:spv:nref]]
     [I:[==:gpu:0]:[Seq:[C:spa_cleanup:ap][X:24]]:[N:]]
     [C:ptr_store64:ap:48:gpu]
+    [I:[!=:[C:ptr_load64:ap:488]:0]:[C:spa_msdf_gpu_apply:gpu:[C:ptr_load64:ap:488]]:[N:]]
     [=:wraw:[C:nrt_wl_width:wl]]
     [=:hraw:[C:nrt_wl_height:wl]]
     [=:w:[I:[<=:wraw:0]:w0:wraw]]
@@ -6157,6 +6161,7 @@
     [C:ptr_store32:ap:200:0]
     [C:ptr_store32:ap:204:0]
     [C:ptr_store64:ap:88:[C:ptr_alloc:2048]]
+    [I:[==:mode:17]:[C:ptr_store64:ap:488:[C:spa_msdf_try_load:[Ch:\100\101\112\115\47\97\99\99\114\101\116\105\111\110\47\98\105\110\47\102\111\110\116\115\47\109\105\99\114\111\49\48\95\114\101\103\117\108\97\114\46\109\115\100\102]]]:[N:]]
     [=:th:[C:theme_load:theme]]
     [I:[==:th:0]:[X:3]:[N:]]
     [C:ptr_store64:ap:64:th]
@@ -6180,7 +6185,7 @@
     [I:[==:mode:3]:[=:mdl:1]:[I:[==:mode:4]:[=:mdl:2]:[N:]]]
     [I:[>:mdl:0]:[=:[.:modal:[M:spa_strings:0]]:query]:[N:]]
     [=:sm:1]
-    [I:[|:[==:mode:0]:[==:mode:4]]:[=:sm:0]:[N:]]
+    [I:[|:[==:mode:0]:[|:[==:mode:4]:[==:mode:17]]]:[=:sm:0]:[N:]]
     [I:[|:[==:mode:6]:[|:[==:mode:7]:[|:[==:mode:8]:[|:[==:mode:9]:[|:[==:mode:10]:[|:[==:mode:11]:[==:mode:12]]]]]]]:[=:sm:2]:[N:]]
     [C:ptr_store32:ap:8:sm]
     [C:ptr_store32:ap:136:mdl]
@@ -6220,6 +6225,7 @@
     [I:[==:vk:0]:[X:4]:[N:]]
     [=:gpu:[C:acc_gpu_create:vk:spv:nref]]
     [I:[==:gpu:0]:[X:5]:[N:]]
+    [I:[!=:[C:ptr_load64:ap:488]:0]:[C:spa_msdf_gpu_apply:gpu:[C:ptr_load64:ap:488]]:[N:]]
     [=:img:[C:nrt_image_create:vk:1280:800:37:9]]
     [=:rb:[C:nrt_buf_create:vk:4194304:2:1:0]]
     [I:[|:[==:img:0]:[==:rb:0]]:[X:6]:[N:]]
