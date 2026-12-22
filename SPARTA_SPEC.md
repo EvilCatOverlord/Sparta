@@ -1351,6 +1351,18 @@ required a gate-only diet: `r3_main` is now a tiny dispatcher over
 call path drops ~10 KiB; layout recursion itself is unchanged).
 Presentation pixels, theme assets, IME and MSDF remain.
 
+**Slice 5b addendum (real theme assets in-guest):** Accretion split the
+pure `.m10theme` parser into `theme_core.ast` (upstream `760bc4a`;
+Linux shots identical). The Ring-3 gate links it (real `mem.ast`:
+`nrt_zero`/`nrt_parse_int`/`nrt_streq`/`nrt_store_f32`), the 4y theme
+stubs are deleted, `runtime.ast` gained real `rt_num`/`rt_cstr_len`
+plus inert buffered-file stubs and `rt_rdfs_fetch`, and the theme
+files ride the boot image as RDFS Objects 5/6, stream into the RAM FS,
+load in the app smoke, and pass exact token-bit/mode assertions
+(dark accent #4FA3F7 etc.) in both boots (5g/6g). Stack diet continued
+(sequential smoke halves; stub `acc_place_abs`). Pixels, IME, MSDF
+remain.
+
 ---
 
 ## 7. Asterism mode

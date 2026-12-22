@@ -247,6 +247,22 @@
     [I:[==:mode:1]:[X:fill_sz]:[N:]]
     [X:[*:spec:avail]]]]
 
+[F:acc_place_abs@5:ctx:i64:id:i32:x:f64:y:f64:w:f64:h:f64:cx:f64:cy:f64:cw:f64:pch:f64:pd:f64:cnt:i32:mclip:i32:void:
+  [Seq:
+        [L:i:i32:0:cnt:
+          [Seq:
+            [=:cnd:[C:acc_node_ptr:ctx:i]]
+            [I:[&:[==:[C:ptr_load32:cnd:232]:id]:[==:[C:ptr_load32:cnd:28]:1]]:
+              [Seq:
+                [=:px2:[+:[+:x:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:48]]]:pd]]
+                [=:py2:[+:[+:y:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:52]]]:pd]]
+                [=:cw2:[C:acc_resolve_dim:[C:ptr_load32:cnd:252]:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:256]]:[-:w:[*:2.0:pd]]:[-:w:[*:2.0:pd]]]]
+                [=:ch2:[C:acc_resolve_dim:[C:ptr_load32:cnd:260]:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:264]]:[-:h:[*:2.0:pd]]:[-:h:[*:2.0:pd]]]]
+                [C:acc_solve_node:ctx:i:px2:py2:cw2:ch2:cx:cy:cw:pch:mclip]]
+              [N:]]]
+          ]
+    [X:]]]
+
 [F:acc_solve_node@5:ctx:i64:id:i32:x:f64:y:f64:w:f64:h:f64:pcx:f64:pcy:f64:pcw:f64:pch:f64:pclip:i32:void:
   [Seq:
     [=:nd:[C:acc_node_ptr:ctx:id]]
@@ -271,7 +287,13 @@
     [C:acc_store_f32:nd:108:cy]
     [C:acc_store_f32:nd:112:cw]
     [C:acc_store_f32:nd:116:ch2]
-    [C:acc_solve_kids:ctx:id:x:y:w:h:cx:cy:cw:ch2]
+            [=:lmk:[C:ptr_load32:nd:240]]
+    [=:pdk:[C:acc_f32_to_f64:[C:acc_load_f32:nd:244]]]
+    [=:cntk:[C:ptr_load32:ctx:8]]
+    [=:mclip:[C:ptr_load32:nd:272]]
+    [I:[==:lmk:0]:[C:acc_place_abs:ctx:id:x:y:w:h:cx:cy:cw:ch2:pdk:cntk:mclip]:[N:]]
+    [I:[==:lmk:1]:[C:acc_place_row:ctx:id:x:y:w:h:cx:cy:cw:ch2:mclip]:[N:]]
+    [I:[==:lmk:2]:[C:acc_place_col:ctx:id:x:y:w:h:cx:cy:cw:ch2:mclip]:[N:]]
     [X:]]]
 
 [F:acc_place_row@5:ctx:i64:id:i32:x:f64:y:f64:w:f64:h:f64:cx:f64:cy:f64:cw:f64:chh:f64:myclip:i32:void:
@@ -366,31 +388,6 @@
       [N:]]
     [X:]]]
 
-[F:acc_solve_kids@5:ctx:i64:id:i32:x:f64:y:f64:w:f64:h:f64:cx:f64:cy:f64:cw:f64:chh:f64:void:
-  [Seq:
-    [=:nd:[C:acc_node_ptr:ctx:id]]
-    [=:lm:[C:ptr_load32:nd:240]]
-    [=:pd:[C:acc_f32_to_f64:[C:acc_load_f32:nd:244]]]
-    [=:cnt:[C:ptr_load32:ctx:8]]
-    [=:myclip:[C:ptr_load32:nd:272]]
-    [I:[==:lm:0]:
-      [Seq:
-        [L:i:i32:0:cnt:
-          [Seq:
-            [=:cnd:[C:acc_node_ptr:ctx:i]]
-            [I:[&:[==:[C:ptr_load32:cnd:232]:id]:[==:[C:ptr_load32:cnd:28]:1]]:
-              [Seq:
-                [=:px2:[+:[+:x:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:48]]]:pd]]
-                [=:py2:[+:[+:y:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:52]]]:pd]]
-                [=:cw2:[C:acc_resolve_dim:[C:ptr_load32:cnd:252]:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:256]]:[-:w:[*:2.0:pd]]:[-:w:[*:2.0:pd]]]]
-                [=:ch2:[C:acc_resolve_dim:[C:ptr_load32:cnd:260]:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:264]]:[-:h:[*:2.0:pd]]:[-:h:[*:2.0:pd]]]]
-                [C:acc_solve_node:ctx:i:px2:py2:cw2:ch2:cx:cy:cw:chh:myclip]]
-              [N:]]]
-          [N:]]]
-      [N:]]
-    [I:[==:lm:1]:[C:acc_place_row:ctx:id:x:y:w:h:cx:cy:cw:chh:myclip]:[N:]]
-    [I:[==:lm:2]:[C:acc_place_col:ctx:id:x:y:w:h:cx:cy:cw:chh:myclip]:[N:]]
-    [X:]]]
 
 ; Intrinsic auto sizing (mode 3): bottom-up spec widths/heights from
 ; children's spec values (sum along the layout axis, max across it).

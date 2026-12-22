@@ -10,6 +10,7 @@
 [Import:runtime.ast]
 [Import:acc_stub.ast]
 [Import:nrt_stub.ast]
+[Import:../../deps/accretion/src/theme_core.ast]
 [Import:../app_core.ast]
 [Import:../core/editor.ast]
 [Import:../core/search.ast]
@@ -22,7 +23,7 @@
 [F:r3_streq@40:a:s:b:s:code:i64:i64:
   [I:[C:streq:a:b]:[X:0]:[Seq:[C:sys_log:code][X:1]]]]
 
-[F:r3_app_smoke@60:base:i64:root:s:i64:
+[F:r3_app_smokeA@60:base:i64:root:s:holder:i64:i64:
   [Seq:
     [=:ab:0]
     [C:region_activate:[C:region_id:spa_strings]:0]
@@ -32,13 +33,13 @@
     [=:scm:[C:ptr_alloc:2048]]
     [C:nrt_zero:scm:2048]
     [C:ptr_store64:sap:88:scm]
-    [C:ptr_store64:sap:64:[C:theme_load:[Ch:\100\97\114\107]]]
+    [C:ptr_store64:sap:64:[C:theme_load:[Ch:\47\119\115\47\100\97\114\107\46\109\49\48\116\104\101\109\101]]]
     [C:ptr_store32:sap:104:1280]
     [C:ptr_store32:sap:108:800]
     [C:ptr_store32:sap:160:-1]
     [C:ptr_store32:sap:180:-1]
     [=:[.:ws:[M:spa_strings:0]]:root]
-    [=:[.:tpath:[M:spa_strings:0]]:[Ch:\100\97\114\107]]
+    [=:[.:tpath:[M:spa_strings:0]]:[Ch:\47\119\115\47\100\97\114\107\46\109\49\48\116\104\101\109\101]]
     [=:[.:wssig:[M:spa_strings:0]]:[Ch:]]
     [=:[.:rpath:[M:spa_strings:0]]:[Ch:]]
     [=:[.:rentries:[M:spa_strings:0]]:[Ch:]]
@@ -59,6 +60,12 @@
     [=:ab:[+:ab:[C:r3_eq:[I:[>=:scard:0]:1:0]:1:[+:base:1]]]]
     [=:ab:[+:ab:[C:r3_eq:[C:spa_ui_click:sap:sui:scard]:0:[+:base:8]]]]
     [=:ab:[+:ab:[C:r3_eq:[C:ptr_load32:sap:8]:1:[+:base:2]]]]
+    [C:ptr_store64:holder:0:sap]
+    [X:ab]]]
+
+[F:r3_app_smokeB@60:base:i64:holder:i64:ab:i64:i64:
+  [Seq:
+    [=:sap:[C:ptr_load64:holder:0]]
     [C:spa_build:sap]
     [=:sui:[C:ptr_load64:sap:24]]
     [=:sedbtn:[C:spa_find_node:sap:sui:5:0:1]]
@@ -77,7 +84,41 @@
     [=:ab:[+:ab:[C:r3_eq:[C:ptr_load32:sap:8]:0:[+:base:7]]]]
     [X:ab]]]
 
-[F:r3_phase1@62:root:s:i64:
+[F:r3_theme_stream@50:bad:i64:i64:
+  [Seq:
+    ; ---- Theme assets: stream RDFS Objects 5/6 into the RAM FS ----
+    [=:thlb:[C:ptr_alloc:8]]
+    [=:thdb:[C:rt_rdfs_fetch:5:thlb]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[!=:thdb:0]:1:0]:1:900]]]
+    [=:thw:[C:sp_write_file:[Ch:\47\119\115\47\100\97\114\107\46\109\49\48\116\104\101\109\101]:[C:rt_p2s:thdb]]]
+    [=:bad:[+:bad:[C:r3_eq:thw:1:901]]]
+    [=:thlb2:[C:rt_rdfs_fetch:6:thlb]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[!=:thlb2:0]:1:0]:1:902]]]
+    [=:thw2:[C:sp_write_file:[Ch:\47\119\115\47\108\105\103\104\116\46\109\49\48\116\104\101\109\101]:[C:rt_p2s:thlb2]]]
+    [=:bad:[+:bad:[C:r3_eq:thw2:1:903]]]
+    [X:bad]]]
+
+[F:r3_theme_check@50:base:i64:bad:i64:i64:
+  [Seq:
+    [=:thd:[C:theme_load:[Ch:\47\119\115\47\100\97\114\107\46\109\49\48\116\104\101\109\101]]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[!=:thd:0]:1:0]:1:[+:base:0]]]]
+    [=:bad:[+:bad:[C:r3_eq:[C:theme_mode:thd]:0:[+:base:1]]]]
+    [=:bad:[+:bad:[C:r3_eq:[C:ptr_load32:thd:48]:1050582687:[+:base:2]]]]
+    [=:bad:[+:bad:[C:r3_eq:[C:ptr_load32:thd:52]:1059300260:[+:base:3]]]]
+    [=:bad:[+:bad:[C:r3_eq:[C:ptr_load32:thd:56]:1064826872:[+:base:4]]]]
+    [=:bad:[+:bad:[C:r3_eq:[C:ptr_load32:thd:152]:1094713344:[+:base:5]]]]
+    [=:thl:[C:theme_load:[Ch:\47\119\115\47\108\105\103\104\116\46\109\49\48\116\104\101\109\101]]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[!=:thl:0]:1:0]:1:[+:base:6]]]]
+    [=:bad:[+:bad:[C:r3_eq:[C:theme_mode:thl]:1:[+:base:7]]]]
+    [=:bad:[+:bad:[C:r3_eq:[C:ptr_load32:thl:84]:1032358025:[+:base:8]]]]
+    [=:bad:[+:bad:[C:r3_eq:[C:ptr_load32:thl:88]:1036042433:[+:base:9]]]]
+    [=:bad:[+:bad:[C:r3_eq:[C:ptr_load32:thl:92]:1042062493:810]]]
+    [=:bad:[+:bad:[C:r3_eq:[C:ptr_load32:thl:152]:1096810496:811]]]
+    [C:theme_destroy:thd]
+    [C:theme_destroy:thl]
+    [X:bad]]]
+
+[F:r3_phase1a@62:root:s:i64:
   [Seq:
     [=:bad:0]
         [=:phase:1]
@@ -213,11 +254,20 @@
     [=:bad:[+:bad:[C:r3_eq:[C:sp_hit_tab:0]:1:516]]]
     [=:bad:[+:bad:[C:r3_eq:[>=:[C:sp_find_lit:[C:sp_tab_body:0]:[Ch:\91\70\58\109\97\105\110\64\49\53\58\105\51\50\58]]:0]:1:517]]]
 
-    [=:bad:[C:r3_tail1:root:bad]]
+    [X:bad]]]
+
+[F:r3_tail1b@61:root:s:bad:i64:i64:
+  [Seq:
+    [=:aph:[C:ptr_alloc:16]]
+    [=:bad:[+:bad:[C:r3_app_smokeA:760:root:aph]]]
+    [=:bad:[+:bad:[C:r3_app_smokeB:760:aph:0]]]
+    [=:bad:[C:r3_theme_check:800:bad]]
     [X:bad]]]
 
 [F:r3_tail1@61:root:s:bad:i64:i64:
-  [Seq:    ; ---- 5b. Dynamic FS scale: >128 entries and a >64 KiB file ----
+  [Seq:
+    [=:bad:[C:r3_theme_stream:bad]]
+    ; ---- 5b. Dynamic FS scale: >128 entries and a >64 KiB file ----
     [L:fi:i32:0:200:
       [Seq:
         [=:fp:[C:cat:[C:cat:[Ch:\47\119\115\47\102]:[C:sp_i2s:fi]]:[Ch:\46\116\120\116]]]
@@ -283,12 +333,12 @@
     [=:bad:[+:bad:[C:r3_eq:[>=:[C:sp_find_lit:[C:rt_job_log]:[Ch:\80\65\82\83\69\82\95\69\88\84\82\65\95\67\76\79\83\73\78\71\95\66\82\65\67\75\69\84]]:0]:1:736]]]
     [=:bad:[+:bad:[C:r3_eq:[C:rt_job_check:[Ch:\47\119\115\47\110\111\112\101\46\97\115\116]]:3:737]]]
     [=:bad:[+:bad:[C:r3_eq:[I:[>=:[C:rt_job_svc_stop]:0]:1:0]:1:738]]]
-    [=:bad:[+:bad:[C:r3_app_smoke:760:root]]]
+
 
       
     [X:bad]]]
 
-[F:r3_phase2@61:root:s:i64:
+[F:r3_phase2a@62:root:s:i64:
   [Seq:
     [=:bad:0]
         [=:phase:2]
@@ -369,8 +419,15 @@
         [=:bad:[+:bad:[C:r3_eq:[C:rt_job_check:[Ch:\47\119\115\47\106\111\98\95\98\97\100\46\97\115\116]]:2:756]]]
         [=:bad:[+:bad:[C:r3_eq:[C:rt_job_via]:1:757]]]
         [=:bad:[+:bad:[C:r3_eq:[I:[>=:[C:rt_job_svc_stop]:0]:1:0]:1:758]]]
-        [=:bad:[+:bad:[C:r3_app_smoke:780:root]]]
-      
+        [=:bad:[C:r3_phase2b:root:bad]]
+    [X:bad]]]
+
+[F:r3_phase2b@61:root:s:bad:i64:i64:
+  [Seq:
+        [=:aph:[C:ptr_alloc:16]]
+        [=:bad:[+:bad:[C:r3_app_smokeA:780:root:aph]]]
+        [=:bad:[+:bad:[C:r3_app_smokeB:780:aph:0]]]
+        [=:bad:[C:r3_theme_check:820:bad]]
     [X:bad]]]
 
 [F:r3_main@63:arg0:i64:arg1:i64:i64:
@@ -384,7 +441,9 @@
     [=:relmsg:[Ch:\91\83\80\65\82\84\65\45\82\51\93\32\114\101\108\111\97\100\95\111\107\61\49\10]]
     [I:[<:isthere:0]:
       [Seq:
-        [=:bad:[C:r3_phase1:root]]
+        [=:bad:[C:r3_phase1a:root]]
+        [=:bad:[C:r3_tail1:root:bad]]
+        [=:bad:[C:r3_tail1b:root:bad]]
         [I:[==:bad:0]:
           [Seq:
             [C:sys_log_str:[C:str_ptr:okmsg]:[C:len:okmsg]]
@@ -395,7 +454,8 @@
             [C:sys_log:bad]
             [X:1]]]]
       [Seq:
-        [=:bad:[C:r3_phase2:root]]
+        [=:bad:[C:r3_phase2a:root]]
+        [=:bad:[C:r3_phase2b:root:bad]]
         [I:[==:bad:0]:
           [Seq:
             [C:sys_log_str:[C:str_ptr:okmsg]:[C:len:okmsg]]

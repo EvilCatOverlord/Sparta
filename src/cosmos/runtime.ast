@@ -321,6 +321,41 @@
 [F:rt_job_log@39:s:
   [X:[C:rt_p2s:[.:joblog:[M:rfs_hdr:0]]]]]
 
+; Stream a whole RDFS object (by oid) into a fresh ptr_alloc buffer
+; via the rfs SHM window (op13 size + op12 block reads, same loop as
+; rfs_load/svc_ensure). Returns the buffer (NUL-terminated past the
+; object end) or 0; *lenp (when non-null) receives the object size.
+[F:rt_rdfs_fetch@38:oid:i64:lenp:i64:i64:
+  [Seq:
+    [C:rfs_ensure]
+    [I:[!=:[.:rdfs:[M:rfs_hdr:0]]:1]:[X:0]:[N:]]
+    [=:xv:[.:xva:[M:rfs_hdr:0]]]
+    [=:sz:[C:sys_ipc_call:0:[|:[<<:oid:8]:13]:0]]
+    [I:[|:[<=:sz:0]:[>:sz:4194304]]:[X:0]:[N:]]
+    [I:[!=:lenp:0]:[C:ptr_store64:lenp:0:sz]:[N:]]
+    [=:buf:[C:ptr_alloc:[+:sz:65536]]]
+    [I:[==:buf:0]:[X:0]:[N:]]
+    [=:off:0]
+    [=:blk:0]
+    [=:blocks:[/:[+:sz:4095]:4096]]
+    [=:go:1]
+    [L:k:i64:0:1000000:
+      [I:[&:[==:go:1]:[<:blk:blocks]]:
+        [Seq:
+          [=:remb:[-:blocks:blk]]
+          [=:nb:[I:[>:remb:16]:16:remb]]
+          [=:rc:[C:sys_ipc_call:0:[|:[<<:oid:8]:12]:[|:[<<:blk:16]:nb]]]
+          [I:[!=:rc:0]:
+            [=:go:0]
+            [Seq:
+              [=:cntb:[*:nb:4096]]
+              [C:rfs_memcpy_raw:[+:buf:off]:xv:cntb]
+              [=:off:[+:off:cntb]]
+              [=:blk:[+:blk:nb]]]]]]]
+    [I:[==:go:0]:[X:0]:[N:]]
+    [C:ptr_store8:buf:sz:0]
+    [X:buf]]]
+
 ; ---- Check-job service process (slice 4z) ----
 ; Protocol v1 over one endpoint cap + one 4-page SHM block: the
 ; parent writes +0 content_len, +8 path_len, +16 path bytes and
@@ -754,6 +789,59 @@
             [N:]]]
         [N:]]]
     [X:[C:str_ptr:[Ch:]]]]]
+
+; ---- mem.ast host-intrinsic shims (theme_core pulls in mem.ast) ----
+; rt_num is a real decimal parser (theme scalars flow through it);
+; rt_cstr_len is a real bounded strlen; the buffered-file writers /
+; readers degrade to EOF/failure (unused on the guest theme path).
+[F:rt_num@3:txt:s:f64:
+  [Seq:
+    [=:n:[C:len:txt]]
+    [=:i:0]
+    [=:neg:0]
+    [I:[&:[>:n:0]:[==:[C:byte:txt:0]:45]]:
+      [Seq:
+        [=:neg:1]
+        [=:i:1]]
+      [N:]]
+    [=:ai:0]
+    [=:af:0]
+    [=:sc:1]
+    [=:dot:0]
+    [L:q:i32:0:32:
+      [Seq:
+        [I:[<:i:n]:
+          [Seq:
+            [=:c:[C:byte:txt:i]]
+            [I:[&:[>=:c:48]:[<=:c:57]]:
+              [Seq:
+                [I:[==:dot:0]:
+                  [=:ai:[+:[*:ai:10]:[-:c:48]]]
+                  [Seq:
+                    [=:af:[+:[*:af:10]:[-:c:48]]]
+                    [=:sc:[*:sc:10]]]]
+                [=:i:[+:i:1]]]
+              [I:[==:c:46]:
+                [Seq:
+                  [=:dot:1]
+                  [=:i:[+:i:1]]]
+                [=:i:n]]]]
+          [N:]]]]
+    [=:v:[+:[*:ai:1.0]:[/:[*:af:1.0]:[*:sc:1.0]]]]
+    [X:[I:[==:neg:1]:[-:0.0:v]:v]]]]
+
+[F:rt_cstr_len@3:p:i64:i64:
+  [Seq:
+    [I:[==:p:0]:[X:0]:[N:]]
+    [L:i:i64:0:1048576:
+      [I:[==:[C:ptr_load8:p:i]:0]:[X:i]:[N:]]]
+    [X:1048576]]]
+
+[F:rt_bput@3:v:i64:void:[X:]]
+
+[F:rt_bopen_read@3:path:i64:i64:[X:-1]]
+
+[F:rt_bread@3:h:i64:i32:[X:-1]]
 
 [F:rt_readfile@38:path:i64:i64:
   [Seq:

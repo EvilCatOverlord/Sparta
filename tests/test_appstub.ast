@@ -10,6 +10,7 @@
 
 [Import:../src/cosmos/acc_stub.ast]
 [Import:../src/cosmos/nrt_stub.ast]
+[Import:../deps/accretion/src/theme_core.ast]
 [Import:../src/app_core.ast]
 
 [F:t_i@4:got:i32:want:i32:name:s:i32:
@@ -38,13 +39,13 @@
     [=:cm:[C:ptr_alloc:2048]]
     [C:nrt_zero:cm:2048]
     [C:ptr_store64:ap:88:cm]
-    [C:ptr_store64:ap:64:[C:theme_load:[Ch:\100\97\114\107]]]
+    [C:ptr_store64:ap:64:[C:theme_load:[Ch:\100\101\112\115\47\97\99\99\114\101\116\105\111\110\47\98\105\110\47\116\104\101\109\101\115\47\100\97\114\107\46\109\49\48\116\104\101\109\101]]]
     [C:ptr_store32:ap:104:1280]
     [C:ptr_store32:ap:108:800]
     [C:ptr_store32:ap:160:-1]
     [C:ptr_store32:ap:180:-1]
     [=:[.:ws:[M:spa_strings:0]]:root]
-    [=:[.:tpath:[M:spa_strings:0]]:[Ch:\100\97\114\107]]
+    [=:[.:tpath:[M:spa_strings:0]]:[Ch:\100\101\112\115\47\97\99\99\114\101\116\105\111\110\47\98\105\110\47\116\104\101\109\101\115\47\100\97\114\107\46\109\49\48\116\104\101\109\101]]
     [=:[.:wssig:[M:spa_strings:0]]:[Ch:]]
     [=:[.:rpath:[M:spa_strings:0]]:[Ch:]]
     [=:[.:rentries:[M:spa_strings:0]]:[Ch:]]

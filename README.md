@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 5a is implemented and runnable (2026-12-21).
+> **Status:** slice 5b is implemented and runnable (2026-12-21).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -677,8 +677,16 @@ deps/                        tracked symlinks to sibling repos
    gate-only stack diet (dispatcher + phase helpers; the 32 KiB
    Ring-3 stack overflowed in layout recursion at a 17 KiB
    `r3_main` frame).
-5b. **Next:** Accretion-B presentation/input + theme assets; editor
-   polish: input method (IME), true MSDF typography; AI last.
+5b. **Slice 5b (done):** real theme assets in-guest — Accretion split
+   the pure parser into `theme_core.ast` (`760bc4a`, shots identical);
+   the gate links it with real `mem.ast`, streams
+   `dark.m10theme`/`light.m10theme` from RDFS Objects 5/6 into the RAM
+   FS, runs the app smoke on the real dark theme, and asserts exact
+   token bits/modes for both themes in both boots (5g/6g). Further
+   Ring-3 stack diet: sequential phase/app helpers + stub
+   `acc_place_abs` extraction (solve_node frame 0x4b0→0x2d0).
+5c. **Next:** Accretion-B presentation/input (pixels over gpu_srv);
+   editor polish: input method (IME), true MSDF typography; AI last.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

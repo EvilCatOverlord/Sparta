@@ -95,7 +95,7 @@ ld -T "$COSMOS/user/user.ld" -nostdlib -z max-page-size=0x1000 \
 #    the check-job service ELF as Object 4.
 "$CC" "$COSMOS/rdfs_v2/mkrdfs.ast" "$OUT/mkrdfs"
 truncate -s 4096 "$OUT/sparta_store.bin"
-"$OUT/mkrdfs" "$OUT/sparta_boot.img" 4096 "$OUT/sparta_core.elf" "$OUT/sparta_store.bin" "$OUT/sparta_check_svc.elf"
+"$OUT/mkrdfs" "$OUT/sparta_boot.img" 4096 "$OUT/sparta_core.elf" "$OUT/sparta_store.bin" "$OUT/sparta_check_svc.elf" "$ROOT/deps/accretion/bin/themes/dark.m10theme" "$ROOT/deps/accretion/bin/themes/light.m10theme"
 
 # 4. Boot the existing CosmOS kernel in -nvbt mode (kernel filename marker).
 cp "$KERNEL" "$OUT/kernel-nvbt.elf"

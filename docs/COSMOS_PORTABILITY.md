@@ -281,5 +281,10 @@ CosmOS backend artifact, not just an audit:
    clipboard selection service behind the same `nrt_wl_clip_*` helper shape
    (or let the app use its internal fallback); keep all `spa_build*`,
    `spa_handle_click`, editor and repository code untouched.
-6. **Themes/assets:** load `dark.m10theme`/`light.m10theme` through the CosmOS
-   asset service and confirm live theme switching with the same token roles.
+6. **Themes/assets (parser executed in 5b):** `dark.m10theme`/`light.m10theme`
+   ride the boot image as RDFS Objects 5/6, stream into the RAM filesystem
+   (`rt_rdfs_fetch`), and parse in-guest with the real Accretion
+   `theme_core.ast` parser (upstream split `760bc4a`); gate 5g/6g assert
+   exact token bits + modes for both themes in both boots, and the app
+   smoke runs on the real dark theme. Remaining: live switching visuals
+   once presentation lands.

@@ -1601,3 +1601,42 @@ assertions (base+8/9/10), not silent increments.
 - **Debt:** pixels (Accretion-B presentation over gpu_srv), real
   theme assets in-guest, IME (no `zwp_text_input` in Nebula yet),
   MSDF typography, and AI remain.
+
+## 43. Slice-5b real theme assets in-guest
+
+Theme assets are the last bring-up item that fits inside the stub
+world (pixels still need a presentation backend):
+
+- **Upstream Accretion (`760bc4a`):** the pure `.m10theme` parser
+  split out of `theme.ast` into `src/theme_core.ast` (only
+  `mem.ast` beneath it; no vk_hal/renderer imports). `theme.ast`
+  keeps the GPU token-region upload and imports the core. Linux
+  behavior verified unchanged (full check + GPU shots identical).
+- **Guest link:** the gate TU imports `theme_core` (hence real
+  `mem.ast`: `nrt_zero`, `nrt_parse_int`, `nrt_streq`,
+  `nrt_store_f32`, …) instead of the 4y theme stubs, which were
+  deleted from `nrt_stub.ast` together with its `nrt_zero` /
+  `nrt_parse_int` / `nrt_fail` / `nrt_write_ppm_rgba8` duplicates.
+  `runtime.ast` gained the five `rt_*` symbols mem.ast's host
+  helpers reference — a real decimal `rt_num` (theme scalars flow
+  through it), a real bounded `rt_cstr_len`, and inert
+  `rt_bput`/`rt_bopen_read`/`rt_bread` EOF stubs — plus
+  `rt_rdfs_fetch` (stream any RDFS object into a heap buffer).
+- **Delivery + proof:** `dark.m10theme`/`light.m10theme` ride the
+  boot image as RDFS Objects 5/6; gate phase 1 streams them into
+  the RAM filesystem (persisted via Object 3 for boot 2), the app
+  smoke loads the real dark theme, and sections 5g/6g (`r3_theme_check`)
+  assert exact token bit patterns (accent/text_primary colors,
+  radius_window) and modes for both themes in both boots.
+- **Stack diet continues:** real theme getters inside `spa_build`
+  plus the larger TU pushed peak usage over the 32 KiB Ring-3
+  stack again in layout recursion. Gate-side, the app smoke split
+  into sequential halves (`r3_app_smokeA`/`B`) and phase tails
+  became sequential helpers; stub-side, `acc_solve_kids` merged
+  into `acc_solve_node` and the absolute-placement branch became
+  `acc_place_abs` (solve_node frame 0x4b0 → 0x2d0). The upstream
+  16-page spawn stack remains the right long-term fix when the
+  kernel tree is buildable again.
+- **Debt:** Accretion-B presentation/input (pixels over gpu_srv),
+  live theme *switching* visuals (parser + tokens proven; paint is
+  stubbed), IME, MSDF typography, and AI remain.
