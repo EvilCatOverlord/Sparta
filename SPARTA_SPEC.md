@@ -1342,6 +1342,15 @@ checker (`LOOP_VAR_ASSIGN`) required `d`→`di`/`dv` renames in
 `store.ast`/`editor.ast` and upstream CosmOS `9183aa0` (`t`→`tt` in
 `idx_stage` so `mkrdfs` builds).
 
+**Slice 5a addendum (app logic in-guest):** the 4y in-guest blocker is
+gone (entry-probe verified); gate sections 5f/6f run `r3_app_smoke`
+(hub → doc → edit → type → back through `spa_build`/`spa_ui_click`/
+`spa_process_key` on the stub) in both boots. The 32 KiB Ring-3 stack
+required a gate-only diet: `r3_main` is now a tiny dispatcher over
+`r3_phase1`/`r3_phase2`/`r3_tail1` helpers (peak frame along the app
+call path drops ~10 KiB; layout recursion itself is unchanged).
+Presentation pixels, theme assets, IME and MSDF remain.
+
 ---
 
 ## 7. Asterism mode

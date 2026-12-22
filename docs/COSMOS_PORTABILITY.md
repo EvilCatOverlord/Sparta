@@ -256,9 +256,10 @@ CosmOS backend artifact, not just an audit:
    wrapper, added `src/cosmos/nrt_stub.ast` (window/GPU/theme inert
    surface) and the `rt_*` process/argv/clock/stat intrinsics, and
    proves the real app flow (hub → doc → edit → type → back) host-side
-   in `tests/test_appstub.ast`; the in-guest app smoke is blocked on
-   an upstream `asterism_ring0_init_strings` fault at app scale
-   (pre-`r3_main`, verified by entry probe) and lands with that fix.
+   in `tests/test_appstub.ast`. Slice 5a runs the same flow in-guest
+   (gate 5f/6f, `r3_app_smoke`) after splitting the gate entry into
+   phase helpers to fit the 32 KiB Ring-3 stack; remaining is actual
+   presentation (pixels) over the GPU service.
 3. **Filesystem writes:** Linux uses native `rename`/`unlink`/`rmdir`/
    `fsync_path` behind `sp_write_file`, `spa_mv`, `spa_rm_one`, `spa_rmdir`
    (no shell spawns). On CosmOS the headless core maps them onto the RAM FS

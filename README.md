@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 4z is implemented and runnable (2026-12-21).
+> **Status:** slice 5a is implemented and runnable (2026-12-21).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -671,7 +671,13 @@ deps/                        tracked symlinks to sibling repos
    falls back to the in-process checker on transport failure; plus
    `LOOP_VAR_ASSIGN` renames for the stricter checker (Sparta core
    `d`→`di`/`dv`; upstream CosmOS `9183aa0`).
-5a. **Next:** Accretion-B presentation/input + theme assets; editor
+5a. **Slice 5a (done):** real app logic in-guest — the CosmOS gate
+   now imports `app_core` + `nrt_stub` and drives hub → doc → edit →
+   type → back on the stub in both boots (gate 5f/6f), after a
+   gate-only stack diet (dispatcher + phase helpers; the 32 KiB
+   Ring-3 stack overflowed in layout recursion at a 17 KiB
+   `r3_main` frame).
+5b. **Next:** Accretion-B presentation/input + theme assets; editor
    polish: input method (IME), true MSDF typography; AI last.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
