@@ -1530,3 +1530,44 @@ Asterism sources.
   string-init fix at app scale; check-job *service process* over IPC,
   Accretion-B presentation/input/themes, IME and MSDF typography
   remain.
+
+## 41. Slice-4z check-job service process over IPC
+
+The 4w check-job contract now executes in a separate Ring-3 service
+process instead of only in-process:
+
+- **`src/cosmos/sparta_check_svc_r3.ast` (new):** a tiny standalone
+  Ring-3 ELF (crt0 + runtime shim + the shared checker body). It maps
+  the SHM cap it is handed (child handle 1), then loops on
+  `sys_ipc_recv` on its endpoint cap (child handle 0): op 0 runs one
+  job from the SHM block (+0 content_len, +8 path_len, +16 path,
+  +512 content) and replies the status, with the diagnostic log at
+  +8192/+8200; op 1 replies 0 and exits so the parent can reap it.
+- **Parent side (`src/cosmos/runtime.ast`):** `rt_job_check_src`
+  (extracted from the old `rt_job_check` body) is the shared checker;
+  `rt_job_svc_ensure` lazily streams the service ELF from RDFS
+  Object 4 (located via the boot manifest entry 2, validated by ELF
+  magic), creates a 4-page SHM block + endpoint, and spawns it via
+  `sys_proc_spawn_elf_caps`; `rt_job_svc_run` performs one IPC job;
+  `rt_job_svc_stop` shuts it down and waits. `rt_job_check` tries
+  the service first and falls back to the in-process body on any
+  transport failure (no Object 4, spawn/map/call failure, content
+  over the 7000-byte SHM limit); `hdr.jobvia` records service use.
+  The caller contract (status 1/2/3 + `rt_job_log`) is unchanged.
+- **Gate (`tools/cosmos_check.sh`, sections 5e/6e):** the service ELF
+  is linked and packed as RDFS Object 4; both boots prove lazy
+  spawn, ok/broken/missing jobs, `jobvia=1`, and clean shutdown
+  (op 1 + wait). The portability audit whitelist gained the
+  `sys_ep_create` / `sys_proc_spawn_elf_caps` / `sys_ipc_recv` /
+  `sys_ipc_reply_to` / `sys_proc_op` ring-3 Exts.
+- **Checker-strictness fallout (same slice):** the rebuilt
+  `asterism-s2` now rejects assignments to a name that is a loop
+  variable elsewhere in the function (`LOOP_VAR_ASSIGN`). Sparta's
+  core renamed its `d` loop vars/locals (`di`/`dv`) in
+  `store.ast`/`editor.ast` (behavior unchanged; Linux suites + GPU
+  shots identical). Upstream CosmOS `rdfs_v2/index.ast` got the
+  same one-local rename (`t`→`tt` in `idx_stage`, commit `9183aa0`)
+  so `mkrdfs` compiles again.
+- **Debt:** Accretion-B presentation/input/themes, IME and MSDF
+  typography remain; the app_core in-guest smoke still awaits the
+  upstream ring0 string-init fix from §40.

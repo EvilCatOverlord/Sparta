@@ -385,14 +385,14 @@
     [I:[>=:a:b]:[X:]:[N:]]
     [=:tx:[C:ptr_load64:bp:24]]
     [=:n:[C:ptr_load32:bp:0]]
-    [=:d:[-:b:a]]
-    [L:i:i32:a:[-:n:d]:
-      [C:ptr_store8:tx:i:[C:ptr_load8:tx:[+:i:d]]]]
-    [C:ptr_store32:bp:0:[-:n:d]]
+    [=:dv:[-:b:a]]
+    [L:i:i32:a:[-:n:dv]:
+      [C:ptr_store8:tx:i:[C:ptr_load8:tx:[+:i:dv]]]]
+    [C:ptr_store32:bp:0:[-:n:dv]]
     [=:c:[C:ptr_load32:bp:4]]
     [=:an:[C:ptr_load32:bp:8]]
-    [I:[&:[>=:c:a]:[<=:c:b]]:[C:ptr_store32:bp:4:a]:[I:[>:c:b]:[C:ptr_store32:bp:4:[-:c:d]]:[N:]]]
-    [I:[&:[>=:an:a]:[<=:an:b]]:[C:ptr_store32:bp:8:a]:[I:[>:an:b]:[C:ptr_store32:bp:8:[-:an:d]]:[N:]]]
+    [I:[&:[>=:c:a]:[<=:c:b]]:[C:ptr_store32:bp:4:a]:[I:[>:c:b]:[C:ptr_store32:bp:4:[-:c:dv]]:[N:]]]
+    [I:[&:[>=:an:a]:[<=:an:b]]:[C:ptr_store32:bp:8:a]:[I:[>:an:b]:[C:ptr_store32:bp:8:[-:an:dv]]:[N:]]]
     [X:]]]
 
 [F:ed_delete_selection@7:bp:i64:i32:

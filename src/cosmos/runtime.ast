@@ -19,6 +19,11 @@
 [Ext:sys_vm_reserve:i64:i64:i64:i64]
 [Ext:sys_ipc_call:i64:i64:i64:i64]
 [Ext:sys_shm_op:i64:i64:i64:i64]
+[Ext:sys_ep_create:i64:i64]
+[Ext:sys_proc_spawn_elf_caps:i64:i64:i64:i64]
+[Ext:sys_ipc_recv:i64:i64:i64]
+[Ext:sys_ipc_reply_to:i64:i64:i64]
+[Ext:sys_proc_op:i64:i64:i64:i64]
 
 ; 64 MiB demand-paged ring-3 arena (0x8300000000).
 [D:RtAllocSt:[base:i64][cur:i64][cap:i64][ready:i32]]
@@ -170,7 +175,7 @@
 ;   +0 kind i32 (0 free, 1 dir, 2 file) +4 plen +8 dlen +12 cap (i32)
 ;   +16 path ptr (i64) +24 data ptr (i64) +32 pad
 
-[D:RfsHdr:[n:i32][ready:i32][xva:i64][xshm:i64][rdfs:i32][dirty:i32][ents:i64][hidx:i64][ecap:i32][hcap:i32][joblog:i64][jobstat:i32]]
+[D:RfsHdr:[n:i32][ready:i32][xva:i64][xshm:i64][rdfs:i32][dirty:i32][ents:i64][hidx:i64][ecap:i32][hcap:i32][joblog:i64][jobstat:i32][svcstate:i32][jobvia:i32][svcpid:i64][svcep:i64][svcshm:i64][svcbuf:i64]]
 [R:rfs_hdr:1:RfsHdr]
 
 ; Entry/handle field accessors over the dynamic arrays.
@@ -281,24 +286,20 @@
     [I:[==:c:3]:[X:[C:str_ptr:[Ch:\85\78\75\78\79\87\78\95\79\80]]]:[N:]]
     [X:[C:str_ptr:[Ch:\85\78\75\78\79\87\78\95\67\79\78\84]]]]]
 
-; Compiler check job (native structural checker): check the RAM-FS file at
-; `path`, store an asterism-s2-shaped diagnostic log in hdr.joblog, and
-; return the status (1 ok, 2 errors, 3 unavailable: missing/non-file or
-; checker allocation failure). The log parses with ast_parse_diags exactly
-; like host compiler output. This is the in-process implementation of the
-; check-job contract; a future IPC service process replaces the body
-; without changing rt_job_check/rt_job_log callers.
-[F:rt_job_check@39:path:s:i32:
+; Compiler check job (native structural checker): check source text
+; `src` (the file at `path`, named in log lines), store an
+; asterism-s2-shaped diagnostic log in hdr.joblog, and return the
+; status (1 ok, 2 errors, 3 unavailable: checker allocation failure).
+; The log parses with ast_parse_diags exactly like host compiler
+; output. Shared by the in-process path below and by the check-job
+; service process (src/cosmos/sparta_check_svc_r3.ast), which runs
+; this same body in its own address space.
+[F:rt_job_check_src@34:path:s:src:s:i32:
   [Seq:
-    [C:rfs_ensure]
     [=:[.:joblog:[M:rfs_hdr:0]]:0]
     [=:[.:jobstat:[M:rfs_hdr:0]]:3]
-    [=:idx:[C:rfs_find:[C:str_ptr:path]]]
-    [I:[<:idx:0]:[X:3]:[N:]]
-    [I:[!=:[C:rfs_gk:idx]:2]:[X:3]:[N:]]
     [=:rp:[C:ast_create]]
     [I:[==:rp:0]:[X:3]:[N:]]
-    [=:src:[C:rt_p2s:[C:rt_readfile:[C:str_ptr:path]]]]
     [=:nerr:[C:ast_check_into:rp:src]]
     [I:[==:nerr:0]:
       [Seq:
@@ -319,6 +320,134 @@
 ; Diagnostic log from the most recent rt_job_check ("" when none/ok).
 [F:rt_job_log@39:s:
   [X:[C:rt_p2s:[.:joblog:[M:rfs_hdr:0]]]]]
+
+; ---- Check-job service process (slice 4z) ----
+; Protocol v1 over one endpoint cap + one 4-page SHM block: the
+; parent writes +0 content_len, +8 path_len, +16 path bytes and
+; +512 content bytes, then sys_ipc_call(ep, 0, content_len) returns
+; the status (1 ok / 2 errors); the service writes +8192 log_len
+; and +8200 log bytes. sys_ipc_call(ep, 1, 0) asks the service to
+; reply 0 and exit. Caps handed to the child: slot0 endpoint
+; (child handle 0), slot1 SHM (child handle 1) -- fresh-child
+; handles are monotonic from 0 (kernel proc_handle_alloc_raw).
+; Any transport failure (no Object 4, spawn/map/call failure,
+; content over the 7000-byte SHM limit) falls back to the
+; in-process rt_job_check_src body; hdr.jobvia records svc use.
+
+[F:rt_job_via@34:i32:[X:[.:jobvia:[M:rfs_hdr:0]]]]
+
+[F:rt_job_svc_fail@34:i32:
+  [Seq:
+    [=:[.:svcstate:[M:rfs_hdr:0]]:2]
+    [X:0]]]
+
+[F:rt_job_svc_stop@38:i32:
+  [Seq:
+    [I:[==:[.:svcstate:[M:rfs_hdr:0]]:1]:
+      [Seq:
+        [C:sys_ipc_call:[.:svcep:[M:rfs_hdr:0]]:1:0]
+        [=:[.:svcstate:[M:rfs_hdr:0]]:2]
+        [X:[C:sys_proc_op:1:[.:svcpid:[M:rfs_hdr:0]]:0]]]
+      [X:-1]]]]
+
+[F:rt_job_svc_ensure@38:i32:
+  [Seq:
+    [I:[==:[.:svcstate:[M:rfs_hdr:0]]:1]:[X:1]:[N:]]
+    [I:[==:[.:svcstate:[M:rfs_hdr:0]]:2]:[X:0]:[N:]]
+    [C:rfs_ensure]
+    [I:[!=:[.:rdfs:[M:rfs_hdr:0]]:1]:[X:[C:rt_job_svc_fail]]:[N:]]
+    [=:xv:[.:xva:[M:rfs_hdr:0]]]
+    [I:[!=:[C:sys_ipc_call:0:[|:[<<:1:8]:12]:1]:0]:[X:[C:rt_job_svc_fail]]:[N:]]
+    [I:[!=:[&:4294967295:[C:ptr_load32:xv:0]]:827147346]:[X:[C:rt_job_svc_fail]]:[N:]]
+    [I:[<:[C:ptr_load64:xv:8]:3]:[X:[C:rt_job_svc_fail]]:[N:]]
+    [=:oid:[C:ptr_load64:xv:48]]
+    [=:len:[C:ptr_load64:xv:56]]
+    [I:[|:[<:oid:2]:[|:[<:len:64]:[>:len:4194304]]]:[X:[C:rt_job_svc_fail]]:[N:]]
+    [=:buf:[C:ptr_alloc:[+:len:4096]]]
+    [I:[==:buf:0]:[X:[C:rt_job_svc_fail]]:[N:]]
+    [=:off:0]
+    [=:blk:0]
+    [=:blocks:[/:[+:len:4095]:4096]]
+    [=:go:1]
+    [L:k:i64:0:1000000:
+      [I:[&:[==:go:1]:[<:blk:blocks]]:
+        [Seq:
+          [=:remb:[-:blocks:blk]]
+          [=:nb:[I:[>:remb:16]:16:remb]]
+          [=:rc:[C:sys_ipc_call:0:[|:[<<:oid:8]:12]:[|:[<<:blk:16]:nb]]]
+          [I:[!=:rc:0]:
+            [=:go:0]
+            [Seq:
+              [=:cntb:[*:nb:4096]]
+              [C:rfs_memcpy_raw:[+:buf:off]:xv:cntb]
+              [=:off:[+:off:cntb]]
+              [=:blk:[+:blk:nb]]]]]]]
+    [I:[==:go:0]:[X:[C:rt_job_svc_fail]]:[N:]]
+    [I:[!=:[&:4294967295:[C:ptr_load32:buf:0]]:1179403647]:[X:[C:rt_job_svc_fail]]:[N:]]
+    [=:shm:[C:sys_shm_op:0:4:0]]
+    [I:[<:shm:0]:[X:[C:rt_job_svc_fail]]:[N:]]
+    [I:[!=:[C:sys_shm_op:1:shm:551366426624]:551366426624]:[X:[C:rt_job_svc_fail]]:[N:]]
+    [=:ep:[C:sys_ep_create:0]]
+    [I:[<:ep:0]:[X:[C:rt_job_svc_fail]]:[N:]]
+    [=:caps:[C:ptr_alloc:64]]
+    [I:[==:caps:0]:[X:[C:rt_job_svc_fail]]:[N:]]
+    [C:ptr_store64:caps:0:ep]
+    [C:ptr_store64:caps:8:shm]
+    [L:z:i64:2:8:[C:ptr_store64:caps:[*:z:8]:-1]]
+    [=:pid:[C:sys_proc_spawn_elf_caps:buf:len:caps]]
+    [C:ptr_free:caps:64]
+    [I:[<=:pid:0]:[X:[C:rt_job_svc_fail]]:[N:]]
+    [=:[.:svcpid:[M:rfs_hdr:0]]:pid]
+    [=:[.:svcep:[M:rfs_hdr:0]]:ep]
+    [=:[.:svcshm:[M:rfs_hdr:0]]:shm]
+    [=:[.:svcbuf:[M:rfs_hdr:0]]:buf]
+    [=:[.:svcstate:[M:rfs_hdr:0]]:1]
+    [X:1]]]
+
+[F:rt_job_svc_run@39:path:s:i32:
+  [Seq:
+    [=:idx:[C:rfs_find:[C:str_ptr:path]]]
+    [I:[<:idx:0]:[X:0]:[N:]]
+    [I:[!=:[C:rfs_gk:idx]:2]:[X:0]:[N:]]
+    [=:clen:[C:rfs_gd:idx]]
+    [=:plen:[C:len:path]]
+    [I:[|:[>:clen:7000]:[>:plen:240]]:[X:0]:[N:]]
+    [=:sva:551366426624]
+    [=:src:[C:rt_readfile:[C:str_ptr:path]]]
+    [I:[==:src:0]:[X:0]:[N:]]
+    [C:ptr_store64:sva:0:clen]
+    [C:ptr_store64:sva:8:plen]
+    [L:i:i64:0:plen:[C:ptr_store8:sva:[+:i:16]:[C:ptr_load8:[C:str_ptr:path]:i]]]
+    [L:i:i64:0:clen:[C:ptr_store8:sva:[+:i:512]:[C:ptr_load8:src:i]]]
+    [C:ptr_store64:sva:8192:0]
+    [=:st:[C:sys_ipc_call:[.:svcep:[M:rfs_hdr:0]]:0:clen]]
+    [I:[&:[!=:st:1]:[!=:st:2]]:[X:0]:[N:]]
+    [=:llen:[C:ptr_load64:sva:8192]]
+    [I:[|:[<:llen:0]:[>:llen:8000]]:[X:0]:[N:]]
+    [=:lbuf:[C:ptr_alloc:[+:llen:1]]]
+    [I:[==:lbuf:0]:[X:0]:[N:]]
+    [C:rfs_memcpy_raw:lbuf:[+:sva:8200]:llen]
+    [C:ptr_store8:lbuf:llen:0]
+    [=:[.:joblog:[M:rfs_hdr:0]]:lbuf]
+    [=:[.:jobstat:[M:rfs_hdr:0]]:st]
+    [=:[.:jobvia:[M:rfs_hdr:0]]:1]
+    [X:st]]]
+
+; Compiler check job: service process first (lazy spawn on first
+; use), in-process checker as fallback. Contract unchanged:
+; 1 ok / 2 errors / 3 unavailable (missing/non-file).
+[F:rt_job_check@40:path:s:i32:
+  [Seq:
+    [C:rfs_ensure]
+    [=:[.:joblog:[M:rfs_hdr:0]]:0]
+    [=:[.:jobstat:[M:rfs_hdr:0]]:3]
+    [=:idx:[C:rfs_find:[C:str_ptr:path]]]
+    [I:[<:idx:0]:[X:3]:[N:]]
+    [I:[!=:[C:rfs_gk:idx]:2]:[X:3]:[N:]]
+    [=:st:0]
+    [I:[==:[C:rt_job_svc_ensure]:1]:[=:st:[C:rt_job_svc_run:path]]:[N:]]
+    [I:[!=:st:0]:[X:st]:[N:]]
+    [X:[C:rt_job_check_src:path:[C:rt_p2s:[C:rt_readfile:[C:str_ptr:path]]]]]]]
 
 ; Direct-child check: true when child path is an immediate entry under dir.
 [F:rfs_is_parent@31:dir:i64:child:i64:i64:

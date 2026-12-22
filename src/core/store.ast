@@ -370,19 +370,19 @@
           [N:]]
         [=:e:[C:byte:s:j]]
         [C:ptr_store32:p:0:[+:j:1]]
-        [=:d:0]
-        [I:[==:e:110]:[=:d:10]:[N:]]
-        [I:[==:e:114]:[=:d:13]:[N:]]
-        [I:[==:e:116]:[=:d:9]:[N:]]
-        [I:[==:e:98]:[=:d:8]:[N:]]
-        [I:[==:e:102]:[=:d:12]:[N:]]
-        [I:[==:e:34]:[=:d:34]:[N:]]
-        [I:[==:e:92]:[=:d:92]:[N:]]
-        [I:[==:e:47]:[=:d:47]:[N:]]
-        [I:[==:d:0]:
+        [=:dv:0]
+        [I:[==:e:110]:[=:dv:10]:[N:]]
+        [I:[==:e:114]:[=:dv:13]:[N:]]
+        [I:[==:e:116]:[=:dv:9]:[N:]]
+        [I:[==:e:98]:[=:dv:8]:[N:]]
+        [I:[==:e:102]:[=:dv:12]:[N:]]
+        [I:[==:e:34]:[=:dv:34]:[N:]]
+        [I:[==:e:92]:[=:dv:92]:[N:]]
+        [I:[==:e:47]:[=:dv:47]:[N:]]
+        [I:[==:dv:0]:
           [Seq:[C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]][X:out]]
           [N:]]
-        [X:[C:sp_str_loop:s:p:[C:cat:out:[C:chr:d]]]]]
+        [X:[C:sp_str_loop:s:p:[C:cat:out:[C:chr:dv]]]]]
       [Seq:
         [C:ptr_store32:p:0:[+:i:1]]
         [X:[C:sp_str_loop:s:p:[C:cat:out:[C:chr:c]]]]]]]]
@@ -462,8 +462,8 @@
                       [I:[>=:q:[C:len:s]]:
                         [=:done:1]
                         [Seq:
-                          [=:d:[C:byte:s:q]]
-                          [I:[|:[==:d:44]:[|:[==:d:125]:[|:[==:d:93]:[|:[==:d:32]:[|:[==:d:10]:[|:[==:d:13]:[==:d:9]]]]]]]:
+                          [=:dv:[C:byte:s:q]]
+                          [I:[|:[==:dv:44]:[|:[==:dv:125]:[|:[==:dv:93]:[|:[==:dv:32]:[|:[==:dv:10]:[|:[==:dv:13]:[==:dv:9]]]]]]]:
                             [Seq:[=:done:1][C:ptr_store32:p:0:q]]
                             [=:q:[+:q:1]]]]]]]]]
                 [X:]]]]]]]]
@@ -545,9 +545,9 @@
                   [=:j:[C:ptr_load32:p:0]]
                   [I:[&:[==:[.:err:[M:sp_state:0]]:0]:[<:j:[C:len:js]]]:
                     [Seq:
-                      [=:d:[C:byte:js:j]]
-                      [I:[==:d:44]:[C:ptr_store32:p:0:[+:j:1]]:[N:]]
-                      [I:[==:d:125]:[Seq:[C:ptr_store32:p:0:[+:j:1]][=:stop:1]]:[N:]]]
+                      [=:dv:[C:byte:js:j]]
+                      [I:[==:dv:44]:[C:ptr_store32:p:0:[+:j:1]]:[N:]]
+                      [I:[==:dv:125]:[Seq:[C:ptr_store32:p:0:[+:j:1]][=:stop:1]]:[N:]]]
                     [N:]]]]
               [N:]]
             [N:]]
@@ -605,17 +605,17 @@
 [F:sp_chain_depth@1:doc:i32:start:i32:i32:
   [Seq:
     [=:t:start]
-    [=:d:0]
+    [=:dv:0]
     [=:bad:0]
     [=:limit:[.:ntabs:[M:sp_state:0]]]
     [L:it:i32:0:[+:limit:1]:
       [I:[&:[==:bad:0]:[>=:[C:ptr_load32:[.:tabs:[M:sp_state:0]]:[+:[*:t:64]:4]]:0]]:
         [Seq:
           [=:p:[C:ptr_load32:[.:tabs:[M:sp_state:0]]:[+:[*:t:64]:4]]]
-          [=:d:[+:d:1]]
-          [I:[>:d:limit]:[=:bad:1]:[=:t:p]]]
+          [=:dv:[+:dv:1]]
+          [I:[>:dv:limit]:[=:bad:1]:[=:t:p]]]
         [N:]]]
-    [I:[==:bad:1]:[X:-1]:[X:d]]]]
+    [I:[==:bad:1]:[X:-1]:[X:dv]]]]
 
 ; Resolve parent ids, reject missing parents/cycles, compute depths.
 [F:sp_finalize_doc@3:doc:i32:first:i32:i32:
@@ -640,10 +640,10 @@
         ; Pass 2: compute depth, rejecting longer parent cycles.
         [L:i:i32:first:n:
           [Seq:
-            [=:d:[C:sp_chain_depth:doc:i]]
-            [I:[<:d:0]:
+            [=:dv:[C:sp_chain_depth:doc:i]]
+            [I:[<:dv:0]:
               [C:sp_fail:6:[Ch:112\97\114\101\110\116\95\99\121\99\108\101]]
-              [C:ptr_store32:[.:tabs:[M:sp_state:0]]:[+:[*:i:64]:16]:d]]]]
+              [C:ptr_store32:[.:tabs:[M:sp_state:0]]:[+:[*:i:64]:16]:dv]]]]
         [X:[I:[==:[.:err:[M:sp_state:0]]:0]:1:0]]]
       [X:0]]]]
 [F:sp_parse_manifest@7:doc:i32:js:s:i32:
@@ -680,9 +680,9 @@
               [=:j:[C:ptr_load32:p:0]]
               [I:[&:[==:[.:err:[M:sp_state:0]]:0]:[<:j:[C:len:js]]]:
                 [Seq:
-                  [=:d:[C:byte:js:j]]
-                  [I:[==:d:44]:[C:ptr_store32:p:0:[+:j:1]]:
-                    [I:[==:d:125]:[Seq:[C:ptr_store32:p:0:[+:j:1]][=:stop:1]]:
+                  [=:dv:[C:byte:js:j]]
+                  [I:[==:dv:44]:[C:ptr_store32:p:0:[+:j:1]]:
+                    [I:[==:dv:125]:[Seq:[C:ptr_store32:p:0:[+:j:1]][=:stop:1]]:
                       [C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]]]]]
                 [N:]]]
             [N:]]]
@@ -812,11 +812,11 @@
           [C:ptr_store32:[.:tabs:[M:sp_state:0]]:[+:[*:dst:64]:4]:[+:par:1]]
           [N:]]]]
     [=:nd:[.:ndocs:[M:sp_state:0]]]
-    [L:d:i32:0:nd:
+    [L:di:i32:0:nd:
       [Seq:
-        [=:f:[C:ptr_load32:[.:docs:[M:sp_state:0]]:[+:[*:d:32]:24]]]
-        [I:[&:[!=:d:doc]:[>=:f:ins]]:
-          [C:ptr_store32:[.:docs:[M:sp_state:0]]:[+:[*:d:32]:24]:[+:f:1]]
+        [=:f:[C:ptr_load32:[.:docs:[M:sp_state:0]]:[+:[*:di:32]:24]]]
+        [I:[&:[!=:di:doc]:[>=:f:ins]]:
+          [C:ptr_store32:[.:docs:[M:sp_state:0]]:[+:[*:di:32]:24]:[+:f:1]]
           [N:]]]]
     [X:]]]
 
@@ -936,27 +936,27 @@
           [N:]]]]
     ; Shift later document ranges left.
     [=:nd:[.:ndocs:[M:sp_state:0]]]
-    [L:d:i32:0:nd:
+    [L:di:i32:0:nd:
       [Seq:
-        [=:f:[C:ptr_load32:[.:docs:[M:sp_state:0]]:[+:[*:d:32]:24]]]
-        [I:[&:[!=:d:doc]:[>:f:tab]]:
-          [C:ptr_store32:[.:docs:[M:sp_state:0]]:[+:[*:d:32]:24]:[-:f:1]]
+        [=:f:[C:ptr_load32:[.:docs:[M:sp_state:0]]:[+:[*:di:32]:24]]]
+        [I:[&:[!=:di:doc]:[>:f:tab]]:
+          [C:ptr_store32:[.:docs:[M:sp_state:0]]:[+:[*:di:32]:24]:[-:f:1]]
           [N:]]]]
     [C:ptr_store32:[.:docs:[M:sp_state:0]]:[+:[*:doc:32]:28]:[-:[C:ptr_load32:[.:docs:[M:sp_state:0]]:[+:[*:doc:32]:28]]:1]]
     [=:[.:ntabs:[M:sp_state:0]]:[-:nt:1]]
     ; Depths may change for reparented children and their descendants.
     [L:i:i32:0:[-:nt:1]:
       [Seq:
-        [=:d:[C:ptr_load32:[.:tabs:[M:sp_state:0]]:[*:i:64]]]
-        [=:dp:[I:[>=:d:0]:[C:sp_chain_depth:d:i]:0]]
+        [=:dv:[C:ptr_load32:[.:tabs:[M:sp_state:0]]:[*:i:64]]]
+        [=:dp:[I:[>=:dv:0]:[C:sp_chain_depth:dv:i]:0]]
         [C:ptr_store32:[.:tabs:[M:sp_state:0]]:[+:[*:i:64]:16]:[I:[<:dp:0]:0:dp]]]]
     [X:1]]]
 
 ; Update a tab body and write its backing file. Returns 1 on success.
 [F:sp_tab_set_body@2:tab:i32:body:s:i32:
   [Seq:
-    [=:d:[C:ptr_load32:[.:tabs:[M:sp_state:0]]:[*:tab:64]]]
-    [=:folder:[C:sp_as_str:[C:ptr_load64:[.:docs:[M:sp_state:0]]:[*:d:32]]]]
+    [=:dv:[C:ptr_load32:[.:tabs:[M:sp_state:0]]:[*:tab:64]]]
+    [=:folder:[C:sp_as_str:[C:ptr_load64:[.:docs:[M:sp_state:0]]:[*:dv:32]]]]
     [=:fp:[C:sp_join:folder:[C:sp_as_str:[C:ptr_load64:[.:tabs:[M:sp_state:0]]:[+:[*:tab:64]:40]]]]]
     [I:[==:[C:sp_write_file:fp:body]:0]:
       [Seq:[C:sp_fail:9:[Ch:119\114\105\116\101\95\112\97\103\101]][X:0]]

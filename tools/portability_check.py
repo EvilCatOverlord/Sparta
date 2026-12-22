@@ -67,7 +67,9 @@ COSMOS_ALLOWED_IMPORTS = {
     "runtime.ast", "acc_stub.ast", "nrt_stub.ast", "../app_core.ast", "../core/editor.ast", "../core/search.ast",
     "../core/asterism_check.ast", "../core/store.ast",
 }
-COSMOS_ALLOWED_EXTS = {"sys_log", "sys_log_str", "sys_vm_reserve", "sys_ipc_call", "sys_shm_op"}
+COSMOS_ALLOWED_EXTS = {"sys_log", "sys_log_str", "sys_vm_reserve", "sys_ipc_call", "sys_shm_op",
+                     "sys_ep_create", "sys_proc_spawn_elf_caps", "sys_ipc_recv",
+                     "sys_ipc_reply_to", "sys_proc_op"}
 
 
 def decode_ch(line):
@@ -136,9 +138,9 @@ def main():
         # acc_stub.ast *defines* the Accretion API surface for Ring-3, so it
         # legitimately calls its own acc_* helpers; other cosmos sources must not.
         if rel in ("src/cosmos/acc_stub.ast", "src/cosmos/sparta_core_r3.ast"):
-            banned = r"\[(?:C|Ext):(?:nrt_|theme_|sys_(?!log|log_str|vm_reserve|ipc_call|shm_op))"
+            banned = r"\[(?:C|Ext):(?:nrt_|theme_|sys_(?!log|log_str|vm_reserve|ipc_call|shm_op|ep_create|proc_spawn_elf_caps|ipc_recv|ipc_reply_to|proc_op))"
         else:
-            banned = r"\[(?:C|Ext):(?:nrt_|acc_|theme_|sys_(?!log|log_str|vm_reserve|ipc_call|shm_op))"
+            banned = r"\[(?:C|Ext):(?:nrt_|acc_|theme_|sys_(?!log|log_str|vm_reserve|ipc_call|shm_op|ep_create|proc_spawn_elf_caps|ipc_recv|ipc_reply_to|proc_op))"
         if re.search(banned, text):
             errors.append(f"{rel}: disallowed host/presentation/OS identifier")
         if re.search(r"/bin/|/tmp/", text):

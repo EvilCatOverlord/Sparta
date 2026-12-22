@@ -266,13 +266,14 @@ CosmOS backend artifact, not just an audit:
    commit in Object 3); per-file RDFS objects can replace the snapshot when
    RDFS exposes enough namespace operations, and compiler scratch files move
    to the job service.
-4. **Compiler job service:** contract landed in 4w — `rt_job_check(path)`
-   returns status (1 ok / 2 errors / 3 unavailable) and `rt_job_log()`
-   returns an asterism-s2-shaped diagnostic log (parseable by
-   `ast_parse_diags`), currently executed in-process with the native
-   structural checker. Remaining: move execution into a service process
-   over IPC (returning log + exit marker) so `spa_compile_apply` and the
-   debounced job state machine stay unchanged when the UI lands.
+4. **Compiler job service (executed in 4z):** contract landed in 4w —
+   `rt_job_check(path)` returns status (1 ok / 2 errors / 3 unavailable)
+   and `rt_job_log()` returns an asterism-s2-shaped diagnostic log
+   (parseable by `ast_parse_diags`). Slice 4z executes it in a service
+   process (`src/cosmos/sparta_check_svc_r3.ast`, RDFS Object 4)
+   spawned over IPC with SHM content/log transfer, falling back to
+   the in-process checker on transport failure; gate sections 5e/6e
+   prove spawn/jobs/shutdown in both boots.
 5. **Presentation/input/clipboard:** swap `spa_run_live`/`spa_draw`/
    `spa_cleanup` and key producers to the Accretion-B/CosmOS window and input
    service (including pointer button timestamps and input serials); expose a

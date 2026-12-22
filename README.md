@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 4y is implemented and runnable (2026-12-21).
+> **Status:** slice 4z is implemented and runnable (2026-12-21).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -664,9 +664,15 @@ deps/                        tracked symlinks to sibling repos
    (hub → doc → edit → type → back through the app's own handlers). The
    in-guest app smoke awaits an upstream ring0 string-init fix (fault
    before `r3_main` at app scale).
-4z. **Next:** check-job service process over IPC, Accretion-B
-   presentation/input + theme assets; editor polish: input method (IME),
-   true MSDF typography; AI last.
+4z. **Slice 4z (done):** check-job service process over IPC — the
+   CosmOS gate spawns `sparta_check_svc_r3` (RDFS Object 4) with
+   endpoint+SHM caps, runs ok/broken/missing jobs through it
+   (`jobvia=1`, gate 5e/6e both boots), shuts it down cleanly, and
+   falls back to the in-process checker on transport failure; plus
+   `LOOP_VAR_ASSIGN` renames for the stricter checker (Sparta core
+   `d`→`di`/`dv`; upstream CosmOS `9183aa0`).
+5a. **Next:** Accretion-B presentation/input + theme assets; editor
+   polish: input method (IME), true MSDF typography; AI last.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

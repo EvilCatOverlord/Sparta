@@ -1333,6 +1333,15 @@ the in-guest app smoke is blocked on an upstream
 entry-probe verified) and lands with that fix. Linux `--ui-test` and
 all GPU shots are unchanged after the split.
 
+**Slice 4z addendum (check-job service process):** `rt_job_check` now
+executes in a spawned service process (`src/cosmos/sparta_check_svc_r3.ast`,
+delivered as RDFS Object 4, endpoint+SHM caps, op0 job / op1 shutdown)
+with the in-process checker as fallback; `hdr.jobvia` records service
+execution and gate sections 5e/6e prove it in both boots. The stricter
+checker (`LOOP_VAR_ASSIGN`) required `d`→`di`/`dv` renames in
+`store.ast`/`editor.ast` and upstream CosmOS `9183aa0` (`t`→`tt` in
+`idx_stage` so `mkrdfs` builds).
+
 ---
 
 ## 7. Asterism mode

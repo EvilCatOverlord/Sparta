@@ -83,11 +83,19 @@ ld -T "$COSMOS/user/user.ld" -nostdlib -z max-page-size=0x1000 \
   -o "$OUT/sparta_core.elf" \
   "$OUT/crt0_r3.o" "$OUT/runtime_asm.o" "$OUT/sparta_core.o"
 
-# 3. Build an RDFS v2 NVMe image with the ELF as Object 2 (the -nvbt target)
-#    and a 4096-byte zero blob as Object 3 (Sparta persistence snapshot).
+# 2b. Link the check-job service ELF (delivered as RDFS Object 4 and
+#     spawned by the gate over IPC; see src/cosmos/sparta_check_svc_r3.ast).
+"$CC" "$ROOT/src/cosmos/sparta_check_svc_r3.ast" "$OUT/sparta_check_svc.o" --emit-ring0-object
+ld -T "$COSMOS/user/user.ld" -nostdlib -z max-page-size=0x1000 \
+  -o "$OUT/sparta_check_svc.elf" \
+  "$OUT/crt0_r3.o" "$OUT/runtime_asm.o" "$OUT/sparta_check_svc.o"
+
+# 3. Build an RDFS v2 NVMe image with the ELF as Object 2 (the -nvbt target),
+#    a 4096-byte zero blob as Object 3 (Sparta persistence snapshot), and
+#    the check-job service ELF as Object 4.
 "$CC" "$COSMOS/rdfs_v2/mkrdfs.ast" "$OUT/mkrdfs"
 truncate -s 4096 "$OUT/sparta_store.bin"
-"$OUT/mkrdfs" "$OUT/sparta_boot.img" 4096 "$OUT/sparta_core.elf" "$OUT/sparta_store.bin"
+"$OUT/mkrdfs" "$OUT/sparta_boot.img" 4096 "$OUT/sparta_core.elf" "$OUT/sparta_store.bin" "$OUT/sparta_check_svc.elf"
 
 # 4. Boot the existing CosmOS kernel in -nvbt mode (kernel filename marker).
 cp "$KERNEL" "$OUT/kernel-nvbt.elf"

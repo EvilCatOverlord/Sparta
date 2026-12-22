@@ -1,0 +1,79 @@
+; Sparta/src/cosmos/sparta_check_svc_r3.ast — CosmOS Ring-3 check-job
+; service process (slice 4z).
+;
+; A tiny standalone Ring-3 ELF linked exactly like the headless core
+; gate (crt0_r3 + runtime_asm + this ring0 object) and delivered as
+; RDFS Object 4. The parent (sparta_core_r3) streams it from NVMe,
+; spawns it with capframe slot0 = job endpoint (child handle 0) and
+; slot1 = 4-page SHM block (child handle 1), then per job: writes
+; path+content into SHM (+0 len, +8 path_len, +16 path, +512
+; content), sys_ipc_call(ep, 0, content_len), and reads the status
+; reply plus the diagnostic log at +8192/+8200. Op 1 replies 0 and
+; exits so the parent can reap the pid.
+;
+; The check itself is the shared rt_job_check_src body from
+; runtime.ast running in this process's own address space (its own
+; joblog/jobstat state); the parent contract (status 1/2/3 +
+; asterism-s2-shaped log) is unchanged.
+
+[Import:runtime.ast]
+[Import:../core/asterism_check.ast]
+
+; Run one job from the SHM block: build path/source strings, check,
+; copy the log back. Returns the status (1 ok / 2 errors / 3
+; unavailable for malformed SHM headers).
+[F:svc_run_job@40:i32:
+  [Seq:
+    [=:sva:551366426624]
+    [=:clen:[C:ptr_load64:sva:0]]
+    [=:plen:[C:ptr_load64:sva:8]]
+    [I:[|:[<:clen:0]:[|:[>:clen:7000]:[|:[<:plen:0]:[>:plen:240]]]]:
+      [Seq:
+        [C:ptr_store64:sva:8192:0]
+        [X:3]]
+      [N:]]
+    [=:pbuf:[C:ptr_alloc:[+:plen:1]]]
+    [=:sbuf:[C:ptr_alloc:[+:clen:1]]]
+    [I:[|:[==:pbuf:0]:[==:sbuf:0]]:
+      [Seq:
+        [C:ptr_store64:sva:8192:0]
+        [X:3]]
+      [N:]]
+    [L:i:i64:0:plen:[C:ptr_store8:pbuf:i:[C:ptr_load8:sva:[+:i:16]]]]
+    [C:ptr_store8:pbuf:plen:0]
+    [L:i:i64:0:clen:[C:ptr_store8:sbuf:i:[C:ptr_load8:sva:[+:i:512]]]]
+    [C:ptr_store8:sbuf:clen:0]
+    [=:st:[C:rt_job_check_src:[C:rt_p2s:pbuf]:[C:rt_p2s:sbuf]]]
+    [=:log:[C:rt_job_log]]
+    [=:ll:[C:len:log]]
+    [I:[>:ll:8000]:[=:ll:8000]:[N:]]
+    [L:i:i64:0:ll:[C:ptr_store8:sva:[+:i:8200]:[C:ptr_load8:[C:str_ptr:log]:i]]]
+    [C:ptr_store64:sva:8192:ll]
+    [X:st]]]
+
+[F:r3_main@60:arg0:i64:arg1:i64:i64:
+  [Seq:
+    [=:sva:551366426624]
+    [I:[!=:[C:sys_shm_op:1:1:sva]:sva]:[X:3]:[N:]]
+    [=:req:[C:ptr_alloc:64]]
+    [I:[==:req:0]:[X:3]:[N:]]
+    [L:z:i64:0:4:[C:ptr_store64:req:[*:z:8]:0]]
+    [=:run:1]
+    [L:it:i64:0:100000:
+      [I:[==:run:1]:
+        [Seq:
+          [=:qh:[C:sys_ipc_recv:0:req]]
+          [I:[>=:qh:0]:
+            [Seq:
+              [=:rid:[C:ptr_load64:req:0]]
+              [=:op:[C:ptr_load64:req:8]]
+              [I:[==:op:1]:
+                [Seq:
+                  [C:sys_ipc_reply_to:rid:0]
+                  [=:run:0]]
+                [I:[==:op:0]:
+                  [C:sys_ipc_reply_to:rid:[C:svc_run_job]]
+                  [C:sys_ipc_reply_to:rid:3]]]]
+            [N:]]]
+        [N:]]]
+    [X:0]]]
