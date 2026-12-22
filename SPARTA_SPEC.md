@@ -1514,6 +1514,25 @@ By explicit user direction AI waits until the app is largely complete.
 - Per-model adapters normalize streaming deltas, usage, effort parameters;
   panel scoped to current tab by default.
 
+### 8.1 Implemented transport (slice 5g)
+
+- Detached `curl` job per request (scratch body/header files,
+  streamed `.out`, exit marker, done file); polled per frame.
+  The API key travels in the header file, never argv.
+- Adapters: OpenAI-compatible (`reasoning_effort`, xhigh/max
+  clamp to high), Anthropic (`thinking.budget_tokens`
+  [1024/4096/16000/32000/64000], `max_tokens` raised at
+  effort >= 2), Ollama (`options.num_predict`
+  [1024/4096/16384/32768/-1]). Effort levels are exactly
+  `low/medium/high/xhigh/max` and only shape the request.
+- Config persists GUI-only in `<ws>/.sparta/ai.json`
+  (provider, effort, attach, base, model, key). Attached
+  context is the current tab body (<= 32 KiB) with explicit
+  `[Current document]` / `[Request]` markers. Responses are
+  proposed text until Apply inserts them at the caret.
+- In-guest (CosmOS) the panel/config operate but transport
+  reports unavailable until the native HTTP/TLS backend.
+
 ---
 
 ## 9. Milestones

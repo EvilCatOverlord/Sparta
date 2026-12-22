@@ -1778,3 +1778,66 @@ off by default so existing rendering is bit-identical:
 - **Debt:** MSDF as default (needs layout-metric migration for
   all views + shot refresh), inline IME preedit at caret,
   full-resolution presentation, AI.
+
+## 48. Slice-5g AI panel (mock-proven transport, three adapters)
+
+The deferred AI want (SPEC section 8) is now implemented as a
+GUI-only panel (modal 9, sidebar button, actions 62-72):
+
+- **Config (GUI-only):** `<ws>/.sparta/ai.json` holds provider
+  (0 OpenAI-compatible / 1 Anthropic / 2 Ollama), reasoning
+  effort, attach toggle, base URL, model, and API key. The
+  panel loads it on open and saves on provider change, send,
+  and close. No env vars, no CLI, no config files elsewhere.
+  Effort is per-workspace for now (per-model effort is debt).
+- **Transport:** a detached `curl` subprocess job (the
+  compiler-job pattern): request body/headers go to scratch
+  files (`/tmp/sparta_ai<tag>.json/.hdr`, so the key never
+  sits in argv), stdout streams to `.out`, stderr to `.err`,
+  then an exit marker (`__SPARTA_EXIT:<n>`) and a done file.
+  `spa_ai_tick` polls per frame from the live loop and
+  rebuilds on change. Stop marks the job cancelled
+  (generation bump; the curl child itself is not killed yet).
+- **Adapters:** OpenAI `reasoning_effort` (xhigh/max clamp to
+  high; SSE `delta.content`), Anthropic
+  `thinking.budget_tokens` [1024/4096/16000/32000/64000] with
+  `max_tokens = budget+4096` at effort >= 2 (`text_delta`
+  only, thinking deltas ignored), Ollama
+  `options.num_predict` [1024/4096/16384/32768/-1] (NDJSON
+  `message.content`). Base URLs normalize (trailing slash,
+  `/v1` appended for providers 0/1 when missing).
+- **Context:** attach sends the current tab body (<= 32 KiB)
+  wrapped as `[Current document] ... [Request] ...`;
+  otherwise only the prompt. Output stays proposed text
+  until Apply inserts it at the editor caret.
+- **JSON handling:** hand-rolled escape/decode helpers
+  (`spa_ai_jesc`/`spa_ai_jstr_at`); `\uXXXX` decodes BMP code
+  points (non-ASCII becomes `?`), surrogate pairs are not
+  combined yet.
+- **Guest:** the panel and config work over the Ring-3 RAM
+  FS; transport returns unavailable in-guest until the
+  CosmOS HTTP/TLS backend lands (the two-boot gate passes
+  with the AI code linked).
+- **Verification:** new `tests/mock_ai_server.py` (three
+  provider shapes on 127.0.0.1:18765, saves the last request
+  body) driven by UI-test section 19: send/stream/apply on
+  provider 0 (asserts `reasoning_effort` and attached
+  context in the captured request, `Hello mock world`
+  lands in the editor), Anthropic `thinking`, Ollama
+  `num_predict`, and stop/cancel on a slow model.
+  `./tools/check.sh`, `--gpu` shots, the CosmOS gate, and a
+  live 3-frame smoke all pass.
+- **Compliance fixes ridden along:** the upstream
+  fail-closed `DROPPED_STATEMENT` checker and SSA MIR
+  dominance landed mid-slice and exposed long-tolerated
+  bracket sloppiness. Fixed properly (not widened): loop /
+  branch closes in `core/store.ast` (skip-compound/value,
+  parse chain tier bumps), `app_core` (IME commit loop now
+  closes before the preedit sync, `bp` gets a dominating
+  definition, preview-meta/diag/pointer/rm sites), and a
+  `Seq` wrap in `tests/test_jit_preview.ast`; guest-input
+  tiers bumped for the gate. Also adopted upstream's
+  `msdf_font_load` -> `acc_msdf_load` rename in the wrapper.
+- **Debt:** killing the curl child on stop, per-model
+  effort and credentials, `\u` surrogate pairs, in-guest
+  transport, full-resolution presentation.

@@ -36,6 +36,7 @@ FUNC_RE = re.compile(r"^\[F:([A-Za-z0-9_]+)@")
 ALLOWED_BIN = {
     "spa_compile_check": {"sh", "asterism-s2"},
     "spa_compile_start_job": {"sh", "asterism-s2"},
+    "spa_ai_send": {"sh", "curl"},
     "spa_ui_test": {"sleep"},
     "spa_repo_ui_test": {"sleep"},
 }
@@ -47,6 +48,8 @@ ALLOWED_TMP = {
     "spa_compile_start_job",
     "spa_compile_tick",
     "spa_compile_cleanup",
+    "spa_ai_send",
+    "spa_ai_tick",
 }
 
 # Non-pure OS builtins that core modules may call (documented platform seam).

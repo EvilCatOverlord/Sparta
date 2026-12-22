@@ -37,7 +37,7 @@
 
 ; One keyboard byte (make/break, extended-aware). Returns 1 when a
 ; make code was dispatched to spa_process_key(ap, code, mods).
-[F:gi_kbd@29:ap:i64:byt:i32:i32:
+[F:gi_kbd@33:ap:i64:byt:i32:i32:
   [Seq:
     [I:[!=:[.:ext:[M:guest_inp:0]]:0]:
       [Seq:
@@ -73,7 +73,7 @@
 
 ; One mouse byte. Returns 1 when a 3-byte packet completed and was
 ; dispatched (move + button edges).
-[F:gi_mouse@28:ap:i64:byt:i32:i32:
+[F:gi_mouse@32:ap:i64:byt:i32:i32:
   [Seq:
     [I:[&:[==:[.:ms:[M:guest_inp:0]]:0]:[!=:[&:byt:8]:0]]:
       [Seq:
@@ -120,7 +120,7 @@
 
 ; Drain up to 256 queued events (keyboard makes + completed mouse
 ; packets) into the app. Returns the dispatched count.
-[F:spa_guest_pump@30:ap:i64:i32:
+[F:spa_guest_pump@34:ap:i64:i32:
   [Seq:
     [=:n:0]
     [=:go:1]

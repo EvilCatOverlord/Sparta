@@ -23,8 +23,15 @@
 [Import:core/asterism_check.ast]
 
 
-[D:SpaStrings:[query:s][modal:s][ws:s][tpath:s][wssig:s][rpath:s][rentries:s][rfile:s][clip:s][lmsg:s][ldiag:s][rroot:s][rfilter:s][find:s][guisrc:s][rowtgt:s][imepre:s]]
+[D:SpaStrings:[query:s][modal:s][ws:s][tpath:s][wssig:s][rpath:s][rentries:s][rfile:s][clip:s][lmsg:s][ldiag:s][rroot:s][rfilter:s][find:s][guisrc:s][rowtgt:s][imepre:s][aiprompt:s][airesp:s][aistat:s][aimodel:s][aibase:s][aikey:s]]
 [R:spa_strings:1:SpaStrings]
+
+; AI panel state (slice 5g): provider 0=OpenAI-compatible 1=Anthropic
+; 2=Ollama; effort 0..4 = low/medium/high/xhigh/max; job = transport
+; job active; gen = request generation; respoff = bytes consumed from
+; the response scratch file; n* = panel field node ids.
+[D:SpaAi:[provider:i32][effort:i32][attach:i32][gen:i32][job:i32][respoff:i32][nmodel:i32][nbase:i32][nkey:i32][nprompt:i32][body:s][hdr:s][url:s][user:s][base:s]]
+[R:spa_ai:1:SpaAi]
 
 ; App pointer layout (512 bytes):
 ;   +0 doc i32   +4 tab i32   +8 mode i32(0 hub,1 doc,2 repo)   +12 focus_search i32
@@ -728,6 +735,9 @@
     [=:tmb:[C:spa_button:ap:ui:sb:tlbl:2:0.0:34.0:11.0]]
     [C:acc_set_size:ui:tmb:1:0.0:0:34.0]
     [C:spa_bind:ap:tmb:30:0]
+    [=:aib:[C:spa_button:ap:ui:sb:[Ch:\65\73\32\65\115\115\105\115\116\97\110\116]:2:0.0:34.0:11.0]]
+    [C:acc_set_size:ui:aib:1:0.0:0:34.0]
+    [C:spa_bind:ap:aib:62:0]
     [C:spa_label:ap:sb:[C:cat:[C:sp_i2s:[C:sp_doc_count]]:[Ch:\32\68\79\67\83]]:10.0:1:0.0:14.0:3]
     [C:spa_label:ap:sb:[C:cat:[C:sp_i2s:[C:sp_tab_count]]:[Ch:\32\84\65\66\83]]:10.0:1:0.0:14.0:3]
     [C:spa_label:ap:sb:[Ch:\77\65\82\75\68\79\87\78\32\43\32\65\83\84\69\82\73\83\77]:10.0:1:0.0:14.0:3]
@@ -1162,6 +1172,9 @@
     [=:tmb:[C:spa_button:ap:ui:sb:tlbl:2:0.0:34.0:11.0]]
     [C:acc_set_size:ui:tmb:1:0.0:0:34.0]
     [C:spa_bind:ap:tmb:30:0]
+    [=:aib:[C:spa_button:ap:ui:sb:[Ch:\65\73\32\65\115\115\105\115\116\97\110\116]:2:0.0:34.0:11.0]]
+    [C:acc_set_size:ui:aib:1:0.0:0:34.0]
+    [C:spa_bind:ap:aib:62:0]
     [C:spa_label:ap:sb:[Ch:\80\76\65\73\78\32\70\73\76\69\83\32\47\32\65\85\84\79\45\83\65\86\69\68]:9.0:1:0.0:14.0:3]
     [X:]]]
 
@@ -1263,8 +1276,8 @@
       [Seq:
         [=:ds:[Ch:\32\47\32\83\89\78\84\65\88\32\79\75]]
         [I:[>:nerr:0]:
-          [=:ds:[C:cat:[Ch:\32\47\32]:[C:cat:[C:sp_i2s:nerr]:[Ch:\32\73\83\83\85\69\83]]]]
-          [=:mrole:7]
+          [Seq:[=:ds:[C:cat:[Ch:\32\47\32]:[C:cat:[C:sp_i2s:nerr]:[Ch:\32\73\83\83\85\69\83]]]]
+          [=:mrole:7]]
           [N:]]
         [I:[==:ltab:tab]:
           [Seq:
@@ -1304,7 +1317,8 @@
         [I:[==:modal:1]:[C:spa_modal_new_tab:ap:main]:[N:]]
         [I:[==:modal:3]:[C:spa_modal_page_menu:ap:main]:[N:]]
         [I:[==:modal:4]:[C:spa_modal_rename:ap:main]:[N:]]
-        [I:[==:modal:5]:[C:spa_modal_delete:ap:main]:[N:]]]
+        [I:[==:modal:5]:[C:spa_modal_delete:ap:main]:[N:]]
+        [I:[==:modal:9]:[C:spa_ai_panel:ap:main]:[N:]]]
       [Seq:
         [=:sv:[C:acc_scroll_view:ui:main:1:0.0:1:0.0:16.0:4.0]]
         [C:ptr_store32:ap:100:sv]
@@ -1784,7 +1798,7 @@
                                 [C:spa_diag_add:drecs:lid:[+:dg2:7]]]
                               [N:]]]
                           [N:]]]
-                      [N:]]]
+                      ]]
                   [N:]]]
               [N:]]]]
         [=:irow:[+:irow:nc]]
@@ -2418,7 +2432,7 @@
                         [C:acc_store_f32:ap:300:py]]
                       [N:]]]
                   [N:]]]
-              [N:]]]
+              ]]
           [N:]]]
       [N:]]
     [X:ok]]]
@@ -2616,7 +2630,7 @@
         [Seq:
           [=:nm:[C:dirent:path:k]]
           [I:[==:[C:len:nm]:0]:
-            [=:stop:1]
+            [Seq:[=:stop:1]]
             [Seq:
               [I:[==:[C:spa_repo_dot_name:nm]:0]:
                 [Seq:
@@ -2635,7 +2649,7 @@
                     [N:]]]
                 [Seq:
                   [=:k:[+:k:1]]]]]
-            [N:]]]]]
+            ]]]]
     [I:[==:ok:1]:[X:[C:spa_rmdir:path]]:[X:0]]]]
 
 [F:spa_rm_one@18:path:s:i32:
@@ -3827,7 +3841,7 @@
                            [N:]]]
                        [N:]]]
                    [N:]]]
-               [N:]]]]
+               ]]]
          [N:]]]]
     [X:h]]]
 
@@ -4357,6 +4371,9 @@
     [=:tmb:[C:spa_button:ap:ui:sb:tlbl:2:0.0:34.0:11.0]]
     [C:acc_set_size:ui:tmb:1:0.0:0:34.0]
     [C:spa_bind:ap:tmb:30:0]
+    [=:aib:[C:spa_button:ap:ui:sb:[Ch:\65\73\32\65\115\115\105\115\116\97\110\116]:2:0.0:34.0:11.0]]
+    [C:acc_set_size:ui:aib:1:0.0:0:34.0]
+    [C:spa_bind:ap:aib:62:0]
     [C:spa_label:ap:sb:[Ch:\80\76\65\73\78\32\70\73\76\69\83\32\47\32\65\85\84\79\45\83\65\86\69\68]:9.0:1:0.0:14.0:3]
     [X:]]]
 
@@ -4987,7 +5004,7 @@
           [N:]]]]
     [X:]]]
 
-[F:spa_handle_click@25:ap:i64:nid:i32:void:
+[F:spa_handle_click@31:ap:i64:nid:i32:void:
   [Seq:
     [I:[&:[>=:nid:0]:[<:nid:256]]:
       [Seq:
@@ -5150,6 +5167,71 @@
                   [N:]]
                 [I:[==:act:57]:
                   [C:spa_gui_apply:ap]
+                  [N:]]
+                [I:[==:act:62]:
+                  [C:spa_ai_open:ap]
+                  [N:]]
+                [I:[==:act:63]:
+                  [Seq:
+                    [=:op:[.:provider:[M:spa_ai:0]]]
+                    [=:[.:provider:[M:spa_ai:0]]:[I:[==:op:2]:0:[+:op:1]]]
+                    [I:[|:[<=:[C:spa_ai_slen:[.:aibase:[M:spa_strings:0]]]:0]:[==:[.:aibase:[M:spa_strings:0]]:[C:spa_ai_provider_base:op]]]:
+                      [=:[.:aibase:[M:spa_strings:0]]:[C:spa_ai_provider_base:[.:provider:[M:spa_ai:0]]]]
+                      [N:]]
+                    [C:spa_ai_save:ap]
+                    [C:spa_build:ap]]
+                  [N:]]
+                [I:[==:act:64]:
+                  [Seq:
+                    [=:[.:attach:[M:spa_ai:0]]:[I:[==:[.:attach:[M:spa_ai:0]]:1]:0:1]]
+                    [C:spa_ai_save:ap]
+                    [C:spa_build:ap]]
+                  [N:]]
+                [I:[==:act:65]:
+                  [Seq:
+                    [C:spa_ai_send:ap]
+                    [C:spa_ai_save:ap]
+                    [C:spa_build:ap]]
+                  [N:]]
+                [I:[==:act:66]:
+                  [Seq:
+                    [C:spa_ai_stop:ap]
+                    [C:spa_build:ap]]
+                  [N:]]
+                [I:[==:act:67]:
+                  [Seq:
+                    [C:spa_ai_apply:ap]
+                    [C:spa_build:ap]]
+                  [N:]]
+                [I:[==:act:68]:
+                  [Seq:
+                    [=:[.:effort:[M:spa_ai:0]]:0]
+                    [C:spa_ai_save:ap]
+                    [C:spa_build:ap]]
+                  [N:]]
+                [I:[==:act:69]:
+                  [Seq:
+                    [=:[.:effort:[M:spa_ai:0]]:1]
+                    [C:spa_ai_save:ap]
+                    [C:spa_build:ap]]
+                  [N:]]
+                [I:[==:act:70]:
+                  [Seq:
+                    [=:[.:effort:[M:spa_ai:0]]:2]
+                    [C:spa_ai_save:ap]
+                    [C:spa_build:ap]]
+                  [N:]]
+                [I:[==:act:71]:
+                  [Seq:
+                    [=:[.:effort:[M:spa_ai:0]]:3]
+                    [C:spa_ai_save:ap]
+                    [C:spa_build:ap]]
+                  [N:]]
+                [I:[==:act:72]:
+                  [Seq:
+                    [=:[.:effort:[M:spa_ai:0]]:4]
+                    [C:spa_ai_save:ap]
+                    [C:spa_build:ap]]
                   [N:]]
                 [I:[==:act:25]:
                   [Seq:
@@ -5350,8 +5432,9 @@
       [N:]]
     [X:]]]
 
-[F:spa_modal_key@25:ap:i64:key:i32:mods:i32:i32:
+[F:spa_modal_key@31:ap:i64:key:i32:mods:i32:i32:
   [Seq:
+    [I:[==:[C:ptr_load32:ap:136]:9]:[X:[C:spa_ai_key:ap:key:mods]]:[N:]]
     [=:ui:[C:ptr_load64:ap:24]]
     [=:rc:0]
     [I:[==:key:14]:
@@ -5536,8 +5619,12 @@
                   [=:out:[C:cat:out:nm]]
                   [I:[>=:[C:stat_mode:mp:0]:0]:
                     [Seq:
-                      [=:out:[C:cat:out:[C:cat:[Ch:\58]:[C:sp_i2s:[&:[C:stat_mtime:mp:0]:2147483647]]]]]
-                      [=:out:[C:cat:out:[C:cat:[Ch:\58]:[C:sp_i2s:[&:[C:stat_size:mp:0]:2147483647]]]]]]
+                      [=:tmp:[C:ptr_alloc:8]]
+                      [C:ptr_store64:tmp:0:[&:[C:stat_mtime:mp:0]:2147483647]]
+                      [=:out:[C:cat:out:[C:cat:[Ch:\58]:[C:sp_i2s:[C:ptr_load32:tmp:0]]]]]
+                      [C:ptr_store64:tmp:0:[&:[C:stat_size:mp:0]:2147483647]]
+                      [=:out:[C:cat:out:[C:cat:[Ch:\58]:[C:sp_i2s:[C:ptr_load32:tmp:0]]]]]
+                      [C:ptr_free:tmp:8]]
                     [N:]]
                   [=:out:[C:cat:out:[Ch:10]]]]
                 [N:]]]]]
@@ -5695,7 +5782,7 @@
       [N:]]
     [X:res]]]
 
-[F:spa_process_key@27:ap:i64:key:i32:mods:i32:i32:
+[F:spa_process_key@32:ap:i64:key:i32:mods:i32:i32:
   [Seq:
     [=:ui:[C:ptr_load64:ap:24]]
     [=:mode:[C:ptr_load32:ap:8]]
@@ -5798,6 +5885,609 @@
     [I:[!=:vk:0]:[C:nrt_ctx_destroy:vk]:[N:]]
     [I:[!=:errs:0]:[X:6]:[X:0]]]]
 
+; ---- AI PANEL (slice 5g): transport jobs, config, adapters ----
+; sparta_ai_transport boundary (SPEC section 8): request build +
+; detached curl job (streaming to scratch file, polled per frame,
+; compiler-job pattern) + incremental SSE/NDJSON token extraction.
+; Adapters: 0=OpenAI-compatible chat completions, 1=Anthropic
+; messages, 2=Ollama chat. Effort 0..4 = low/med/high/xhigh/max,
+; mapped per adapter in spa_ai_send. Config persists GUI-only in
+; <ws>/.sparta/ai.json (provider/effort/attach/base/model/key).
+
+[F:spa_ai_slen@20:s:s:i32:
+  [X:[I:[==:[C:str_ptr:s]:0]:0:[C:len:s]]]]
+
+[F:spa_ai_jesc@21:s:s:s:
+  [Seq:
+    [=:out:[Ch:]]
+    [L:i:i32:0:[C:spa_ai_slen:s]:
+      [Seq:
+        [=:c:[C:byte:s:i]]
+        [=:app:[C:chr:c]]
+        [I:[<:c:32]:
+          [Seq:
+            [=:hx:[Ch:\48\49\50\51\52\53\54\55\56\57\97\98\99\100\101\102]]
+            [=:app:[C:cat:[Ch:\92\117\48\48]:[C:cat:[C:sub:hx:[/:c:16]:[+:[/:c:16]:1]]:[C:sub:hx:[&:c:15]:[+:[&:c:15]:1]]]]]]
+          [N:]]
+        [I:[==:c:34]:[=:app:[Ch:\92\34]]:[N:]]
+        [I:[==:c:92]:[=:app:[Ch:\92\92]]:[N:]]
+        [I:[==:c:10]:[=:app:[Ch:\92\110]]:[N:]]
+        [I:[==:c:13]:[=:app:[Ch:\92\114]]:[N:]]
+        [I:[==:c:9]:[=:app:[Ch:\92\116]]:[N:]]
+        [=:out:[C:cat:out:app]]]
+      ]
+    [X:out]]]
+
+[F:spa_ai_jstr_at@21:s:s:pos:i32:s:
+  [Seq:
+    [=:out:[Ch:]]
+    [=:n:[C:spa_ai_slen:s]]
+    [=:i:[+:pos:1]]
+    [=:go:1]
+    [=:mode:0]
+    [=:cpv:0]
+    [=:urem:0]
+    [L:q:i32:0:8192:
+      [Seq:
+        [I:[==:go:1]:
+          [Seq:
+            [I:[<:i:n]:
+              [Seq:
+                [=:c:[C:byte:s:i]]
+                [I:[==:mode:2]:
+                  [Seq:
+                    [=:hv:0]
+                    [I:[&:[>=:c:48]:[<=:c:57]]:[=:hv:[-:c:48]]:[N:]]
+                    [I:[&:[>=:c:97]:[<=:c:102]]:[=:hv:[+:10:[-:c:87]]]:[N:]]
+                    [I:[&:[>=:c:65]:[<=:c:70]]:[=:hv:[+:10:[-:c:55]]]:[N:]]
+                    [=:cpv:[+:[*:cpv:16]:hv]]
+                    [=:urem:[-:urem:1]]
+                    [I:[==:urem:0]:
+                      [Seq:
+                        [=:mode:0]
+                        [I:[<:[&:cpv:65535]:128]:[=:out:[C:cat:out:[C:chr:cpv]]]:[=:out:[C:cat:out:[C:chr:63]]]]]
+                      [N:]]]
+                  [I:[==:mode:1]:
+                    [Seq:
+                      [=:mode:0]
+                      [I:[==:c:110]:[=:out:[C:cat:out:[Ch:\10]]]:
+                        [I:[==:c:114]:[=:out:[C:cat:out:[Ch:\13]]]:
+                          [I:[==:c:116]:[=:out:[C:cat:out:[Ch:\9]]]:
+                            [I:[==:c:117]:
+                              [Seq:
+                                [=:mode:2]
+                                [=:urem:4]
+                                [=:cpv:0]]
+                              [=:out:[C:cat:out:[C:chr:c]]]]]]]]
+                    [Seq:
+                      [I:[==:c:34]:
+                        [=:go:0]
+                        [I:[==:c:92]:
+                          [=:mode:1]
+                          [=:out:[C:cat:out:[C:chr:c]]]]]
+                      [N:]]]]
+                [=:i:[+:i:1]]]
+              [N:]]
+            [N:]]
+          [N:]]]
+    ]
+    [X:out]]]
+
+[F:spa_ai_cfg_str@22:txt:s:key:s:s:
+  [Seq:
+    [=:mk:[C:cat:[C:cat:[Ch:\34]:key]:[Ch:\34\58\34]]]
+    [=:pos:[C:sp_find_lit:txt:mk]]
+    [I:[<:pos:0]:[X:[Ch:]]:[N:]]
+    [X:[C:spa_ai_jstr_at:txt:[+:[+:pos:[C:len:mk]]:-1]]]]]
+
+[F:spa_ai_cfg_int@21:txt:s:key:s:def:i32:i32:
+  [Seq:
+    [=:mk:[C:cat:[C:cat:[Ch:\34]:key]:[Ch:\34\58]]]
+    [=:pos:[C:sp_find_lit:txt:mk]]
+    [I:[<:pos:0]:[X:def]:[N:]]
+    [=:i:[+:pos:[C:len:mk]]]
+    [=:n:[C:spa_ai_slen:txt]]
+    [L:q:i32:0:8:
+      [Seq:
+        [I:[&:[<:i:n]:[|:[==:[C:byte:txt:i]:32]:[==:[C:byte:txt:i]:9]]]:[=:i:[+:i:1]]:[N:]]
+        ]]
+    [=:neg:0]
+    [I:[&:[<:i:n]:[==:[C:byte:txt:i]:45]]:
+      [Seq:
+        [=:neg:1]
+        [=:i:[+:i:1]]]
+      [N:]]
+    [=:acc:0]
+    [=:any:0]
+    [L:q:i32:0:12:
+      [Seq:
+        [I:[<:[+:i:0]:n]:
+          [Seq:
+            [=:c:[C:byte:txt:i]]
+            [I:[&:[>=:c:48]:[<=:c:57]]:
+              [Seq:
+                [=:acc:[+:[*:acc:10]:[-:c:48]]]
+                [=:any:1]
+                [=:i:[+:i:1]]]
+              [N:]]]
+          [N:]]
+        ]]
+    [X:[I:[==:any:0]:def:[I:[==:neg:1]:[-:0:acc]:acc]]]]]
+
+[F:spa_ai_cfg_path@28:ap:i64:s:
+  [Seq:
+    [=:ws:[.:ws:[M:spa_strings:0]]]
+    [=:suf:[Ch:\47\46\115\112\97\114\116\97\47\97\105\46\106\115\111\110]]
+    [I:[&:[>:[C:spa_ai_slen:ws]:0]:[==:[C:byte:ws:[-:[C:spa_ai_slen:ws]:1]]:47]]:
+      [=:suf:[Ch:\46\115\112\97\114\116\97\47\97\105\46\106\115\111\110]]
+      [N:]]
+    [X:[C:cat:ws:suf]]]]
+
+[F:spa_ai_provider_base@20:p:i32:s:
+  [Seq:
+    [I:[==:p:1]:[X:[Ch:\104\116\116\112\115\58\47\47\97\112\105\46\97\110\116\104\114\111\112\105\99\46\99\111\109\47\118\49]]:[N:]]
+    [I:[==:p:2]:[X:[Ch:\104\116\116\112\58\47\47\49\50\55\46\48\46\48\46\49\58\49\49\52\51\52]]:[N:]]
+    [X:[Ch:\104\116\116\112\115\58\47\47\97\112\105\46\111\112\101\110\97\105\46\99\111\109\47\118\49]]]]
+
+[F:spa_ai_provider_model@20:p:i32:s:
+  [Seq:
+    [I:[==:p:1]:[X:[Ch:\99\108\97\117\100\101\45\115\111\110\110\101\116\45\52\45\53]]:[N:]]
+    [I:[==:p:2]:[X:[Ch:\108\108\97\109\97\51\46\49]]:[N:]]
+    [X:[Ch:\103\112\116\45\53\45\109\105\110\105]]]]
+
+[F:spa_ai_provider_name@20:p:i32:s:
+  [Seq:
+    [I:[==:p:1]:[X:[Ch:\65\110\116\104\114\111\112\105\99]]:[N:]]
+    [I:[==:p:2]:[X:[Ch:\79\108\108\97\109\97]]:[N:]]
+    [X:[Ch:\79\112\101\110\65\73]]]]
+
+[F:spa_ai_effort_name@20:e:i32:s:
+  [Seq:
+    [I:[==:e:0]:[X:[Ch:\108\111\119]]:[N:]]
+    [I:[==:e:2]:[X:[Ch:\104\105\103\104]]:[N:]]
+    [I:[==:e:3]:[X:[Ch:\120\104\105\103\104]]:[N:]]
+    [I:[==:e:4]:[X:[Ch:\109\97\120]]:[N:]]
+    [X:[Ch:\109\101\100\105\117\109]]]]
+
+[F:spa_ai_save@29:ap:i64:void:
+  [Seq:
+    [C:region_activate:[C:region_id:spa_ai]:0]
+    [=:js:[C:cat:[Ch:\123\34\112\114\111\118\105\100\101\114\34\58]:[C:cat:[C:sp_i2s:[.:provider:[M:spa_ai:0]]]:[Ch:\44\34\101\102\102\111\114\116\34\58]]]]
+    [=:js:[C:cat:js:[C:cat:[C:sp_i2s:[.:effort:[M:spa_ai:0]]]:[Ch:\44\34\97\116\116\97\99\104\34\58]]]]
+    [=:js:[C:cat:js:[C:cat:[C:sp_i2s:[.:attach:[M:spa_ai:0]]]:[Ch:\44\34\98\97\115\101\34\58\34]]]]
+    [=:js:[C:cat:js:[C:cat:[C:spa_ai_jesc:[.:aibase:[M:spa_strings:0]]]:[Ch:\34\44\34\109\111\100\101\108\34\58\34]]]]
+    [=:js:[C:cat:js:[C:cat:[C:spa_ai_jesc:[.:aimodel:[M:spa_strings:0]]]:[Ch:\34\44\34\107\101\121\34\58\34]]]]
+    [=:js:[C:cat:js:[C:cat:[C:spa_ai_jesc:[.:aikey:[M:spa_strings:0]]]:[Ch:\34\125\10]]]]
+    [C:sp_write_file:[C:spa_ai_cfg_path:ap]:js]
+    [X:]]]
+
+[F:spa_ai_load@29:ap:i64:void:
+  [Seq:
+    [C:region_activate:[C:region_id:spa_ai]:0]
+    [=:[.:job:[M:spa_ai:0]]:0]
+    [=:[.:gen:[M:spa_ai:0]]:0]
+    [=:[.:respoff:[M:spa_ai:0]]:0]
+    [=:txt:[C:readfile:[C:spa_ai_cfg_path:ap]]]
+    [I:[<=:[C:spa_ai_slen:txt]:0]:
+      [Seq:
+        [=:[.:provider:[M:spa_ai:0]]:0]
+        [=:[.:effort:[M:spa_ai:0]]:1]
+        [=:[.:attach:[M:spa_ai:0]]:1]
+        [X:]]
+      [N:]]
+    [=:[.:provider:[M:spa_ai:0]]:[C:spa_ai_cfg_int:txt:[Ch:\112\114\111\118\105\100\101\114]:0]]
+    [=:[.:effort:[M:spa_ai:0]]:[C:spa_ai_cfg_int:txt:[Ch:\101\102\102\111\114\116]:1]]
+    [=:[.:attach:[M:spa_ai:0]]:[C:spa_ai_cfg_int:txt:[Ch:\97\116\116\97\99\104]:1]]
+    [=:[.:aibase:[M:spa_strings:0]]:[C:spa_ai_cfg_str:txt:[Ch:\98\97\115\101]]]
+    [=:[.:aimodel:[M:spa_strings:0]]:[C:spa_ai_cfg_str:txt:[Ch:\109\111\100\101\108]]]
+    [=:[.:aikey:[M:spa_strings:0]]:[C:spa_ai_cfg_str:txt:[Ch:\107\101\121]]]
+    [X:]]]
+
+[F:spa_ai_stop@28:ap:i64:void:
+  [Seq:
+    [C:region_activate:[C:region_id:spa_ai]:0]
+    [I:[!=:[.:job:[M:spa_ai:0]]:0]:
+      [Seq:
+        [=:[.:gen:[M:spa_ai:0]]:[+:[.:gen:[M:spa_ai:0]]:1]]
+        [=:[.:job:[M:spa_ai:0]]:0]
+        [=:[.:aistat:[M:spa_strings:0]]:[Ch:\99\97\110\99\101\108\108\101\100]]]
+      [N:]]
+    [X:]]]
+
+[F:spa_ai_apply@28:ap:i64:i32:
+  [Seq:
+    [=:bp:[C:ptr_load64:ap:128]]
+    [=:rs:[.:airesp:[M:spa_strings:0]]]
+    [I:[|:[==:bp:0]:[<=:[C:spa_ai_slen:rs]:0]]:[X:0]:[N:]]
+    [X:[I:[>:[C:ed_insert_str:bp:rs]:0]:1:0]]]]
+
+; Extract one streamed text token from a response line, per adapter.
+[F:spa_ai_token_of@22:line:s:prov:i32:s:
+  [Seq:
+    [=:mk:[I:[==:prov:1]:[Ch:\34\116\101\120\116\34\58\34]:[Ch:\34\99\111\110\116\101\110\116\34\58\34]]]
+    [I:[&:[==:prov:1]:[<:[C:sp_find_lit:line:[Ch:\116\101\120\116\95\100\101\108\116\97]]:0]]:[X:[Ch:]]:[N:]]
+    [=:pos:[C:sp_find_lit:line:mk]]
+    [I:[<:pos:0]:
+      [Seq:
+        [=:mk:[C:cat:[C:sub:mk:0:[-:[C:len:mk]:1]]:[Ch:\32\34]]]
+        [=:pos:[C:sp_find_lit:line:mk]]]
+      [N:]]
+    [I:[<:pos:0]:[X:[Ch:]]:[N:]]
+    [X:[C:spa_ai_jstr_at:line:[+:pos:[-:[C:len:mk]:1]]]]]]
+
+; Per-provider request builders (flat Seqs; results in SpaAi
+; scratch fields body/hdr/url, inputs via user/base scratch).
+[F:spa_ai_body0@22:ap:i64:void:
+  [Seq:
+    [=:jm:[C:spa_ai_jesc:[.:aimodel:[M:spa_strings:0]]]]
+    [=:user:[.:user:[M:spa_ai:0]]]
+    [=:key:[.:aikey:[M:spa_strings:0]]]
+    [=:base:[.:base:[M:spa_ai:0]]]
+    [=:eff:[.:effort:[M:spa_ai:0]]]
+    [=:estr:[C:spa_ai_effort_name:eff]]
+    [I:[>=:eff:3]:[=:estr:[Ch:\104\105\103\104]]:[N:]]
+    [=:body:[C:cat:[Ch:\123\34\109\111\100\101\108\34\58\34]:[C:cat:jm:[Ch:\34\44\34\115\116\114\101\97\109\34\58\116\114\117\101\44\34\114\101\97\115\111\110\105\110\103\95\101\102\102\111\114\116\34\58\34]]]]
+    [=:body:[C:cat:body:[C:cat:estr:[Ch:\34\44\34\109\101\115\115\97\103\101\115\34\58\91\123\34\114\111\108\101\34\58\34\115\121\115\116\101\109\34\44\34\99\111\110\116\101\110\116\34\58\34]]]]
+    [=:body:[C:cat:body:[C:cat:[C:spa_ai_jesc:[Ch:\89\111\117\32\97\114\101\32\97\32\99\111\110\99\105\115\101\32\99\111\100\105\110\103\47\119\114\105\116\105\110\103\32\97\115\115\105\115\116\97\110\116\32\105\110\115\105\100\101\32\97\32\108\111\99\97\108\45\102\105\114\115\116\32\100\111\99\117\109\101\110\116\32\97\112\112\46\32\82\101\112\108\121\32\119\105\116\104\32\116\104\101\32\112\114\111\112\111\115\101\100\32\116\101\120\116\32\111\110\108\121\46]]:[Ch:\34\125\44\123\34\114\111\108\101\34\58\34\117\115\101\114\34\44\34\99\111\110\116\101\110\116\34\58\34]]]]
+    [=:body:[C:cat:body:[C:cat:user:[Ch:\34\125\93\125]]]]
+    [=:[.:body:[M:spa_ai:0]]:body]
+    [=:[.:hdr:[M:spa_ai:0]]:[C:cat:[Ch:\65\117\116\104\111\114\105\122\97\116\105\111\110\58\32\66\101\97\114\101\114\32]:[C:cat:key:[Ch:\10\67\111\110\116\101\110\116\45\84\121\112\101\58\32\97\112\112\108\105\99\97\116\105\111\110\47\106\115\111\110\10]]]]
+    [=:[.:url:[M:spa_ai:0]]:[C:cat:base:[Ch:\47\99\104\97\116\47\99\111\109\112\108\101\116\105\111\110\115]]]
+    [X:]]]
+
+[F:spa_ai_body1@22:ap:i64:void:
+  [Seq:
+    [=:jm:[C:spa_ai_jesc:[.:aimodel:[M:spa_strings:0]]]]
+    [=:user:[.:user:[M:spa_ai:0]]]
+    [=:key:[.:aikey:[M:spa_strings:0]]]
+    [=:base:[.:base:[M:spa_ai:0]]]
+    [=:eff:[.:effort:[M:spa_ai:0]]]
+    [=:bud:64000]
+    [I:[==:eff:0]:[=:bud:1024]:[I:[==:eff:1]:[=:bud:4096]:[I:[==:eff:2]:[=:bud:16000]:[I:[==:eff:3]:[=:bud:32000]:[N:]]]]]
+    [=:mt:[I:[>=:eff:2]:[+:bud:4096]:4096]]
+    [=:body:[C:cat:[Ch:\123\34\109\111\100\101\108\34\58\34]:[C:cat:jm:[Ch:\34\44\34\109\97\120\95\116\111\107\101\110\115\34\58]]]]
+    [=:body:[C:cat:body:[C:cat:[C:sp_i2s:mt]:[Ch:\44\34\115\116\114\101\97\109\34\58\116\114\117\101]]]]
+    [I:[>=:eff:2]:
+      [Seq:
+        [=:body:[C:cat:body:[Ch:\44\34\116\104\105\110\107\105\110\103\34\58\123\34\116\121\112\101\34\58\34\101\110\97\98\108\101\100\34\44\34\98\117\100\103\101\116\95\116\111\107\101\110\115\34\58]]]
+        [=:body:[C:cat:body:[C:cat:[C:sp_i2s:bud]:[Ch:\125]]]]
+      [N:]]
+    [=:body:[C:cat:body:[Ch:\44\34\109\101\115\115\97\103\101\115\34\58\91\123\34\114\111\108\101\34\58\34\117\115\101\114\34\44\34\99\111\110\116\101\110\116\34\58\34]]]]
+    [=:body:[C:cat:body:[C:cat:user:[Ch:\34\125\93\125]]]]
+    [=:[.:body:[M:spa_ai:0]]:body]
+    [=:[.:hdr:[M:spa_ai:0]]:[C:cat:[Ch:\120\45\97\112\105\45\107\101\121\58\32]:[C:cat:key:[Ch:\10\97\110\116\104\114\111\112\105\99\45\118\101\114\115\105\111\110\58\32\50\48\50\51\45\48\54\45\48\49\10\67\111\110\116\101\110\116\45\84\121\112\101\58\32\97\112\112\108\105\99\97\116\105\111\110\47\106\115\111\110\10]]]]
+    [=:[.:url:[M:spa_ai:0]]:[C:cat:base:[Ch:\47\109\101\115\115\97\103\101\115]]]
+    [X:]]]
+
+[F:spa_ai_body2@22:ap:i64:void:
+  [Seq:
+    [=:jm:[C:spa_ai_jesc:[.:aimodel:[M:spa_strings:0]]]]
+    [=:user:[.:user:[M:spa_ai:0]]]
+    [=:base:[.:base:[M:spa_ai:0]]]
+    [=:eff:[.:effort:[M:spa_ai:0]]]
+    [=:npn:[Ch:\45\49]]
+    [I:[==:eff:0]:[=:npn:[Ch:\49\48\50\52]]:[I:[==:eff:1]:[=:npn:[Ch:\52\48\57\54]]:[I:[==:eff:2]:[=:npn:[Ch:\49\54\51\56\52]]:[I:[==:eff:3]:[=:npn:[Ch:\51\50\55\54\56]]:[N:]]]]]
+    [=:body:[C:cat:[Ch:\123\34\109\111\100\101\108\34\58\34]:[C:cat:jm:[Ch:\34\44\34\115\116\114\101\97\109\34\58\116\114\117\101\44\34\109\101\115\115\97\103\101\115\34\58\91\123\34\114\111\108\101\34\58\34\117\115\101\114\34\44\34\99\111\110\116\101\110\116\34\58\34]]]]
+    [=:body:[C:cat:body:[C:cat:user:[Ch:\34\125\93\44\34\111\112\116\105\111\110\115\34\58\123\34\110\117\109\95\112\114\101\100\105\99\116\34\58]]]]
+    [=:body:[C:cat:body:[C:cat:npn:[Ch:\125\125]]]]
+    [=:[.:body:[M:spa_ai:0]]:body]
+    [=:[.:hdr:[M:spa_ai:0]]:[Ch:\67\111\110\116\101\110\116\45\84\121\112\101\58\32\97\112\112\108\105\99\97\116\105\111\110\47\106\115\111\110\10]]
+    [=:[.:url:[M:spa_ai:0]]:[C:cat:base:[Ch:\47\97\112\105\47\99\104\97\116]]]
+    [X:]]]
+
+; Build the request for the current config and start a detached
+; curl job (compiler-job pattern). Returns 1 when started.
+[F:spa_ai_send@28:ap:i64:i32:
+  [Seq:
+    [C:region_activate:[C:region_id:spa_ai]:0]
+    [I:[!=:[.:job:[M:spa_ai:0]]:0]:[X:0]:[N:]]
+    [=:prov:[.:provider:[M:spa_ai:0]]]
+    [=:eff:[.:effort:[M:spa_ai:0]]]
+    [=:prompt:[.:aiprompt:[M:spa_strings:0]]]
+    [=:model:[.:aimodel:[M:spa_strings:0]]]
+    [=:base:[.:aibase:[M:spa_strings:0]]]
+    [=:key:[.:aikey:[M:spa_strings:0]]]
+    [I:[<=:[C:spa_ai_slen:prompt]:0]:
+      [Seq:
+        [=:[.:aistat:[M:spa_strings:0]]:[Ch:\101\110\116\101\114\32\97\32\112\114\111\109\112\116]]
+        [X:0]]
+      [N:]]
+    [I:[<=:[C:spa_ai_slen:model]:0]:
+      [Seq:
+        [=:[.:aistat:[M:spa_strings:0]]:[Ch:\115\101\116\32\97\32\109\111\100\101\108]]
+        [X:0]]
+      [N:]]
+    [I:[&:[!=:prov:2]:[&:[<=:[C:spa_ai_slen:key]:0]:[&:[<:[C:sp_find_lit:base:[Ch:\49\50\55\46\48\46\48\46\49]]:0]:[<:[C:sp_find_lit:base:[Ch:\108\111\99\97\108\104\111\115\116]]:0]]]]:
+      [Seq:
+        [=:[.:aistat:[M:spa_strings:0]]:[Ch:\65\80\73\32\107\101\121\32\114\101\113\117\105\114\101\100]]
+        [X:0]]
+      [N:]]
+    [I:[<=:[C:spa_ai_slen:base]:0]:[=:base:[C:spa_ai_provider_base:prov]]:[N:]]
+    [I:[&:[!=:prov:2]:[&:[<:[C:spa_ai_slen:base]:3]:[!=:[C:byte:base:[-:[C:spa_ai_slen:base]:3]]:49]]]:
+      [=:base:[C:cat:base:[/:base:1]]]
+      [N:]]
+    [I:[&:[!=:prov:2]:[&:[<:[C:spa_ai_slen:base]:2]:[!=:[C:byte:base:[-:[C:spa_ai_slen:base]:2]]:47]]]:
+      [=:base:[C:cat:base:[Ch:\47\118\49]]]
+      [N:]]
+    [=:user:[C:spa_ai_jesc:prompt]]
+    [I:[==:[.:attach:[M:spa_ai:0]]:1]:
+      [Seq:
+        [=:tab:[C:ptr_load32:ap:4]]
+        [I:[>=:tab:0]:
+          [Seq:
+            [=:body0:[C:sp_tab_body:tab]]
+            [I:[>:[C:spa_ai_slen:body0]:0]:
+              [Seq:
+                [I:[>:[C:spa_ai_slen:body0]:32768]:[=:body0:[C:sub:body0:0:32768]]:[N:]]
+                [=:user:[C:cat:[C:spa_ai_jesc:[Ch:\91\67\117\114\114\101\110\116\32\100\111\99\117\109\101\110\116\93\10]]:[C:cat:[C:spa_ai_jesc:body0]:[C:spa_ai_jesc:[Ch:\10\10\91\82\101\113\117\101\115\116\93\10]]]]]
+                [=:user:[C:cat:user:[C:spa_ai_jesc:prompt]]]]
+              [N:]]]
+          [N:]]]
+      [N:]]
+    [=:jm:[C:spa_ai_jesc:model]]
+    [=:body:[Ch:]]
+    [=:hdr:[Ch:]]
+    [=:url:[Ch:]]
+    [=:[.:user:[M:spa_ai:0]]:user]
+    [=:[.:base:[M:spa_ai:0]]:base]
+    [I:[==:prov:1]:[C:spa_ai_body1:ap]:[I:[==:prov:2]:[C:spa_ai_body2:ap]:[C:spa_ai_body0:ap]]]
+    [=:body:[.:body:[M:spa_ai:0]]]
+    [=:hdr:[.:hdr:[M:spa_ai:0]]]
+    [=:url:[.:url:[M:spa_ai:0]]]
+    [=:tag:[C:sp_i2s:[C:spa_pid_tag]]]
+    [=:req:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\97\105\95]:[C:cat:tag:[Ch:\46\106\115\111\110]]]]
+    [=:hdrf:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\97\105\95]:[C:cat:tag:[Ch:\46\104\100\114]]]]
+    [=:outf:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\97\105\95]:[C:cat:tag:[Ch:\46\111\117\116]]]]
+    [=:errf:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\97\105\95]:[C:cat:tag:[Ch:\46\101\114\114]]]]
+    [=:donef:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\97\105\95]:[C:cat:tag:[Ch:\46\100\111\110\101]]]]
+    [C:spa_rm:req:hdrf:outf]
+    [C:spa_rm:errf:donef:[Ch:]]
+    [C:sp_write_file:req:body]
+    [C:sp_write_file:hdrf:hdr]
+    [=:cmd:[Ch:\40\32\99\117\114\108\32\45\115\83\32\45\78\32\45\45\109\97\120\45\116\105\109\101\32\54\48\48\32\45\88\32\80\79\83\84\32]]
+    [=:cmd:[C:cat:cmd:[C:spa_shq:url]]]
+    [=:cmd:[C:cat:cmd:[Ch:\32\45\72\32]]]
+    [=:cmd:[C:cat:cmd:[C:spa_shq:[C:cat:[Ch:\64]:hdrf]]]]
+    [=:cmd:[C:cat:cmd:[Ch:\32\45\45\100\97\116\97\45\98\105\110\97\114\121\32]]]
+    [=:cmd:[C:cat:cmd:[C:spa_shq:[C:cat:[Ch:\64]:req]]]]
+    [=:cmd:[C:cat:cmd:[Ch:\32\45\111\32]]]
+    [=:cmd:[C:cat:cmd:[C:spa_shq:outf]]]
+    [=:cmd:[C:cat:cmd:[Ch:\32\50\62\32]]]
+    [=:cmd:[C:cat:cmd:[C:spa_shq:errf]]]
+    [=:cmd:[C:cat:cmd:[Ch:\59\32\101\99\104\111\32\95\95\83\80\65\82\84\65\95\69\88\73\84\58\36\63\32\62\62\32]]]
+    [=:cmd:[C:cat:cmd:[C:spa_shq:errf]]]
+    [=:cmd:[C:cat:cmd:[Ch:\59\32\101\99\104\111\32\49\32\62\32]]]
+    [=:cmd:[C:cat:cmd:[C:spa_shq:donef]]]
+    [=:cmd:[C:cat:cmd:[Ch:\32\41\32\38]]]
+    [=:av:[C:cat:[Ch:\115\104]:[C:cat:[C:chr:1]:[C:cat:[Ch:\45\99]:[C:cat:[C:chr:1]:cmd]]]]]
+    [=:pid:[C:proc_spawn:[Ch:\47\98\105\110\47\115\104]:av:[Ch:]]]
+    [I:[<=:pid:0]:
+      [Seq:
+        [=:[.:aistat:[M:spa_strings:0]]:[Ch:\116\114\97\110\115\112\111\114\116\32\117\110\97\118\97\105\108\97\98\108\101]]
+        [X:0]]
+      [N:]]
+    [=:[.:gen:[M:spa_ai:0]]:[+:[.:gen:[M:spa_ai:0]]:1]]
+    [=:[.:job:[M:spa_ai:0]]:1]
+    [=:[.:respoff:[M:spa_ai:0]]:0]
+    [=:[.:airesp:[M:spa_strings:0]]:[Ch:]]
+    [=:[.:aistat:[M:spa_strings:0]]:[Ch:\115\101\110\100\105\110\103\46\46\46]]
+    [X:1]]]
+
+
+[F:spa_ai_tick@28:ap:i64:i32:
+  [Seq:
+    [C:region_activate:[C:region_id:spa_ai]:0]
+    [=:dirty:0]
+    [I:[==:[.:job:[M:spa_ai:0]]:0]:[X:0]:[N:]]
+    [=:tag:[C:sp_i2s:[C:spa_pid_tag]]]
+    [=:req:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\97\105\95]:[C:cat:tag:[Ch:\46\106\115\111\110]]]]
+    [=:hdrf:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\97\105\95]:[C:cat:tag:[Ch:\46\104\100\114]]]]
+    [=:outf:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\97\105\95]:[C:cat:tag:[Ch:\46\111\117\116]]]]
+    [=:errf:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\97\105\95]:[C:cat:tag:[Ch:\46\101\114\114]]]]
+    [=:donef:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\97\105\95]:[C:cat:tag:[Ch:\46\100\111\110\101]]]]
+    [=:prov:[.:provider:[M:spa_ai:0]]]
+    [=:sz:[C:stat_size:outf:0]]
+    [I:[&:[>=:sz:0]:[>:sz:[.:respoff:[M:spa_ai:0]]]]:
+      [Seq:
+        [=:all:[C:readfile:outf]]
+        [=:al:[C:spa_ai_slen:all]]
+        [I:[<:al:[.:respoff:[M:spa_ai:0]]]:[=:al:[.:respoff:[M:spa_ai:0]]]:[N:]]
+        [=:delta:[C:sub:all:[.:respoff:[M:spa_ai:0]]:al]]
+        [=:start:0]
+        [=:cons:0]
+        [L:q:i32:0:[C:spa_ai_slen:delta]:
+          [Seq:
+            [I:[==:[C:byte:delta:q]:10]:
+              [Seq:
+                [=:line:[C:sub:delta:start:q]]
+                [=:tok:[C:spa_ai_token_of:line:prov]]
+                [I:[>:[C:spa_ai_slen:tok]:0]:
+                  [Seq:
+                    [I:[<=:[+:[C:spa_ai_slen:[.:airesp:[M:spa_strings:0]]]:[C:spa_ai_slen:tok]]:65536]:
+                      [=:[.:airesp:[M:spa_strings:0]]:[C:cat:[.:airesp:[M:spa_strings:0]]:tok]]
+                      [N:]]
+                    [=:dirty:1]]
+                  [N:]]
+                [=:start:[+:q:1]]
+                [=:cons:start]]
+              [N:]]]]
+        [=:[.:respoff:[M:spa_ai:0]]:[+:[.:respoff:[M:spa_ai:0]]:cons]]]
+      [N:]]
+    [I:[>=:[C:stat_mode:donef:0]:0]:
+      [Seq:
+        [=:all2:[C:readfile:outf]]
+        [I:[<:[.:respoff:[M:spa_ai:0]]:[C:spa_ai_slen:all2]]:
+          [Seq:
+            [=:tail:[C:sub:all2:[.:respoff:[M:spa_ai:0]]:[C:spa_ai_slen:all2]]]
+            [=:tok:[C:spa_ai_token_of:tail:prov]]
+            [I:[>:[C:spa_ai_slen:tok]:0]:
+              [Seq:
+                [I:[<=:[+:[C:spa_ai_slen:[.:airesp:[M:spa_strings:0]]]:[C:spa_ai_slen:tok]]:65536]:
+                  [=:[.:airesp:[M:spa_strings:0]]:[C:cat:[.:airesp:[M:spa_strings:0]]:tok]]
+                  [N:]]
+                [=:dirty:1]]
+              [N:]]]
+          [N:]]
+        [=:err:[C:readfile:errf]]
+        [=:ec:-1]
+        [=:ep:[C:sp_find_lit:err:[Ch:\95\95\83\80\65\82\84\65\95\69\88\73\84\58]]]
+        [I:[>=:ep:0]:
+          [Seq:
+            [=:ec64:[C:nrt_parse_int:[C:sub:err:[+:ep:14]:[C:spa_ai_slen:err]]]]
+            [=:tmp:[C:ptr_alloc:8]]
+            [C:ptr_store64:tmp:0:ec64]
+            [=:ec:[C:ptr_load32:tmp:0]]
+            [C:ptr_free:tmp:8]]
+          [N:]]
+        [=:[.:job:[M:spa_ai:0]]:0]
+        [C:spa_rm:req:hdrf:outf]
+        [C:spa_rm:errf:donef:[Ch:]]
+        [I:[==:ec:0]:
+          [Seq:
+            [I:[>:[C:spa_ai_slen:[.:airesp:[M:spa_strings:0]]]:0]:
+              [=:[.:aistat:[M:spa_strings:0]]:[Ch:\100\111\110\101]]
+              [=:[.:aistat:[M:spa_strings:0]]:[Ch:\100\111\110\101\32\40\101\109\112\116\121\32\114\101\115\112\111\110\115\101\41]]]
+            [N:]]
+          [Seq:
+            [=:[.:aistat:[M:spa_strings:0]]:[C:cat:[Ch:\101\114\114\111\114\58\32\99\117\114\108\32\101\120\105\116\32]:[C:sp_i2s:ec]]]
+            [I:[==:ec:-1]:[=:[.:aistat:[M:spa_strings:0]]:[Ch:\101\114\114\111\114\58\32\116\114\97\110\115\112\111\114\116]]:[N:]]
+            [I:[>:[C:spa_ai_slen:[.:airesp:[M:spa_strings:0]]]:0]:
+              [=:[.:aistat:[M:spa_strings:0]]:[C:cat:[C:cat:[.:aistat:[M:spa_strings:0]]:[Ch:\32\40\112\97\114\116\105\97\108\32\114\101\115\112\111\110\115\101]]:[Ch:\41]]]
+              [N:]]]]
+        [=:dirty:1]]]
+      [N:]
+    [X:dirty]]]
+
+; AI panel (modal 9): provider/model/base/key/effort config,
+; prompt entry, streamed response, apply-to-editor. Config
+; persists GUI-only in <ws>/.sparta/ai.json.
+[F:spa_ai_open@30:ap:i64:void:
+  [Seq:
+    [C:spa_ai_load:ap]
+    [I:[<=:[C:spa_ai_slen:[.:aimodel:[M:spa_strings:0]]]:0]:
+      [=:[.:aimodel:[M:spa_strings:0]]:[C:spa_ai_provider_model:[.:provider:[M:spa_ai:0]]]]
+      [N:]]
+    [C:ptr_store32:ap:136:9]
+    [X:]]]
+
+[F:spa_ai_sync_field@25:ap:i64:nid:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:nd:[C:acc_node_ptr:ui:nid]]
+    [=:buf:[C:ptr_load64:nd:216]]
+    [=:ln:[C:ptr_load32:nd:200]]
+    [=:out:[Ch:]]
+    [I:[>:[C:ptr_load64:nd:216]:0]:
+      [L:q:i32:0:ln:
+        [=:out:[C:cat:out:[C:chr:[C:ptr_load8:buf:q]]]]]
+      [N:]]
+    [I:[==:nid:[.:nmodel:[M:spa_ai:0]]]:[=:[.:aimodel:[M:spa_strings:0]]:out]:[N:]]
+    [I:[==:nid:[.:nbase:[M:spa_ai:0]]]:[=:[.:aibase:[M:spa_strings:0]]:out]:[N:]]
+    [I:[==:nid:[.:nkey:[M:spa_ai:0]]]:[=:[.:aikey:[M:spa_strings:0]]:out]:[N:]]
+    [I:[==:nid:[.:nprompt:[M:spa_ai:0]]]:[=:[.:aiprompt:[M:spa_strings:0]]:out]:[N:]]
+    [X:]]]
+
+[F:spa_ai_key@30:ap:i64:key:i32:mods:i32:i32:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:rc:0]
+    [I:[==:key:27]:
+      [Seq:
+        [C:spa_ai_save:ap]
+        [C:ptr_store32:ap:136:0]
+        [C:spa_build:ap]
+        [=:rc:1]]
+      [I:[==:key:15]:
+        [Seq:[C:acc_focus_next:ui][=:rc:1]]
+        [I:[==:key:28]:
+          [Seq:
+            [I:[==:[C:ptr_load32:ui:88]:[.:nprompt:[M:spa_ai:0]]]:
+              [Seq:
+                [C:spa_ai_send:ap]
+                [C:spa_ai_save:ap]
+                [C:spa_build:ap]
+                [=:rc:1]]
+              [Seq:
+                [C:acc_focus_next:ui]
+                [=:rc:1]]]
+            [N:]]
+          [I:[==:key:14]:
+            [I:[==:[C:acc_on_backspace:ui]:1]:
+              [Seq:
+                [C:spa_ai_sync_field:ap:[C:ptr_load32:ui:88]]
+                [C:spa_build:ap]
+                [=:rc:1]]
+              [N:]]
+            [Seq:
+              [=:ch:[C:spa_evdev_to_ascii:key:mods]]
+              [I:[&:[>:ch:0]:[==:[C:acc_on_char:ui:ch]:1]]:
+                [Seq:
+                  [C:spa_ai_sync_field:ap:[C:ptr_load32:ui:88]]
+                  [C:spa_build:ap]
+                  [=:rc:1]]
+                [N:]]]]]]]
+    [X:rc]]]
+
+[F:spa_ai_panel@21:ap:i64:parent:i32:void:
+  [Seq:
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:card:[C:acc_panel:ui:parent:2:1:0.0:1:0.0:28.0:12.0]]
+    [C:spa_style_card:ap:card]
+    [C:spa_label:ap:card:[Ch:\65\73\32\65\83\83\73\83\84\65\78\84]:10.0:1:0.0:16.0:4]
+    [=:prow:[C:acc_panel:ui:card:1:1:0.0:0:40.0:0.0:10.0]]
+    [C:spa_style_clear:ap:prow]
+    [C:spa_label:ap:prow:[Ch:\80\82\79\86\73\68\69\82]:10.0:0:110.0:16.0:3]
+    [=:pb:[C:spa_button:ap:ui:prow:[C:spa_ai_provider_name:[.:provider:[M:spa_ai:0]]]:2:170.0:40.0:12.0]]
+    [C:spa_bind:ap:pb:63:0]
+    [C:spa_label:ap:card:[Ch:\77\79\68\69\76]:10.0:1:0.0:16.0:3]
+    [=:nm:[C:acc_text_input:ui:card:[.:aimodel:[M:spa_strings:0]]:1:0.0:40.0]]
+    [=:[.:nmodel:[M:spa_ai:0]]:nm]
+    [C:spa_style_input:ap:nm]
+    [C:spa_label:ap:card:[Ch:\66\65\83\69\32\85\82\76]:10.0:1:0.0:16.0:3]
+    [=:nb:[C:acc_text_input:ui:card:[.:aibase:[M:spa_strings:0]]:1:0.0:40.0]]
+    [=:[.:nbase:[M:spa_ai:0]]:nb]
+    [C:spa_style_input:ap:nb]
+    [C:spa_label:ap:card:[Ch:\65\80\73\32\75\69\89\32\40\115\116\111\114\101\100\32\105\110\32\119\111\114\107\115\112\97\99\101\32\46\115\112\97\114\116\97\47\97\105\46\106\115\111\110\41]:10.0:1:0.0:16.0:3]
+    [=:nk:[C:acc_text_input:ui:card:[.:aikey:[M:spa_strings:0]]:1:0.0:40.0]]
+    [=:[.:nkey:[M:spa_ai:0]]:nk]
+    [C:spa_style_input:ap:nk]
+    [C:spa_label:ap:card:[Ch:\69\70\70\79\82\84]:10.0:1:0.0:16.0:3]
+    [=:erow:[C:acc_panel:ui:card:1:1:0.0:0:34.0:0.0:6.0]]
+    [C:spa_style_clear:ap:erow]
+    [=:e0:[C:spa_button:ap:ui:erow:[Ch:\76\79\87]:[I:[==:[.:effort:[M:spa_ai:0]]:0]:1:2]:86.0:32.0:11.0]]
+    [C:spa_bind:ap:e0:68:0]
+    [=:e1:[C:spa_button:ap:ui:erow:[Ch:\77\69\68]:[I:[==:[.:effort:[M:spa_ai:0]]:1]:1:2]:86.0:32.0:11.0]]
+    [C:spa_bind:ap:e1:69:0]
+    [=:e2:[C:spa_button:ap:ui:erow:[Ch:\72\73\71\72]:[I:[==:[.:effort:[M:spa_ai:0]]:2]:1:2]:86.0:32.0:11.0]]
+    [C:spa_bind:ap:e2:70:0]
+    [=:e3:[C:spa_button:ap:ui:erow:[Ch:\88\72\73\71\72]:[I:[==:[.:effort:[M:spa_ai:0]]:3]:1:2]:96.0:32.0:11.0]]
+    [C:spa_bind:ap:e3:71:0]
+    [=:e4:[C:spa_button:ap:ui:erow:[Ch:\77\65\88]:[I:[==:[.:effort:[M:spa_ai:0]]:4]:1:2]:86.0:32.0:11.0]]
+    [C:spa_bind:ap:e4:72:0]
+    [=:arow:[C:acc_panel:ui:card:1:1:0.0:0:34.0:0.0:10.0]]
+    [C:spa_style_clear:ap:arow]
+    [=:atl:[C:spa_button:ap:ui:arow:[I:[==:[.:attach:[M:spa_ai:0]]:1]:[Ch:\65\84\84\65\67\72\58\32\79\78]:[Ch:\65\84\84\65\67\72\58\32\79\70\70]]:2:170.0:32.0:11.0]]
+    [C:spa_bind:ap:atl:64:0]
+    [C:spa_label:ap:card:[Ch:\80\82\79\77\80\84\32\40\69\110\116\101\114\32\115\101\110\100\115\41]:10.0:1:0.0:16.0:3]
+    [=:np:[C:acc_text_input:ui:card:[.:aiprompt:[M:spa_strings:0]]:1:0.0:40.0]]
+    [=:[.:nprompt:[M:spa_ai:0]]:np]
+    [C:spa_style_input:ap:np]
+    [=:brow:[C:acc_panel:ui:card:1:1:0.0:0:40.0:0.0:10.0]]
+    [C:spa_style_clear:ap:brow]
+    [=:bs:[C:spa_button:ap:ui:brow:[Ch:\83\101\110\100]:1:140.0:40.0:12.0]]
+    [C:spa_bind:ap:bs:65:0]
+    [=:bst:[C:spa_button:ap:ui:brow:[Ch:\83\116\111\112]:2:110.0:40.0:12.0]]
+    [C:spa_bind:ap:bst:66:0]
+    [=:ba:[C:spa_button:ap:ui:brow:[Ch:\65\112\112\108\121\32\114\101\115\112\111\110\115\101]:2:180.0:40.0:12.0]]
+    [C:spa_bind:ap:ba:67:0]
+    [=:bc:[C:spa_button:ap:ui:brow:[Ch:\67\108\111\115\101]:4:110.0:40.0:11.0]]
+    [C:spa_bind:ap:bc:13:0]
+    [C:spa_label:ap:card:[.:aistat:[M:spa_strings:0]]:10.0:1:0.0:16.0:3]
+    [I:[>:[C:spa_ai_slen:[.:airesp:[M:spa_strings:0]]]:0]:
+      [C:spa_emit_wrapped:ap:card:[.:airesp:[M:spa_strings:0]]:12.0:88:19.0:0:0:2]
+      [N:]]
+    [X:]]]
+
 ; IME sync for the live loop (Linux/Wayland): keep the compositor
 ; text-input object enabled while an editor/modal surface is active,
 ; mirror editor text+caret as surrounding text (committed on change),
@@ -5805,10 +6495,11 @@
 ; buffer, and track the preedit string for the meta line. Returns 1
 ; when the UI must rebuild. Guest (Ring-3) links inert stubs from
 ; nrt_stub.ast, so this is a no-op there. ap+472/+476 = last sent
-; surrounding (len, caret), ap+480 = last focus state.
+; surrounding (len, caret), ap+480 = last focus state.]]
 [F:spa_ime_sync@28:ap:i64:wl:i64:i32:
   [Seq:
     [=:dirty:0]
+    [=:bp:[C:ptr_load64:ap:128]]
     [=:foc:[I:[|:[!=:[C:ptr_load32:ap:124]:0]:[!=:[C:ptr_load32:ap:136]:0]]:1:0]]
     [I:[!=:foc:[C:ptr_load32:ap:480]]:
       [Seq:
@@ -5860,6 +6551,7 @@
                 [C:nrt_wl_str_free:cs]
                 [=:dirty:1]]
               [N:]]]
+        ]
         [=:ps:[C:nrt_wl_ime_preedit_str:wl]]
         [=:oldpre:[.:imepre:[M:spa_strings:0]]]
         [=:same:0]
@@ -5883,10 +6575,10 @@
                 [C:ptr_store32:ap:476:car]]
               [N:]]]
           [N:]]]
-      [N:]]
+      [N:]
     [X:dirty]]]
 
-[F:spa_run_live@29:spv:s:nref:s:theme:s:frames:i32:workspace:s:repo:s:msdf:s:i32:
+[F:spa_run_live@33:spv:s:nref:s:theme:s:frames:i32:workspace:s:repo:s:msdf:s:i32:
   [Seq:
     [=:ap:[C:ptr_alloc:512]]
     [I:[==:ap:0]:[X:20]:[N:]]
@@ -5954,6 +6646,7 @@
       [Seq:
         [I:[==:[C:nrt_wl_poll:wl]:0]:[X:[C:spa_cleanup:ap]]:[N:]]
         [I:[==:[C:spa_ime_sync:ap:wl]:1]:[C:spa_build:ap]:[N:]]
+        [I:[==:[C:spa_ai_tick:ap]:1]:[C:spa_build:ap]:[N:]]
 
         ; Resize -> new exact-size target image, then rebuild layout.
         [=:dw:[C:nrt_wl_width:wl]]
@@ -6143,7 +6836,7 @@
     [X:[C:spa_cleanup:ap]]]]
 
 ; Offscreen render to a PPM for visual QA and deterministic smoke checks.
-[F:spa_shot@26:spv:s:nref:s:theme:s:workspace:s:mode:i32:doc:i32:tab:i32:query:s:out:s:i32:
+[F:spa_shot@34:spv:s:nref:s:theme:s:workspace:s:mode:i32:doc:i32:tab:i32:query:s:out:s:i32:
   [Seq:
     [C:sp_reset]
     [=:nd:[C:sp_load_workspace:workspace]]
@@ -6332,7 +7025,7 @@
     [X:-1]]]
 
 ; Click the center of a bound node and dispatch its click action.
-[F:spa_ui_click@26:ap:i64:ui:i64:nid:i32:i32:
+[F:spa_ui_click@32:ap:i64:ui:i64:nid:i32:i32:
   [Seq:
     [I:[<:nid:0]:[X:1]:[N:]]
     [=:nd:[C:acc_node_ptr:ui:nid]]
@@ -6352,7 +7045,7 @@
 ; Simulate a pointer drag (down at x0,y0, one move to x1,y1, up) through the
 ; same app drag helpers used by the live loop. Returns 0 when drag began and
 ; ended cleanly.
-[F:spa_ui_drag@25:ap:i64:ui:i64:x0:f64:y0:f64:x1:f64:y1:f64:i32:
+[F:spa_ui_drag@33:ap:i64:ui:i64:x0:f64:y0:f64:x1:f64:y1:f64:i32:
   [Seq:
     [=:hit:[C:acc_on_pointer_down:ui:x0:y0]]
     [=:beg:[C:spa_editor_drag_begin:ap:hit:x0:y0]]
@@ -6372,7 +7065,7 @@
       [N:]]
     [X:[I:[&:[==:beg:1]:[==:en:1]]:0:1]]]]
 
-[F:spa_ui_test@28:theme:s:workspace:s:i32:
+[F:spa_ui_test@34:theme:s:workspace:s:i32:
   [Seq:
     [C:sp_reset]
     [=:nd:[C:sp_load_workspace:workspace]]
@@ -7101,6 +7794,50 @@
     [C:spa_build:ap]
     [=:ui:[C:ptr_load64:ap:24]]
     [I:[>=:[C:spa_find_node:ap:ui:20:0:0]:0]:[N:]:[=:bad:[+:bad:1]]]
+    ; 19. AI panel: mock transport send/stream/apply/stop (all adapters)
+    [C:spa_ai_open:ap]
+    [I:[==:[C:ptr_load32:ap:136]:9]:[N:]:[=:bad:[+:bad:1]]]
+    [C:spa_build:ap]
+    [=:[.:aiprompt:[M:spa_strings:0]]:[Ch:\83\97\121\32\104\101\108\108\111\32\109\111\99\107]]
+    [I:[==:[C:spa_ai_send:ap]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [C:put:[Ch:\10]]
+    [L:aiq:i32:0:4000:
+      [Seq:
+        [C:spa_ai_tick:ap]
+        [C:spa_build:ap]
+        [I:[==:[.:job:[M:spa_ai:0]]:0]:[Break]:[N:]]]]
+    [I:[==:[.:job:[M:spa_ai:0]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>=:[C:sp_find_lit:[.:airesp:[M:spa_strings:0]]:[Ch:\109\111\99\107]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[.:aistat:[M:spa_strings:0]]:[Ch:\100\111\110\101]]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>=:[C:sp_find_lit:[C:readfile:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\97\105\95\109\111\99\107\95\108\97\115\116\46\106\115\111\110]]:[Ch:\114\101\97\115\111\110\105\110\103\95\101\102\102\111\114\116]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>=:[C:sp_find_lit:[C:readfile:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\97\105\95\109\111\99\107\95\108\97\115\116\46\106\115\111\110]]:[Ch:\67\117\114\114\101\110\116\32\100\111\99\117\109\101\110\116]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_ai_apply:ap]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>=:[C:sp_find_lit:[C:ed_text:[C:ptr_load64:ap:128]]:[Ch:\72\101\108\108\111\32\109\111\99\107\32\119\111\114\108\100]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:[.:provider:[M:spa_ai:0]]:1]
+    [=:[.:aibase:[M:spa_strings:0]]:[Ch:\104\116\116\112\58\47\47\49\50\55\46\48\46\48\46\49\58\49\56\55\54\53\47\118\49]]
+    [I:[==:[C:spa_ai_send:ap]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [L:aiq:i32:0:4000:
+      [Seq:
+        [C:spa_ai_tick:ap]
+        [C:spa_build:ap]
+        [I:[==:[.:job:[M:spa_ai:0]]:0]:[Break]:[N:]]]]
+    [I:[>=:[C:sp_find_lit:[.:airesp:[M:spa_strings:0]]:[Ch:\109\111\99\107]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>=:[C:sp_find_lit:[C:readfile:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\97\105\95\109\111\99\107\95\108\97\115\116\46\106\115\111\110]]:[Ch:\116\104\105\110\107\105\110\103]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:[.:provider:[M:spa_ai:0]]:2]
+    [=:[.:aibase:[M:spa_strings:0]]:[Ch:\104\116\116\112\58\47\47\49\50\55\46\48\46\48\46\49\58\49\56\55\54\53]]
+    [I:[==:[C:spa_ai_send:ap]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [L:aiq:i32:0:4000:
+      [Seq:
+        [C:spa_ai_tick:ap]
+        [C:spa_build:ap]
+        [I:[==:[.:job:[M:spa_ai:0]]:0]:[Break]:[N:]]]]
+    [I:[>=:[C:sp_find_lit:[.:airesp:[M:spa_strings:0]]:[Ch:\109\111\99\107]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>=:[C:sp_find_lit:[C:readfile:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\97\105\95\109\111\99\107\95\108\97\115\116\46\106\115\111\110]]:[Ch:\110\117\109\95\112\114\101\100\105\99\116]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:[.:aimodel:[M:spa_strings:0]]:[Ch:\115\108\111\119\45\109\111\100\101\108]]
+    [I:[==:[C:spa_ai_send:ap]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [C:spa_ai_stop:ap]
+    [I:[==:[.:job:[M:spa_ai:0]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[.:aistat:[M:spa_strings:0]]:[Ch:\99\97\110\99\101\108\108\101\100]]:[N:]:[=:bad:[+:bad:1]]]
 
     [C:acc_destroy:[C:ptr_load64:ap:24]]
     [C:theme_destroy:[C:ptr_load64:ap:64]]
@@ -7108,7 +7845,7 @@
     [C:ptr_free:ap:512]
     [I:[==:bad:0]:
       [Seq:
-        [C:put:[Ch:\111\107\32\115\112\97\114\116\97\95\117\105\95\116\101\115\116\32\99\97\114\100\115\61\49\32\115\101\97\114\99\104\61\50\32\101\100\105\116\111\114\61\49\32\110\101\119\116\97\98\61\49\32\110\101\119\100\111\99\61\49\32\112\97\103\101\61\49\32\99\111\109\112\105\108\101\114\61\49\32\97\115\121\110\99\61\49\32\116\104\101\109\101\61\49\32\115\99\114\111\108\108\61\49\32\119\97\116\99\104\61\49\32\119\115\119\97\116\99\104\61\49\32\114\101\112\111\61\49\32\115\113\117\105\103\103\108\101\61\49\32\100\114\97\103\61\49\32\115\104\105\102\116\61\49\32\100\98\108\99\108\105\99\107\61\49\32\119\111\114\100\114\97\103\61\49\32\116\114\105\112\108\101\61\49\32\108\105\110\101\100\114\97\103\61\49\10]]
+        [C:put:[Ch:\111\107\32\115\112\97\114\116\97\95\117\105\95\116\101\115\116\32\99\97\114\100\115\61\49\32\115\101\97\114\99\104\61\50\32\101\100\105\116\111\114\61\49\32\110\101\119\116\97\98\61\49\32\110\101\119\100\111\99\61\49\32\112\97\103\101\61\49\32\99\111\109\112\105\108\101\114\61\49\32\97\115\121\110\99\61\49\32\116\104\101\109\101\61\49\32\115\99\114\111\108\108\61\49\32\119\97\116\99\104\61\49\32\119\115\119\97\116\99\104\61\49\32\114\101\112\111\61\49\32\115\113\117\105\103\103\108\101\61\49\32\100\114\97\103\61\49\32\115\104\105\102\116\61\49\32\100\98\108\99\108\105\99\107\61\49\32\119\111\114\100\114\97\103\61\49\32\116\114\105\112\108\101\61\49\32\108\105\110\101\100\114\97\103\61\49\32\97\105\61\49\10]]
         [X:0]]
       [Seq:
         [C:put:[Ch:\70\65\73\76\32\115\112\97\114\116\97\95\117\105\95\116\101\115\116\32\98\97\100\61]]
@@ -7116,7 +7853,7 @@
         [C:put:[Ch:\10]]
         [X:1]]]]]
 
-[F:spa_repo_ui_test@28:theme:s:workspace:s:i32:
+[F:spa_repo_ui_test@33:theme:s:workspace:s:i32:
   [Seq:
     [C:sp_reset]
     [=:nd:[C:sp_load_workspace:workspace]]

@@ -416,7 +416,7 @@
       [N:]]
     [I:[==:neg:1]:[X:[-:0:v]]:[X:v]]]]
 
-[F:sp_skip_compound@4:s:s:p:i64:close:i32:void:
+[F:sp_skip_compound@5:s:s:p:i64:close:i32:void:
   [Seq:
     [C:sp_skip_ws:s:p]
     [=:i:[C:ptr_load32:p:0]]
@@ -435,11 +435,12 @@
                 [Seq:[C:ptr_store32:p:0:[+:q:1]][=:done:1]]
                 [I:[==:c:44]:
                   [Seq:[C:ptr_store32:p:0:[+:q:1]][C:sp_skip_value:s:p]]
-                  [C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]]]]]
+                  [C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]]]]]]
           [I:[!=:[.:err:[M:sp_state:0]]:0]:[=:done:1]:[N:]]]
         [N:]]]
-    [X:]]]]
-[F:sp_skip_value@4:s:s:p:i64:void:
+    ]
+    [X:]]
+[F:sp_skip_value@6:s:s:p:i64:void:
   [Seq:
     [C:sp_skip_ws:s:p]
     [=:i:[C:ptr_load32:p:0]]
@@ -466,7 +467,9 @@
                           [I:[|:[==:dv:44]:[|:[==:dv:125]:[|:[==:dv:93]:[|:[==:dv:32]:[|:[==:dv:10]:[|:[==:dv:13]:[==:dv:9]]]]]]]:
                             [Seq:[=:done:1][C:ptr_store32:p:0:q]]
                             [=:q:[+:q:1]]]]]]]]]
-                [X:]]]]]]]]
+                ]
+                ]]
+                [X:]]]]]
 [F:sp_append_tab@4:doc:i32:id:s:title:s:file:s:pid:s:ord:i32:i32:
   [Seq:
     [=:n:[.:ntabs:[M:sp_state:0]]]
@@ -497,7 +500,7 @@
     [=:[.:ntabs:[M:sp_state:0]]:[+:n:1]]
     [X:n]]]
 
-[F:sp_parse_page@5:doc:i32:js:s:p:i64:def_ord:i32:i32:
+[F:sp_parse_page@7:doc:i32:js:s:p:i64:def_ord:i32:i32:
   [Seq:
     [=:id:[Ch:]]
     [=:title:[Ch:]]
@@ -553,7 +556,7 @@
             [N:]]
           [N:]]
         [N:]]
-      [N:]]
+      ]
     [I:[!=:[.:err:[M:sp_state:0]]:0]:[X:-1]:[N:]]
     [I:[==:stop:0]:[Seq:[C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]][X:-1]]:[N:]]
     [I:[==:[C:len:id]:0]:[Seq:[C:sp_fail:3:[Ch:109\105\115\115\105\110\103\95\105\100]][X:-1]]:[N:]]
@@ -561,7 +564,7 @@
     [I:[==:[C:len:title]:0]:[=:title:id]:[N:]]
     [X:[C:sp_append_tab:doc:id:title:file:pid:ord]]]]
 
-[F:sp_parse_pages@6:doc:i32:js:s:p:i64:base:i32:void:
+[F:sp_parse_pages@8:doc:i32:js:s:p:i64:base:i32:void:
   [Seq:
     [C:sp_expect:js:p:91]
     [=:stop:0]
@@ -646,7 +649,7 @@
               [C:ptr_store32:[.:tabs:[M:sp_state:0]]:[+:[*:i:64]:16]:dv]]]]
         [X:[I:[==:[.:err:[M:sp_state:0]]:0]:1:0]]]
       [X:0]]]]
-[F:sp_parse_manifest@7:doc:i32:js:s:i32:
+[F:sp_parse_manifest@9:doc:i32:js:s:i32:
   [Seq:
     [=:nd:[.:ndocs:[M:sp_state:0]]]
     [=:first:[.:ntabs:[M:sp_state:0]]]
@@ -685,7 +688,7 @@
                     [I:[==:dv:125]:[Seq:[C:ptr_store32:p:0:[+:j:1]][=:stop:1]]:
                       [C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]]]]]
                 [N:]]]
-            [N:]]]
+            ]]
         [N:]]]
     [I:[==:[.:err:[M:sp_state:0]]:0]:[N:]:[X:0]]
     [I:[==:stop:0]:[Seq:[C:sp_fail:2:[Ch:105\110\118\97\108\105\100\95\106\115\111\110]][X:0]]:[N:]]
@@ -702,7 +705,7 @@
     [X:1]]]
 
 ; Load one document folder. Returns doc index >= 0 or -1.
-[F:sp_load_doc@8:folder:s:i32:
+[F:sp_load_doc@10:folder:s:i32:
   [Seq:
     [C:sp_clear_err]
     [=:man:[C:sp_join:[C:sp_join:folder:[Ch:46\115\112\97\114\116\97]]:[Ch:109\97\110\105\102\101\115\116\46\106\115\111\110]]]
@@ -742,7 +745,7 @@
 
 ; Scan a workspace root for direct child document folders. If the root itself
 ; is a document folder it is loaded alone. Invalid sibling folders are skipped.
-[F:sp_try_doc@9:path:s:void:
+[F:sp_try_doc@11:path:s:void:
   [Seq:
     [=:m:[C:sp_join:[C:sp_join:path:[Ch:46\115\112\97\114\116\97]]:[Ch:109\97\110\105\102\101\115\116\46\106\115\111\110]]]
     [I:[>=:[C:stat_mode:m:0]:0]:
@@ -751,7 +754,7 @@
         [I:[<:di:0]:[C:sp_clear_err]:[N:]]]
       [N:]]]]
 
-[F:sp_load_workspace@10:root:s:i32:
+[F:sp_load_workspace@12:root:s:i32:
   [Seq:
     [C:sp_reset]
     [=:root_man:[C:sp_join:[C:sp_join:root:[Ch:46\115\112\97\114\116\97]]:[Ch:109\97\110\105\102\101\115\116\46\106\115\111\110]]]
@@ -772,7 +775,7 @@
                   [C:sp_try_doc:p]
                   [N:]]]]]]]]
     [X:[.:ndocs:[M:sp_state:0]]]]]
-[F:sp_create_doc@9:root:s:slug:s:title:s:i32:
+[F:sp_create_doc@11:root:s:slug:s:title:s:i32:
   [Seq:
     [C:sp_clear_err]
     [I:[==:[C:sp_safe_relpath:slug]:0]:

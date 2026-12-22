@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 5f is implemented (2026-12-21).
+> **Status:** slice 5g is implemented (2026-12-21).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -710,9 +710,15 @@ deps/                        tracked symlinks to sibling repos
    and pack-metric shaping in `text.ast`; Sparta enables it via
    shot mode 17 (see `docs/screenshots/msdf-hub.png`) or a live
    pack-path arg. Default HUD rendering is bit-identical.
-5g. **Next:** AI panel (provider/model GUI config, adapters,
-   reasoning effort, streaming).
-5. **AI (deferred want, not a need):** after the app is largely complete —
+5g. **Slice 5g (done):** AI panel — GUI-only provider/model/
+   base/key config in `<ws>/.sparta/ai.json`, detached-curl
+   streaming transport, OpenAI/Anthropic/Ollama adapters with
+   reasoning-effort mapping (`low`..`max`), attach-current-tab
+   context, stop/apply. Proven end-to-end against a local mock
+   provider (`tests/mock_ai_server.py`, UI-test section 19);
+   in-guest transport reports unavailable until the CosmOS
+   HTTP/TLS backend lands.
+5. **AI (shipped as slice 5g):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.
 

@@ -26,7 +26,12 @@ cp -R workspace build/test_tmp/appstub_ws
 
 ACC="$ROOT/deps/accretion/bin"
 THEME="$ACC/themes/dark.m10theme"
+mkdir -p build/test_tmp/ui_workspace/.sparta
+printf '%s' '{"provider":0,"effort":2,"attach":1,"base":"http://127.0.0.1:18765/v1","model":"mock-1","key":"testkey"}' > build/test_tmp/ui_workspace/.sparta/ai.json
+python3 tests/mock_ai_server.py 18765 & echo $! > build/test_tmp/mock_ai.pid
+sleep 1
 ./build/sparta --ui-test "$THEME" build/test_tmp/ui_workspace
+kill $(cat build/test_tmp/mock_ai.pid) 2>/dev/null || true
 ./build/sparta --ui-test-repo "$THEME" build/test_tmp/repo_workspace
 python3 "$ROOT/tools/portability_check.py"
 
