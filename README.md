@@ -3,10 +3,9 @@
 **Local-first documents with unlimited nested subtabs**, built natively in
 Asterism with Accretion + Nebula on Linux Wayland. Documents stay on disk as
 plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
-editor lives inside the same tab tree; the AI panel is intentionally deferred
-until the app itself is largely complete.
+editor lives inside the same tab tree; the AI panel has since shipped (slice 5g, guest transport 5h).
 
-> **Status:** slice 5h is implemented (2026-12-21).
+> **Status:** slice 5i is implemented (2026-12-21).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -728,6 +727,13 @@ deps/                        tracked symlinks to sibling repos
    along: nvbt NIC init, net service loop repairs, and
    DROPPED_STATEMENT sites across CosmOS kernel/micro10 and
    Photon.
+5i. **Slice 5i (done):** MSDF font packs for the office faces
+   (Abhaya Libre 400/500/700/800, Alegreya SC 400/500/700,
+   Aref Ruqaa Ink 400/700 + Ruqaa Bold, Asul Bold) baked into
+   `fonts/`; shot modes 21-31 preview each on the hub. Docs
+   housekeeping: SPEC section 11 records the dual-format
+   (office WYSIWYG + code) workspace, agent-presence, and
+   online-backup roadmap.
 5. **AI (shipped as slice 5g):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

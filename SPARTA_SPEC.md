@@ -1623,7 +1623,10 @@ By explicit user direction AI waits until the app is largely complete.
 3. **Editor depth:** system clipboard is Wayland `wl_data_device_manager`
    v1 selection text only (UTF-8 text/plain/UTF8_STRING; max 32 KiB copy,
    16 KiB paste, no rich formats/images/drag-and-drop), internal clipboard
-   remains the fallback; no input method (IME), Tab inserts spaces instead
+   remains the fallback; IME wiring exists (slice 5e: Nebula text-input v3,
+   surrounding/commit/preedit/delete hooks; survival live-verified, inbound
+   paths not yet exercised end-to-end for lack of a locally installed IME
+   engine, preedit shown in the meta line not inline at the caret), Tab inserts spaces instead
    of moving focus in edit mode, drag auto-scroll is discrete (one 26 px row
    per 40 ms frame while outside the scroll clip, no momentum), word
    selection/drag treats ASCII alnum + `_`/`-` as words, line drag moves by
@@ -1683,7 +1686,43 @@ By explicit user direction AI waits until the app is largely complete.
    bounded filesystem as an SPFS v1 snapshot in RDFS v2 Object 3 across QEMU
    reboots (§6.7); compiler job service process, Accretion-B
    presentation/input and theme assets remain to be bridged.**
-8. **AI, remaining repo depth (row-level actions, non-empty folder delete),
-   CosmOS adapters (jobs/presentation/themes; snapshot persistence landed in
-   4o) and remaining editor polish (IME, MSDF) still ahead; AI last.**
+8. **Remaining ahead:** MSDF as the default typography (packs exist,
+   opt-in today), inline IME preedit + inbound IME verification, compiler
+   diagnostic line mapping, rich/WYSIWYG document formatting (dual-format
+   documents + agent presence + online backup are roadmap items, section
+   11), HTTPS for guest AI (tls13 client), full-resolution CosmOS
+   presentation, and the fb_smoke_wm.elf link-rule gap upstream.
 9. **Licensing** intentionally undecided; repositories private.
+
+## 11. Roadmap: dual-format documents, WYSIWYG, agent presence, backup
+
+Decided 2026-12-22 (slice 5i housekeeping):
+
+- **Two document formats in parallel, one workspace.** Code
+  documents keep today's plain `.md`/`.ast` tabs with checkers;
+  office documents get a formatted model with WYSIWYG editing:
+  font family/size, bold/italic/underline, alignment
+  (left/center/right), headings, lists, and document styles.
+  A single toggle flips the workspace between the document
+  side and the code side; both live in the same project tree
+  (e.g. engine design docs on the office side, the engine code
+  in hierarchical code tabs on the code side, benchmark notes
+  kept with the documents rather than among code files).
+  Neither format replaces the other; conversion stays
+  explicit and user-driven.
+- **Fonts:** MSDF packs must cover the office faces (Abhaya
+  Libre 500/700/800, Alegreya SC, Aref Ruqaa Ink/Bold, Asul
+  Bold) before WYSIWYG typography can land; packs bake from
+  real TTFs via `Accretion/tools/gen_msdf_pack.py` into
+  `fonts/` at the repo root, ASCII-printable charset today
+  (extended scripts are later work in the text engine).
+- **Agent presence (collaboration, agent-first):** before or
+  alongside WYSIWYG, documents need a lightweight presence/
+  activity record (who/what is editing which tab, heartbeat,
+  soft locks) so the user and AI agents working in the same
+  workspace can see each other's in-progress work and avoid
+  collisions. Human multi-user collaboration builds on the
+  same record later.
+- **Online backup:** deferred design item (provider-agnostic,
+  local-first files stay authoritative; backup is a copy,
+  not a sync dependency).

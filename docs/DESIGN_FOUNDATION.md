@@ -1903,3 +1903,30 @@ The AI panel now works in-guest over plain HTTP:
 - **Debt:** HTTPS via tls13_https_cli, streaming (non-
   blocking) guest recv, Photon fb_smoke_wm link rule,
   compiler loop-carried local aliasing in ring0 lowering.
+
+## 50. Slice-5i housekeeping + MSDF font packs (office faces)
+
+- **Housekeeping:** SPEC section 10 items 3/8 refreshed (IME
+  wiring shipped in 5e, AI shipped in 5g; remaining-ahead list
+  rewritten), README intro updated, and the dual-format /
+  WYSIWYG / agent-presence / online-backup roadmap recorded
+  as SPEC section 11: code documents stay plain `.md`/`.ast`
+  with checkers, office documents get a formatted WYSIWYG
+  model (families/sizes, bold/italic/underline, alignment,
+  headings), one workspace with a side toggle, plus an
+  agent-first presence record (who edits what, heartbeat,
+  soft locks) before human collaboration, and deferred
+  online backup (local files stay authoritative).
+- **Fonts:** 11 MSDF packs baked from Google Fonts TTFs with
+  `Accretion/tools/gen_msdf_pack.py` into `fonts/`: Abhaya
+  Libre Regular/Medium/Bold/ExtraBold, Alegreya SC
+  Regular/Medium/Bold, Aref Ruqaa Ink Regular/Bold, Aref
+  Ruqaa Bold, Asul Bold. ASCII-printable charset (95 glyphs,
+  as micro10; kern pairs 0 in these TTFs). Shot modes 21-31
+  preview each pack on the hub scene (mode 22 shot saved as
+  `docs/screenshots/font-abhaya-medium.png`); all render with
+  sane pixel stats (~1.5% AE vs HUD, like micro10).
+- **Debt:** MSDF as default (needs editor metric migration
+  off the 9.1px assumption), extended-script charsets
+  (Arabic for Ruqaa faces needs text-engine shaping), italic
+  packs, WYSIWYG format itself, agent presence, backup.
