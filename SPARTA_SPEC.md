@@ -1309,7 +1309,9 @@ and now persist their filesystem across a real reboot through RDFS v2:
   entry/handle/file sizes dynamic); no per-file RDFS path objects, permissions, symlinks,
   mtimes, snapshots UI or crash-consistency beyond the all-files snapshot
   commit; `fsync_path` commits on each call so writes are heavier than
-  per-file metadata; compiler checks/jobs, Accretion-B presentation/input,
+  per-file metadata; compiler check jobs run in-process via
+  `rt_job_check`/`rt_job_log` (slice 4w contract; service process pending),
+  Accretion-B presentation/input,
   clipboard/IME and theme files are not yet bridged on CosmOS; headless core
   tests do not call the Wayland clipboard path.
 
@@ -1567,8 +1569,8 @@ By explicit user direction AI waits until the app is largely complete.
    to Hub does not restore the previous repository view. **CosmOS Ring-3
    runs the four headless core modules as a native ELF and persists their
    bounded filesystem as an SPFS v1 snapshot in RDFS v2 Object 3 across QEMU
-   reboots (§6.7); compiler job service, Accretion-B presentation/input and
-   theme assets remain to be bridged.**
+   reboots (§6.7); compiler job service process, Accretion-B
+   presentation/input and theme assets remain to be bridged.**
 8. **AI, remaining repo depth (row-level actions, non-empty folder delete),
    CosmOS adapters (jobs/presentation/themes; snapshot persistence landed in
    4o) and remaining editor polish (IME, MSDF) still ahead; AI last.**

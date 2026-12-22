@@ -12,6 +12,8 @@
 ; Linked in the same ring0 object as the core modules so local fixups bind
 ; directly and one `asterism_ring0_init_strings` exists per ELF.
 
+[Import:../core/asterism_check.ast]
+
 [Ext:sys_log:i64:i64]
 [Ext:sys_log_str:i64:i64:i64]
 [Ext:sys_vm_reserve:i64:i64:i64:i64]
@@ -168,7 +170,7 @@
 ;   +0 kind i32 (0 free, 1 dir, 2 file) +4 plen +8 dlen +12 cap (i32)
 ;   +16 path ptr (i64) +24 data ptr (i64) +32 pad
 
-[D:RfsHdr:[n:i32][ready:i32][xva:i64][xshm:i64][rdfs:i32][dirty:i32][ents:i64][hidx:i64][ecap:i32][hcap:i32]]
+[D:RfsHdr:[n:i32][ready:i32][xva:i64][xshm:i64][rdfs:i32][dirty:i32][ents:i64][hidx:i64][ecap:i32][hcap:i32][joblog:i64][jobstat:i32]]
 [R:rfs_hdr:1:RfsHdr]
 
 ; Entry/handle field accessors over the dynamic arrays.
@@ -254,6 +256,69 @@
     [=:[.:hidx:[M:rfs_hdr:0]]:nb]
     [=:[.:hcap:[M:rfs_hdr:0]]:nc]
     [X:1]]]
+
+; Pointer->string cast roundtrip (same trick as store's sp_as_str):
+; manual buffers are raw ptrs while Asterism typing distinguishes s/i64.
+[D:RtTmpStr:[v:s]]
+[R:rt_tmpstr:1:RtTmpStr]
+
+[F:rt_p2s@28:p:i64:s:
+  [Seq:
+    [=:[.:v:[M:rt_tmpstr:0]]:p]
+    [X:[.:v:[M:rt_tmpstr:0]]]]]
+
+[F:rt_i2s@33:v:i64:i64:
+  [Seq:
+    [I:[<:v:0]:[X:[C:rt_cat:[C:str_ptr:[Ch:\45]]:[C:rt_i2s:[-:0:v]]]]:[N:]]
+    [I:[<:v:10]:[X:[C:rt_chr:[+:v:48]]]:[N:]]
+    [X:[C:rt_cat:[C:rt_i2s:[/:v:10]]:[C:rt_chr:[+:[:%:v:10]:48]]]]]]
+
+; Diagnostic code name for a structural-checker code (asterism-s2 shapes).
+[F:rt_job_code@28:c:i64:i64:
+  [Seq:
+    [I:[==:c:1]:[X:[C:str_ptr:[Ch:\80\65\82\83\69\82\95\69\88\84\82\65\95\67\76\79\83\73\78\71\95\66\82\65\67\75\69\84]]]:[N:]]
+    [I:[==:c:2]:[X:[C:str_ptr:[Ch:\80\65\82\83\69\82\95\85\78\67\76\79\83\69\68\95\66\82\65\67\75\69\84]]]:[N:]]
+    [I:[==:c:3]:[X:[C:str_ptr:[Ch:\85\78\75\78\79\87\78\95\79\80]]]:[N:]]
+    [X:[C:str_ptr:[Ch:\85\78\75\78\79\87\78\95\67\79\78\84]]]]]
+
+; Compiler check job (native structural checker): check the RAM-FS file at
+; `path`, store an asterism-s2-shaped diagnostic log in hdr.joblog, and
+; return the status (1 ok, 2 errors, 3 unavailable: missing/non-file or
+; checker allocation failure). The log parses with ast_parse_diags exactly
+; like host compiler output. This is the in-process implementation of the
+; check-job contract; a future IPC service process replaces the body
+; without changing rt_job_check/rt_job_log callers.
+[F:rt_job_check@39:path:s:i32:
+  [Seq:
+    [C:rfs_ensure]
+    [=:[.:joblog:[M:rfs_hdr:0]]:0]
+    [=:[.:jobstat:[M:rfs_hdr:0]]:3]
+    [=:idx:[C:rfs_find:[C:str_ptr:path]]]
+    [I:[<:idx:0]:[X:3]:[N:]]
+    [I:[!=:[C:rfs_gk:idx]:2]:[X:3]:[N:]]
+    [=:rp:[C:ast_create]]
+    [I:[==:rp:0]:[X:3]:[N:]]
+    [=:src:[C:rt_p2s:[C:rt_readfile:[C:str_ptr:path]]]]
+    [=:nerr:[C:ast_check_into:rp:src]]
+    [I:[==:nerr:0]:
+      [Seq:
+        [=:[.:jobstat:[M:rfs_hdr:0]]:1]
+        [C:ast_destroy:rp]
+        [X:1]]
+      [Seq:
+        [=:log:[Ch:]]
+        [L:i:i32:0:nerr:
+          [Seq:
+            [=:log:[C:cat:log:[C:cat:[Ch:\91\69\82\82\58]:[C:cat:[C:rt_p2s:[C:rt_job_code:[C:ast_code:rp:i]]]:[C:cat:[Ch:\93\10\91\80\72\65\83\69\58\99\104\101\99\107\93\10\91\70\73\76\69\58]:[C:cat:path:[C:cat:[Ch:\93\10\91\70\65\73\76\58]:[C:cat:[C:ast_msg:rp:i]:[C:cat:[Ch:\32\108\105\110\101\32]:[C:cat:[C:rt_p2s:[C:rt_i2s:[C:ast_line:rp:i]]]:[C:cat:[Ch:\32\99\111\108\32]:[C:cat:[C:rt_p2s:[C:rt_i2s:[C:ast_col:rp:i]]]:[Ch:\93\10]]]]]]]]]]]]]]]
+        [=:log:[C:cat:log:[Ch:\91\69\82\82\58\67\72\69\67\75\95\70\65\73\76\69\68\93\10]]]
+        [=:[.:joblog:[M:rfs_hdr:0]]:[C:str_ptr:log]]
+        [=:[.:jobstat:[M:rfs_hdr:0]]:2]
+        [C:ast_destroy:rp]
+        [X:2]]]]]
+
+; Diagnostic log from the most recent rt_job_check ("" when none/ok).
+[F:rt_job_log@39:s:
+  [X:[C:rt_p2s:[.:joblog:[M:rfs_hdr:0]]]]]
 
 ; Direct-child check: true when child path is an immediate entry under dir.
 [F:rfs_is_parent@31:dir:i64:child:i64:i64:

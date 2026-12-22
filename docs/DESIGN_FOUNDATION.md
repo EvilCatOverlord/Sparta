@@ -1391,3 +1391,38 @@ Listing rows now carry their own actions:
 - **Debt:** multi-select remains unimplemented; compiler job service,
   Accretion-B presentation/input/themes, IME and true MSDF typography
   remain (IME/MSDF upstream-bound).
+
+## 38. Slice-4w CosmOS compiler check-job contract
+
+Linux compiler checks shell out to host `asterism-s2` (sync and debounced
+job with done-marker polling). CosmOS has no host shell and no compiler
+binary, but the Ring-3 core already carries the native structural checker
+used for editor squiggles. Slice 4w defines and implements the check-job
+*contract* on the native checker, in the exact log/status shape the Linux
+state machine (`spa_compile_apply` + `ast_parse_diags`) consumes, so a
+future service process can replace the implementation without touching
+callers.
+
+- **`rt_job_check(path) -> status`** (in `src/cosmos/runtime.ast`, which
+  now imports `../core/asterism_check.ast` — already whitelisted): reads
+  the RAM-FS file, runs `ast_check_into`, stores the formatted log in the
+  header (`joblog`/`jobstat`), and returns 1 (ok), 2 (errors), or 3
+  (unavailable: missing/non-file or checker allocation failure).
+  **`rt_job_log()`** returns the log: per diagnostic
+  `[ERR:<CODE>] [PHASE:check] [FILE:<path>] [FAIL:<msg> line L col C]`
+  with host-compiler code names (`PARSER_EXTRA_CLOSING_BRACKET`,
+  `PARSER_UNCLOSED_BRACKET`, `UNKNOWN_OP`, …), terminated by
+  `[ERR:CHECK_FAILED]` — parseable by `ast_parse_diags` unchanged.
+  Helpers: `rt_p2s` pointer→string roundtrip (same trick as store's
+  `sp_as_str`), `rt_i2s` decimal formatting over `rt_cat`/`rt_chr`.
+- **Proof:** gate phase 1 writes `job_ok.ast` (status 1, empty log),
+  `job_bad.ast` (`]` → status 2, log contains the extra-closing code and
+  parses to non-empty `ast_parse_diags` output), and checks a missing
+  file (status 3); phase 2 re-runs the job on the persisted broken file
+  after reboot (status 2, same code). Linux `check.sh` green including
+  the portability audit for the new import.
+- **Debt:** the job still executes in-process; moving it to an IPC
+  service process (log + exit marker over `sys_ipc_call`) awaits a
+  service-spawn path in the guest. Full `asterism-s2` compilation cannot
+  run in-guest; the native checker is the CosmOS check semantics.
+  Presentation/input/themes, IME and MSDF remain.

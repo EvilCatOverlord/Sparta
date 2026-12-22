@@ -235,8 +235,9 @@ CosmOS backend artifact, not just an audit:
    symlinks/perms/mtimes), not per-file RDFS objects; RDFS v2 still has no
    general path delete/list/stat, so a per-file namespace would need
    deliberate RDFS extension. Each `fsync_path` writes the snapshot.
-   Compiler job service, Accretion-B presentation/input, clipboard/IME and
-   theme assets remain unbridged.
+   Compiler job service process, Accretion-B presentation/input,
+   clipboard/IME and theme assets remain unbridged (the in-process
+   check-job contract landed in 4w).
 
 ## Suggested bring-up order on CosmOS
 
@@ -256,9 +257,13 @@ CosmOS backend artifact, not just an audit:
    commit in Object 3); per-file RDFS objects can replace the snapshot when
    RDFS exposes enough namespace operations, and compiler scratch files move
    to the job service.
-4. **Compiler job service:** run `asterism-s2` (or the native checker) as a
-   service, return log + exit marker, keep `spa_compile_apply` and the
-   debounced job state machine unchanged.
+4. **Compiler job service:** contract landed in 4w — `rt_job_check(path)`
+   returns status (1 ok / 2 errors / 3 unavailable) and `rt_job_log()`
+   returns an asterism-s2-shaped diagnostic log (parseable by
+   `ast_parse_diags`), currently executed in-process with the native
+   structural checker. Remaining: move execution into a service process
+   over IPC (returning log + exit marker) so `spa_compile_apply` and the
+   debounced job state machine stay unchanged when the UI lands.
 5. **Presentation/input/clipboard:** swap `spa_run_live`/`spa_draw`/
    `spa_cleanup` and key producers to the Accretion-B/CosmOS window and input
    service (including pointer button timestamps and input serials); expose a

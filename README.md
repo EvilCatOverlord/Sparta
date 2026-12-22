@@ -6,7 +6,7 @@ plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel is intentionally deferred
 until the app itself is largely complete.
 
-> **Status:** slice 4v is implemented and runnable (2026-12-21).
+> **Status:** slice 4w is implemented and runnable (2026-12-21).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -413,8 +413,9 @@ The offscreen `--shot` mode writes PPM frames for deterministic visual QA.
   K94 gate under QEMU **twice on the same NVMe image**: boot 1 creates and
   saves the workspace (`[SPARTA-R3] new_ok=1`), boot 2 reloads it from RDFS
   (`[SPARTA-R3] reload_ok=1`), both logging `[SPARTA-R3] core_ok=1`.
-  Remaining CosmOS adapters: compiler job service, Accretion-B
-  presentation/input, and theme assets.
+  Remaining CosmOS adapters: compiler job service process, Accretion-B
+  presentation/input, and theme assets (the in-process check-job contract
+  landed in 4w).
 - **Still ahead:** no multi-select in the repository browser (per-row
   Rename/Delete buttons landed in 4v), the repo root is protected,
   binary-looking files within size limits are
@@ -643,9 +644,14 @@ deps/                        tracked symlinks to sibling repos
    carries Rename/Delete buttons (actions 60/61) that open the existing
    sheets against that row (`rowtgt` context generalized through the
    rename/delete handlers); proven in repo-UI sec13.
-4w. **Next:** CosmOS Ring-3 adapters III (remaining) — compiler/check job
-   service bridge, Accretion-B presentation/input + theme assets; editor
-   polish: input method (IME), true MSDF typography; AI last.
+4w. **Slice 4w (done):** CosmOS compiler check-job contract —
+   `rt_job_check`/`rt_job_log` in the Ring-3 runtime run the native
+   structural checker in-process and return an asterism-s2-shaped
+   diagnostic log + status (1 ok / 2 errors / 3 unavailable) parseable by
+   `ast_parse_diags`; gate proves ok/broken/missing jobs in both boots.
+4x. **Next:** CosmOS Ring-3 adapters III (remaining) — check-job service
+   process over IPC, Accretion-B presentation/input + theme assets;
+   editor polish: input method (IME), true MSDF typography; AI last.
 5. **AI (deferred want, not a need):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.
