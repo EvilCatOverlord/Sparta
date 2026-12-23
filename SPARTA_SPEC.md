@@ -1565,9 +1565,12 @@ bare repository is created). Restore (slice 6b) is two-phase
 and never silent: the first press fetches and reports
 behind/ahead/dirty counts; a confirming second press stashes
 current work (`git stash -u`, recoverable) and resets the
-workspace to the remote branch, after which the watcher
-reloads the workspace. Status shows in the panel. In-guest
-the transport is unavailable (hook reports it); Linux first.
+workspace to `sparta-backup/<branch>` brings the worktree to the remote
+state and the watcher reloads the workspace. The panel also
+lists git stashes and can pop or drop the latest (slice 6c);
+pop conflicts leave the stash intact and report failure.
+Status shows in the panel. In-guest the transport is
+unavailable (hook reports it); Linux first.
 
 ## 9. Milestones
 

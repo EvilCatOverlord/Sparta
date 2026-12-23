@@ -2504,3 +2504,30 @@ Save/Back up now/open/load disarm.
   gate (tier chain bumped for the guest TU).
 - **Debt:** guest git transport, IME inbound E2E, extended
   charsets, trust-anchor store, stash-pop UI.
+
+## 68. Slice-6c stash list / pop / drop
+
+Backup panel gains a stash section: `spa_bk_job` kinds 3
+(pop), 4 (drop), 5 (list) join 0/1/2. List output lands in
+`SpaBk.stashlist` and renders under the panel; opening the
+panel kicks a list job. Pop/drop act on `stash@{0}`, then
+auto-refresh the list (kind 5 completion does not touch the
+status text, so "stash popped/dropped" survives); pop
+success clears `wssig` for watcher reload. Conflicts surface
+through the existing failed-status path with the stash kept.
+
+Gate note: the bk3 binary initially failed the CosmOS gate
+(guest exit 5 after new_ok) deterministically while the
+pre-bk3 tree passed — bisecting showed the panel stash
+section's presence flipped it, and ELF size varies ±5 KB
+per build, i.e. the known 32 KiB gate-stack margin is
+layout-sensitive. Shrinking the duplicated §28–30 wait loops
+into one `t_bk_wait` helper restored a stable pass (×2);
+the upstream 16-page spawn stack remains the proper fix.
+
+- **Verification:** UI-test section 30 (list shows the safety
+  stash, pop restores the stashed file and refreshes the
+  list empty, re-stash via kind 2, drop removes it), full
+  `check.sh`, live smoke, CosmOS gate ×2.
+- **Debt:** guest git transport, IME inbound E2E, extended
+  charsets, trust-anchor store, upstream gate stack size.
