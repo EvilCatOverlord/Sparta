@@ -1561,9 +1561,13 @@ needed, commit everything (`.sparta/ai.json`,
 `.sparta/backup.json`, and presence files are git-ignored so
 secrets never enter history), and push `HEAD:<branch>` to the
 `sparta-backup` remote when one is configured (a missing local
-bare repository is created). Status shows in the panel;
-restore stays a manual git operation. In-guest the transport
-is unavailable (hook reports it); Linux first.
+bare repository is created). Restore (slice 6b) is two-phase
+and never silent: the first press fetches and reports
+behind/ahead/dirty counts; a confirming second press stashes
+current work (`git stash -u`, recoverable) and resets the
+workspace to the remote branch, after which the watcher
+reloads the workspace. Status shows in the panel. In-guest
+the transport is unavailable (hook reports it); Linux first.
 
 ## 9. Milestones
 

@@ -5,7 +5,7 @@ Asterism with Accretion + Nebula on Linux Wayland. Documents stay on disk as
 plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel has since shipped (slice 5g, guest transport 5h).
 
-> **Status:** slice 6a is implemented (2026-12-22).
+> **Status:** slice 6b is implemented (2026-12-23).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -808,6 +808,10 @@ deps/                        tracked symlinks to sibling repos
    `<ws>/.sparta/backup.json`; Back up now (plus daily auto)
    commits the workspace and pushes `HEAD:<branch>` via a
    detached git job. Secrets (ai.json, backup.json) git-ignored.
+6b. **Slice 6b (done):** backup restore UI — two-phase
+   Restore in the Backup panel: fetch + analyze (behind /
+   ahead / dirty), confirm stashes current work and resets
+   to the remote branch; watcher reloads the workspace.
 5. **AI (shipped as slice 5g):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

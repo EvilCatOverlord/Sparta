@@ -2478,3 +2478,29 @@ allowed `/bin/sh`+git, scratch confined.
   hook compiles; transport unavailable in-guest by design).
 - **Debt:** guest git transport, backup restore UI, IME
   inbound E2E, extended charsets, trust-anchor store.
+
+## 67. Slice-6b backup restore UI
+
+Two-phase restore in the Backup panel (action 89):
+`spa_bk_restore_press` starts a fetch/analyze job (kind 1:
+`git fetch`, marker lines for remote sha/behind/ahead/dirty/
+changed counts parsed by `spa_bk_parse_after`); the tick
+composes the status text and arms the confirm when the remote
+differs or the tree is dirty. A second press (kind 2) stashes
+current work including untracked files (`git stash -u -m
+sparta-restore-safety` — recoverable from the CLI, and
+git-ignored secrets/config survive), then `git reset --hard`
+to `sparta-backup/<branch>`; the tick clears `wssig` so the
+watcher reloads the workspace. Scratch paths are cached in
+`SpaBk` at job start (per-iteration path cats in the busy
+poll exhausted the string arena in tests). Jobs dispatch by
+`SpaBk.kind` in `spa_bk_job` (0 backup / 1 fetch / 2 restore);
+Save/Back up now/open/load disarm.
+
+- **Verification:** UI-test section 29 (dirty file created,
+  fetch arms with dirty count in status, confirm restores:
+  dirty file stashed away, `refs/stash` exists, status
+  restored, disarmed), full `check.sh`, live smoke, CosmOS
+  gate (tier chain bumped for the guest TU).
+- **Debt:** guest git transport, IME inbound E2E, extended
+  charsets, trust-anchor store, stash-pop UI.
