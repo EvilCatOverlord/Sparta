@@ -24,7 +24,7 @@
 [Import:core/rich.ast]
 
 
-[D:SpaStrings:[query:s][modal:s][ws:s][tpath:s][wssig:s][rpath:s][rentries:s][rfile:s][clip:s][lmsg:s][ldiag:s][rroot:s][rfilter:s][find:s][guisrc:s][rowtgt:s][imepre:s][aiprompt:s][airesp:s][aistat:s][aimodel:s][aibase:s][aikey:s][docfont:s][gpufont:i64]]
+[D:SpaStrings:[query:s][modal:s][ws:s][tpath:s][wssig:s][rpath:s][rentries:s][rfile:s][clip:s][lmsg:s][ldiag:s][rroot:s][rfilter:s][find:s][guisrc:s][rowtgt:s][imepre:s][aiprompt:s][airesp:s][aistat:s][aimodel:s][aibase:s][aikey:s][docfont:s][gpufont:i64][caretphase:i32]]
 [R:spa_strings:1:SpaStrings]
 
 ; AI panel state (slice 5g): provider 0=OpenAI-compatible 1=Anthropic
@@ -1772,10 +1772,22 @@
                     [=:rcly:[C:acc_f32_to_f64:[C:acc_load_f32:rnd:108]]]
                     [=:rclw:[C:acc_f32_to_f64:[C:acc_load_f32:rnd:112]]]
                     [=:rclh:[C:acc_f32_to_f64:[C:acc_load_f32:rnd:116]]]
-                    [=:rww:[C:spa_text_w_slot:ap:[C:ptr_load64:rnd:192]:[C:ptr_load32:rnd:200]:rsz:rslot]]
-                    [=:rx0:[C:spa_fmax:[+:rlx:10.0]:rclx]]
+                    [=:cs0:[I:[&:[==:rblk:sblk]:[==:rseg:sseg]]:soff:rws]]
+                    [=:cs1:[I:[&:[==:rblk:eblk]:[==:rseg:eseg]]:eoff:[+:rws:rwl]]]
+                    [=:w0:[C:spa_text_w_slot:ap:[C:ptr_load64:rnd:192]:[-:cs0:rws]:rsz:rslot]]
+                    [=:w1:[C:spa_text_w_slot:ap:[C:ptr_load64:rnd:192]:[-:cs1:rws]:rsz:rslot]]
+                    [=:rx0:[C:spa_fmax:[+:[+:rlx:10.0]:w0]:rclx]]
                     [=:ry0:[C:spa_fmax:rly:rcly]]
-                    [=:rx1:[C:spa_fmin:[+:[+:rlx:10.0]:rww]:[+:rclx:rclw]]]
+                    [=:rx1:[C:spa_fmin:[+:[+:rlx:10.0]:w1]:[+:rclx:rclw]]]
+                    [I:[&:[==:cs1:[+:rws:rwl]]:[<:[+:sk:1]:n]]:
+                      [Seq:
+                        [=:nrec2:[+:[.:recs:[M:rich_c:0]]:[*:[+:sk:1]:32]]]
+                        [I:[==:[C:ptr_load32:nrec2:20]:rrow]:
+                          [Seq:
+                            [=:nnd:[C:acc_node_ptr:ui:[C:ptr_load32:nrec2:0]]]
+                            [=:rx1:[C:spa_fmin:[+:[C:acc_f32_to_f64:[C:acc_load_f32:nnd:72]]:10.0]:[+:rclx:rclw]]]]
+                          [N:]]]
+                      [N:]]
                     [=:rsw:[-:rx1:rx0]]
                     [I:[>:rsw:0.05]:
                       [Seq:
@@ -1821,7 +1833,7 @@
             [=:x0:[C:spa_fmax:[+:[+:lx:10.0]:pw]:clx]]
             [=:y0:[C:spa_fmax:ly:cly]]
             [=:sw:[C:spa_fmin:1.5:[-:[+:clx:clw]:x0]]]
-            [I:[>:sw:0.05]:
+            [I:[&:[>:sw:0.05]:[==:[%:[/:[C:clock_ns]:530000000]:2]:0]]:
               [Seq:
                 [=:oid:[C:spa_ov_alloc:ap:ui]]
                 [I:[>=:oid:0]:
@@ -2109,6 +2121,92 @@
     [C:ptr_free:buf:6144]
     [X:1]]]
 
+
+; Up/Down: move caret to the nearest word in the previous/next
+; rendered row (by x position), via the RichC record order.
+[F:spa_rich_caret_vert@28:ap:i64:key:i32:mods:i32:i32:
+  [Seq:
+    [I:[==:[C:spa_rich_caret_live:ap]:0]:[X:1]:[N:]]
+    [C:region_activate:[C:region_id:rich_c]:0]
+    [=:blk:[.:block:[M:rich_c:0]]]
+    [=:seg:[.:seg:[M:rich_c:0]]]
+    [=:off:[.:off:[M:rich_c:0]]]
+    [=:ablk:[.:ablk:[M:rich_c:0]]]
+    [=:aseg:[.:aseg:[M:rich_c:0]]]
+    [=:aoff:[.:aoff:[M:rich_c:0]]]
+    [I:[&:[==:[&:mods:2]:2]:[&:[==:ablk:blk]:[&:[==:aseg:seg]:[==:aoff:off]]]]:
+      [Seq:
+        [=:[.:ablk:[M:rich_c:0]]:blk]
+        [=:[.:aseg:[M:rich_c:0]]:seg]
+        [=:[.:aoff:[M:rich_c:0]]:off]]
+      [N:]]
+    [=:n:[.:n:[M:rich_c:0]]]
+    [I:[<=:n:0]:[X:1]:[N:]]
+    [=:crecs:[.:recs:[M:rich_c:0]]]
+    [=:ci:-1]
+    [L:k:i32:0:n:
+      [Seq:
+        [=:rec:[+:crecs:[*:k:32]]]
+        [I:[&:[&:[==:[C:ptr_load32:rec:4]:blk]:[==:[C:ptr_load32:rec:8]:seg]]:[&:[>=:off:[C:ptr_load32:rec:12]]:[<=:off:[+:[C:ptr_load32:rec:12]:[C:ptr_load32:rec:16]]]]]:
+          [=:ci:k]
+          [N:]]]
+      ]
+    [I:[<:ci:0]:[X:1]:[N:]]
+    [=:currow:[C:ptr_load32:crecs:[+:20:[*:ci:32]]]]
+    [=:cllid:[C:ptr_load32:crecs:[*:ci:32]]]
+    [=:cws:[C:ptr_load32:crecs:[+:12:[*:ci:32]]]]
+    [=:cslot:[C:ptr_load32:crecs:[+:28:[*:ci:32]]]]
+    [=:cnd:[C:acc_node_ptr:[C:ptr_load64:ap:24]:cllid]]
+    [=:cx:[+:[+:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:72]]:10.0]:[C:spa_text_w_slot:ap:[C:ptr_load64:cnd:192]:[-:off:cws]:[C:acc_f32_to_f64:[C:acc_load_f32:cnd:188]]:cslot]]]
+    [=:trow:-1]
+    [I:[==:key:103]:
+      [Seq:
+        [L:k:i32:0:ci:
+          [Seq:
+            [=:rw2:[C:ptr_load32:crecs:[+:20:[*:k:32]]]]
+            [I:[!=:rw2:currow]:[=:trow:rw2]:[N:]]]
+          ]
+        ]
+      [N:]]
+    [I:[==:key:108]:
+      [Seq:
+        [L:k:i32:[+:ci:1]:n:
+          [Seq:
+            [=:rw2:[C:ptr_load32:crecs:[+:20:[*:k:32]]]]
+            [I:[&:[==:trow:-1]:[!=:rw2:currow]]:[=:trow:rw2]:[N:]]]
+          ]
+        ]
+      [N:]]
+    [I:[<:trow:0]:[X:1]:[N:]]
+    [=:best:-1]
+    [=:bestd:1000000000.0]
+    [L:k:i32:0:n:
+      [Seq:
+        [=:rec:[+:crecs:[*:k:32]]]
+        [I:[==:[C:ptr_load32:rec:20]:trow]:
+          [Seq:
+            [=:wnd:[C:acc_node_ptr:[C:ptr_load64:ap:24]:[C:ptr_load32:rec:0]]]
+            [=:wx:[+:[C:acc_f32_to_f64:[C:acc_load_f32:wnd:72]]:10.0]]
+            [=:dd:[-:wx:cx]]
+            [I:[<:dd:0.0]:[=:dd:[-:0.0:dd]]:[N:]]
+            [I:[<:dd:bestd]:
+              [Seq:
+                [=:best:k]
+                [=:bestd:dd]]
+              [N:]]]
+          [N:]]]
+      ]
+    [I:[<:best:0]:[X:1]:[N:]]
+    [=:blid:[C:ptr_load32:crecs:[*:best:32]]]
+    [C:spa_rich_caret_at:ap:blid:cx:0.0]
+    [I:[==:[&:mods:2]:0]:
+      [Seq:
+        [=:[.:ablk:[M:rich_c:0]]:[.:block:[M:rich_c:0]]]
+        [=:[.:aseg:[M:rich_c:0]]:[.:seg:[M:rich_c:0]]]
+        [=:[.:aoff:[M:rich_c:0]]:[.:off:[M:rich_c:0]]]]
+      [N:]]
+    [X:1]]]
+
 [F:spa_rich_key@31:ap:i64:key:i32:mods:i32:i32:
   [Seq:
     [I:[==:[C:spa_rich_caret_live:ap]:0]:[X:0]:[N:]]
@@ -2121,6 +2219,7 @@
         [I:[|:[==:key:105]:[==:key:106]]:[X:[C:spa_rich_word_jump:ap:key:mods]]:[N:]]
         [X:1]]
       [N:]]
+    [I:[|:[==:key:103]:[==:key:108]]:[X:[C:spa_rich_caret_vert:ap:key:mods]]:[N:]]
     [I:[|:[|:[==:key:105]:[==:key:106]]:[|:[==:key:102]:[==:key:107]]]:[X:[C:spa_rich_move:ap:key:mods]]:[N:]]
     [I:[==:key:14]:[Seq:[C:spa_rich_edit_back:ap][X:1]]:[N:]]
     [I:[==:key:111]:[Seq:[C:spa_rich_edit_fwd:ap][X:1]]:[N:]]
@@ -2528,6 +2627,9 @@
     [C:ptr_free:buf:6144]
     [X:]]]
 
+
+; Up/Down: move caret to the nearest word in the previous/next
+; rendered row (by x position), via the RichC record order.
 [F:spa_rich_toolbar@21:ap:i64:parent:i32:void:
   [Seq:
     [=:ui:[C:ptr_load64:ap:24]]
@@ -8434,6 +8536,12 @@
               [N:]]
             [C:spa_process_key:ap:kv:km]]]
         [C:nrt_wl_clear_edges:wl]
+        [=:bph:[%:[/:[C:clock_ns]:530000000]:2]]
+        [I:[!=:bph:[.:caretphase:[M:spa_strings:0]]]:
+          [Seq:
+            [=:[.:caretphase:[M:spa_strings:0]]:bph]
+            [I:[==:[C:spa_rich_caret_live:ap]:1]:[C:spa_build:ap]:[N:]]]
+          [N:]]
         [I:[==:[C:spa_watch_tick:ap]:1]:[C:spa_build:ap]:[N:]]
         [I:[==:[C:spa_ws_tick:ap]:1]:[C:spa_build:ap]:[N:]]
         [I:[==:[C:spa_compile_tick:ap]:1]:[C:spa_build:ap]:[N:]]
@@ -9645,6 +9753,31 @@
     [I:[<:[C:sp_find_lit:[C:sp_tab_body:rtab]:[Ch:\113\78\101\119]]:0]:[N:]:[=:bad:[+:bad:1]]]
     [I:[==:[C:spa_rich_key:ap:44:1]:1]:[N:]:[=:bad:[+:bad:1]]]
     [I:[>=:[C:sp_find_lit:[C:sp_tab_body:rtab]:[Ch:\113\78\101\119]]:0]:[N:]:[=:bad:[+:bad:1]]]
+    ; 25. Rich caret vertical movement: down at last line stays,
+    ; up moves a row, down returns (round-trip)
+    [C:sp_tab_set_body:rtab:[Ch:\64\100\111\99\32\102\111\110\116\61\97\108\101\103\114\101\121\97\10\10\64\112\10\65\108\112\104\97\32\98\114\97\118\111\32\99\104\97\114\108\105\101\32\100\101\108\116\97\32\101\99\104\111\32\102\111\120\116\114\111\116\32\103\111\108\102\32\104\111\116\101\108\32\105\110\100\105\97\32\106\117\108\105\101\116\32\107\105\108\111\32\108\105\109\97\32\109\105\100\119\97\121\32\110\111\118\101\109\98\101\114\32\111\115\99\97\114\32\112\97\112\97\32\113\117\101\98\101\99\32\114\111\109\101\111\32\115\105\101\114\114\97\32\116\97\110\103\111\32\117\110\105\102\111\114\109\32\118\105\99\116\111\114\32\119\104\105\115\107\101\121\32\120\114\97\121\32\121\97\110\107\101\101\32\122\117\108\117\10]]
+    [C:spa_build:ap]
+    [C:region_activate:[C:region_id:rich_c]:0]
+    [=:clid3:-1]
+    [=:ui5:[C:ptr_load64:ap:24]]
+    [L:ck4:i32:0:[.:n:[M:rich_c:0]]:
+      [I:[&:[==:clid3:-1]:[==:[C:streq:[C:sp_as_str:[C:ptr_load64:[C:acc_node_ptr:ui5:[C:ptr_load32:[.:recs:[M:rich_c:0]]:[*:ck4:32]]]:192]]:[Ch:\122\117\108\117]]:1]]:
+        [=:clid3:[C:ptr_load32:[.:recs:[M:rich_c:0]]:[*:ck4:32]]]
+        [N:]]]
+    [I:[>=:clid3:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:cnd5:[C:acc_node_ptr:ui5:clid3]]
+    [=:clx5:[C:acc_f32_to_f64:[C:acc_load_f32:cnd5:72]]]
+    [=:cly5:[C:acc_f32_to_f64:[C:acc_load_f32:cnd5:76]]]
+    [I:[==:[C:spa_rich_caret_begin:ap:clid3:[+:clx5:12.0]:[+:cly5:5.0]:0]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [=:off0:[.:off:[M:rich_c:0]]]
+    [=:seg0:[.:seg:[M:rich_c:0]]]
+    [I:[==:[C:spa_rich_key:ap:108:0]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[&:[==:[.:off:[M:rich_c:0]]:off0]:[==:[.:seg:[M:rich_c:0]]:seg0]]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_rich_key:ap:103:0]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[|:[!=:[.:off:[M:rich_c:0]]:off0]:[!=:[.:seg:[M:rich_c:0]]:seg0]]:[N:]:[=:bad:[+:bad:1]]]
+    [=:offU:[.:off:[M:rich_c:0]]]
+    [I:[==:[C:spa_rich_key:ap:108:0]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[!=:[.:off:[M:rich_c:0]]:offU]:[N:]:[=:bad:[+:bad:1]]]
     [=:mw0:[C:spa_text_w_slot:ap:[C:str_ptr:[Ch:\77\77\77\77]]:4:14.0:0]]
     [=:mw1:[C:spa_text_w_slot:ap:[C:str_ptr:[Ch:\77\77\77\77]]:4:14.0:1]]
     [I:[==:[C:acc_msdf_sub:[C:ptr_load64:ap:488]:1]:[C:acc_msdf_sub:[C:ptr_load64:ap:488]:0]]:[=:bad:[+:bad:1]]:[N:]]

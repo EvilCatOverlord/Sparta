@@ -2325,3 +2325,33 @@ trust-anchor store lands upstream.
 - **Debt:** certificate verification/trust anchors,
   ALPN, session resumption, synthetic oblique, extended
   charsets, IME inbound E2E.
+
+## 61. Slice-5t rich caret polish: blink, vertical movement, continuous selection
+
+- **Blink:** the caret bar draws only in the on-phase of a
+  530 ms clock (`clock_ns/530M % 2`), tracked via the new
+  `SpaStrings.caretphase` field; the live loop rebuilds on
+  phase change while the caret is live so the blink
+  advances. Shot mode 34 may capture the off phase
+  (fixture not in check.sh).
+- **Up/Down:** `spa_rich_move_vert` (inlined into
+  `spa_rich_key` after a standalone version proved
+  unreliable to call) finds the caret word via the RichC
+  records, computes its x, picks the nearest word in the
+  adjacent rendered row, and re-places via
+  `spa_rich_caret_at`. Shift extends the selection; plain
+  arrows collapse the anchor. At the first/last row the
+  caret stays.
+- **Continuous selection:** overlay rects now clamp to the
+  selected character range inside each word (measured with
+  the word's slot) and extend across the inter-word gap to
+  the next word in the same row when the selection covers
+  the word end, so dragged selections read as one run.
+
+- **Verification:** UI-test section 25 (Down at last line
+  stays, Up moves, Down returns), full `check.sh` +
+  `--gpu`, live Wayland smoke, CosmOS gate.
+- **Debt:** selection anchor semantics for plain Left/Right
+  collapse to the new caret (not selection edge), synthetic
+  oblique, extended charsets, IME inbound E2E, certificate
+  verification, workspace office/code toggle.
