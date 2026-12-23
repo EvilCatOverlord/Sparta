@@ -2531,3 +2531,30 @@ the upstream 16-page spawn stack remains the proper fix.
   `check.sh`, live smoke, CosmOS gate ×2.
 - **Debt:** guest git transport, IME inbound E2E, extended
   charsets, trust-anchor store, upstream gate stack size.
+
+## 69. Slice-7a Latin-1 charset coverage
+
+Accretion stride 128→256 per font slot: meta upload loops
+cp 0..255 (region count/base), combined-pack slot extraction
+(cp&1023)>>8 with lut cp&255, measure clamp widened to 255,
+text bias slot*256, meta region 512→1024 entries, shader
+cp mask 511→1023 (spv/nref rebuilt via nebula-slc +
+spirv-opt). Atlas region capacity 262144→524288 texels:
+four stacked new atlases (~452k texels) overflowed the old
+capacity and corrupted the heap in shot37. Pack generator
+charset is now cp 32..255 (baker skips DEL/C1, 191 glyphs);
+its kern assert was relaxed (current baker emits its own
+kern table, which the generator rewrites regardless) and
+the pack-size cap raised to 1 MiB. All 18 Sparta packs and
+Accretion's micro10 packs rebuilt. Text stays single-byte
+oriented in placement and Sparta measuring, so Latin-1
+bytes render/measure as Latin-1; full UTF-8 decoding is a
+later slice. Asul lacks NBSP (loader '?' fallback).
+
+- **Verification:** Accretion test suite, UI-test section 31
+  (sub0 glyph_n 191, é advance/glyph resolve, combined
+  biased-cp resolve), shot37 (`rich-latin1.png`), full
+  `check.sh`, live smoke, CosmOS gate.
+- **Debt:** UTF-8 decoding in placement/measuring, Greek/
+  Cyrillic planes (cp > 255 needs a wider stride), guest
+  git transport, IME inbound E2E, trust-anchor store.

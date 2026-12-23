@@ -1761,8 +1761,10 @@ Decided 2026-12-22 (slice 5i housekeeping):
   Libre 500/700/800, Alegreya SC, Aref Ruqaa Ink/Bold, Asul
   Bold) before WYSIWYG typography can land; packs bake from
   real TTFs via `Accretion/tools/gen_msdf_pack.py` into
-  `fonts/` at the repo root, ASCII-printable charset today
-  (extended scripts are later work in the text engine).
+  `fonts/` at the repo root. Charset is Latin-1
+  (slice 7a: cp 32–255, 191 glyphs after the baker skips
+  DEL/C1 controls; text is single-byte oriented end to end,
+  so full UTF-8 decoding is later work in the text engine).
 - **Agent presence (collaboration, agent-first):** shipped
   in slice 5k — per-instance heartbeat records in
   `<ws>/.sparta/presence/` (id, kind, doc/tab, path,
