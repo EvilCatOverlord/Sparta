@@ -8382,7 +8382,7 @@
     [I:[&:[==:[.:job:[M:spa_bk:0]]:0]:[==:[.:loaded:[M:spa_bk:0]]:1]]:
       [Seq:
         [=:now2:[C:clock_ns]]
-        [I:[>=:[-:[/:now2:1000000000]:[.:bklast:[M:spa_strings:0]]]:86400]:
+        [I:[&:[>:[.:bklast:[M:spa_strings:0]]:0]:[>=:[-:[/:now2:1000000000]:[.:bklast:[M:spa_strings:0]]]:86400]]:
           [Seq:
             [=:r:[C:spa_bk_start:ap]]
             [I:[&:[==:r:1]:[==:[.:job:[M:spa_bk:0]]:0]]:

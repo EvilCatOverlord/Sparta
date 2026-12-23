@@ -2465,7 +2465,9 @@ identity, `sparta-backup` remote add/set-url, add+commit,
 local-path remotes get a bare init when missing, push
 `HEAD:<branch>`. `spa_ws_tick` polls the job and starts a
 daily backup when 24 h passed since `bklast` (persisted in
-backup.json). Modal 13 panel + sidebar button (action 86),
+backup.json; the daily trigger only arms after a first
+successful backup, never on first launch). Modal 13 panel +
+sidebar button (action 86),
 Save (87) / Back up now (88). Portability: `spa_bk_start`
 allowed `/bin/sh`+git, scratch confined.
 
