@@ -772,3 +772,9 @@
     [C:sys_ipc_call:ep:6:0]
     [C:sys_shm_op:2:sh:va]
     [X:[C:ga_finish:ap:raw:prov:rerr]]]]
+
+[F:spa_bk_guest_send@26:ap:i64:i32:
+  [Seq:
+    [C:region_activate:[C:region_id:spa_strings]:0]
+    [=:[.:bkstat:[M:spa_strings:0]]:[Ch:\98\97\99\107\117\112\32\117\110\97\118\97\105\108\97\98\108\101\32\105\110\32\103\117\101\115\116]]
+    [X:1]]]

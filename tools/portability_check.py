@@ -37,6 +37,7 @@ ALLOWED_BIN = {
     "spa_compile_check": {"sh", "asterism-s2"},
     "spa_compile_start_job": {"sh", "asterism-s2"},
     "spa_ai_send": {"sh", "curl"},
+    "spa_bk_start": {"sh", "git"},
     "spa_ui_test": {"sleep"},
     "spa_repo_ui_test": {"sleep"},
 }
@@ -50,6 +51,8 @@ ALLOWED_TMP = {
     "spa_compile_cleanup",
     "spa_ai_send",
     "spa_ai_tick",
+    "spa_bk_start",
+    "spa_bk_tick",
 }
 
 # Non-pure OS builtins that core modules may call (documented platform seam).

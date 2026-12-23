@@ -2450,3 +2450,29 @@ Documents count label still shows the unfiltered total.
   `check.sh`, live smoke, CosmOS gate.
 - **Debt:** IME inbound E2E, extended charsets, trust-anchor
   store, hub count label filtered count.
+
+## 66. Slice-6a online backup (git remote)
+
+Backend chosen by user: git remote, manual + daily cadence.
+`SpaBk` region (remote/branch/node ids/job/loaded) +
+`SpaStrings.bklast/bkstat`. `spa_bk_start` mirrors the AI
+detached-job pattern (`/tmp/sparta_bk<pid>.*` scratch,
+`__SPARTA_EXIT` marker, `spa_bk_tick` poll): guest hook first
+(`spa_bk_guest_send` — Linux/appstub stub 0, guest_ai stub
+reports unavailable), ensure `.gitignore` (ai.json,
+backup.json, presence/), `git init -b <branch>`, local
+identity, `sparta-backup` remote add/set-url, add+commit,
+local-path remotes get a bare init when missing, push
+`HEAD:<branch>`. `spa_ws_tick` polls the job and starts a
+daily backup when 24 h passed since `bklast` (persisted in
+backup.json). Modal 13 panel + sidebar button (action 86),
+Save (87) / Back up now (88). Portability: `spa_bk_start`
+allowed `/bin/sh`+git, scratch confined.
+
+- **Verification:** UI-test section 28 (config roundtrip,
+  live job to a local bare remote `../bkbare`: .gitignore
+  contents, workspace + bare `refs/heads/main`, bkstat
+  pushed), full `check.sh`, live smoke, CosmOS gate (guest
+  hook compiles; transport unavailable in-guest by design).
+- **Debt:** guest git transport, backup restore UI, IME
+  inbound E2E, extended charsets, trust-anchor store.

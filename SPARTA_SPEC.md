@@ -1549,6 +1549,22 @@ By explicit user direction AI waits until the app is largely complete.
 
 ---
 
+### 8.2 Online backup (slice 6a)
+
+Local workspace files stay authoritative. The Backup panel
+(modal 13, sidebar button) configures a git remote URL or
+local path plus branch in `<ws>/.sparta/backup.json`
+(GUI-only, like the AI config). Back up now — or automatically
+once a day when the watcher tick notices 24 h since the last
+success — runs a detached git job: init the workspace repo if
+needed, commit everything (`.sparta/ai.json`,
+`.sparta/backup.json`, and presence files are git-ignored so
+secrets never enter history), and push `HEAD:<branch>` to the
+`sparta-backup` remote when one is configured (a missing local
+bare repository is created). Status shows in the panel;
+restore stays a manual git operation. In-guest the transport
+is unavailable (hook reports it); Linux first.
+
 ## 9. Milestones
 
 | # | Slice | State |
