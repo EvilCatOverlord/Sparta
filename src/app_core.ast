@@ -756,6 +756,20 @@
     [C:spa_emit_wrapped:ap:lo:[Ch:\83\116\111\114\101\100\32\111\110\108\121\32\111\110\32\116\104\105\115\32\100\101\118\105\99\101\46]:11.0:25:16.0:0:0:2]
     [X:]]]
 
+; True when doc d has at least one tab visible under the current side.
+; Tab-less docs count as visible only in the All view.
+[F:spa_doc_side_ok@21:ap:i64:d:i32:i32:
+  [Seq:
+    [C:region_activate:[C:region_id:spa_strings]:0]
+    [=:first:[C:sp_doc_first:d]]
+    [=:n:[C:sp_doc_tabs:d]]
+    [=:ok:[I:[==:n:0]:[I:[==:[.:side:[M:spa_strings:0]]:0]:1:0]:0]]
+    [L:i:i32:0:n:
+      [I:[==:ok:0]:
+        [I:[==:[C:spa_side_visible:ap:[C:sp_tab_kind:[+:first:i]]]:1]:[=:ok:1]:[N:]]
+        [N:]]]
+    [X:ok]]]
+
 [F:spa_hub_card@21:ap:i64:cards:i32:d:i32:idx:i32:void:
   [Seq:
     [=:ui:[C:ptr_load64:ap:24]]
@@ -799,11 +813,19 @@
 [F:spa_hub_vis@18:ap:i64:i32:
   [X:[C:spa_clamp_i:[+ :[/:[C:ptr_load32:ap:108]:260]:4]:4:16]]]
 
-[F:spa_hub_cards@22:ap:i64:content:i32:void:
+[F:spa_hub_cards@23:ap:i64:content:i32:void:
   [Seq:
     [=:ui:[C:ptr_load64:ap:24]]
     [=:nd:[C:sp_doc_count]]
-    [I:[==:nd:0]:
+    [=:filt:[C:ptr_alloc:[*:[+:nd:1]:4]]]
+    [=:nf:0]
+    [L:di:i32:0:nd:
+      [I:[==:[C:spa_doc_side_ok:ap:di]:1]:
+        [Seq:
+          [C:ptr_store32:filt:[*:nf:4]:di]
+          [=:nf:[+:nf:1]]]
+        [N:]]]
+    [I:[==:nf:0]:
       [Seq:
         [=:empty:[C:acc_panel:ui:content:2:1:0.0:0:190.0:22.0:8.0]]
         [C:spa_style_card:ap:empty]
@@ -811,7 +833,7 @@
         [C:spa_label:ap:empty:[Ch:\67\114\101\97\116\101\32\97\32\100\111\99\117\109\101\110\116\115\32\102\111\108\100\101\114\32\119\105\116\104\32\46\115\112\97\114\116\97\47\109\97\110\105\102\101\115\116\46\106\115\111\110\32\97\110\100\32\112\108\97\101\32\102\105\108\101\115\46]:12.0:1:0.0:20.0:2]]
       [Seq:
         [=:cols:[C:spa_hub_cols:ap]]
-        [=:rows:[/:[+:[C:sp_doc_count]:[-:cols:1]]:cols]]
+        [=:rows:[/:[+:nf:[-:cols:1]]:cols]]
         [=:sv:[C:acc_scroll_view:ui:content:1:0.0:1:0.0:0.0:0.0]]
         [C:ptr_store32:ap:212:sv]
         [C:spa_style_clear:ap:sv]
@@ -839,9 +861,10 @@
             [C:spa_style_clear:ap:row]
             [L:k:i32:0:cols:
               [Seq:
-                [=:d:[+:[*:r:cols]:k]]
-                [I:[<:d:nd]:
+                [=:d0:[+:[*:r:cols]:k]]
+                [I:[<:d0:nf]:
                   [Seq:
+                    [=:d:[C:ptr_load32:filt:[*:d0:4]]]
                     [C:spa_hub_card:ap:row:d:d]]
                   [Seq:
                     [=:sp:[C:acc_panel:ui:row:0:1:0.0:1:0.0:0.0:0.0]]
@@ -908,7 +931,7 @@
           [N:]]]]
     [X:]]]
 
-[F:spa_build_hub@23:ap:i64:root:i32:void:
+[F:spa_build_hub@24:ap:i64:root:i32:void:
   [Seq:
     [=:ui:[C:ptr_load64:ap:24]]
     [=:th:[C:ptr_load64:ap:64]]
@@ -9852,6 +9875,37 @@
     [I:[<:[C:spa_find_node:ap:ui6:2:rtab:1]:0]:[N:]:[=:bad:[+:bad:1]]]
     [C:ptr_store32:ap:4:rtab]
     [=:[.:side:[M:spa_strings:0]]:0]
+    [C:spa_build:ap]
+    ; 27. Hub side filtering: code-only / office-only doc cards
+    [=:cdoc:[C:sp_create_doc:[.:ws:[M:spa_strings:0]]:[Ch:\99\111\100\101\111\110\108\121]:[Ch:\67\111\100\101\32\79\110\108\121]]]
+    [=:ctab2:[C:sp_tab_add:cdoc:-1:[Ch:\99\111\100\101]:[Ch:\67\111\100\101]:[Ch:\99\111\100\101\46\97\115\116]:0]]
+    [=:odoc:[C:sp_create_doc:[.:ws:[M:spa_strings:0]]:[Ch:\111\102\102\111\110\108\121]:[Ch:\79\102\102\105\99\101\32\79\110\108\121]]]
+    [=:otab2:[C:sp_tab_add:odoc:-1:[Ch:\110\111\116\101\115]:[Ch:\78\111\116\101\115]:[Ch:\110\111\116\101\115\46\109\100]:0]]
+    [I:[>=:cdoc:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>=:odoc:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>=:ctab2:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>=:otab2:0]:[N:]:[=:bad:[+:bad:1]]]
+    [C:ptr_store32:ap:8:0]
+    [=:[.:side:[M:spa_strings:0]]:2]
+    [C:ptr_store32:ap:412:999]
+    [C:spa_build:ap]
+    [=:ui6:[C:ptr_load64:ap:24]]
+    [I:[>=:[C:spa_find_node:ap:ui6:1:cdoc:1]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[<:[C:spa_find_node:ap:ui6:1:odoc:1]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:[.:side:[M:spa_strings:0]]:1]
+    [C:ptr_store32:ap:412:999]
+    [C:spa_build:ap]
+    [=:ui6:[C:ptr_load64:ap:24]]
+    [I:[<:[C:spa_find_node:ap:ui6:1:cdoc:1]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>=:[C:spa_find_node:ap:ui6:1:odoc:1]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:[.:side:[M:spa_strings:0]]:0]
+    [C:ptr_store32:ap:412:999]
+    [C:spa_build:ap]
+    [=:ui6:[C:ptr_load64:ap:24]]
+    [I:[>=:[C:spa_find_node:ap:ui6:1:cdoc:1]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[>=:[C:spa_find_node:ap:ui6:1:odoc:1]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [C:ptr_store32:ap:8:1]
+    [C:ptr_store32:ap:4:rtab]
     [C:spa_build:ap]
     [=:mw0:[C:spa_text_w_slot:ap:[C:str_ptr:[Ch:\77\77\77\77]]:4:14.0:0]]
     [=:mw1:[C:spa_text_w_slot:ap:[C:str_ptr:[Ch:\77\77\77\77]]:4:14.0:1]]

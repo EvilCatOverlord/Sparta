@@ -2432,3 +2432,21 @@ OID byte order; TBSCert skip count.
   (HTTPS phase asserts token+done in-guest).
 - **Debt:** hub card filtering, IME inbound E2E, extended
   charsets, trust-anchor store for chain validation.
+
+## 65. Slice-5x hub side filtering
+
+`spa_hub_cards` now filters doc cards by the workspace side:
+`spa_doc_side_ok` keeps a doc when it has at least one tab
+visible under the current side (tab-less docs show only in
+the All view). The filtered doc-id list is built per render
+(`ptr_alloc`, ids in store order) and the virtualized grid's
+row math, spacers, and window clamp all run over the filtered
+count. Search hits stay unfiltered (explicit query). The
+Documents count label still shows the unfiltered total.
+
+- **Verification:** UI-test section 27 (code-only doc card
+  present only in Code view, office-only doc only in Office
+  view, both in All; hub window jumped via ap+412), full
+  `check.sh`, live smoke, CosmOS gate.
+- **Debt:** IME inbound E2E, extended charsets, trust-anchor
+  store, hub count label filtered count.
