@@ -1716,8 +1716,9 @@ Decided 2026-12-22 (slice 5i housekeeping):
   slice 5r adds selection/drag/undo/redo/word-jumps). Per-run weights shipped in slice 5n:
   Accretion combined MSDF packs + per-node font slots render
   bold runs/headings from the real bold pack; slice 5o adds
-  italic/bold-italic slots for Alegreya SC (Abhaya/Aref have
-  no italic faces upstream; italic runs there stay regular).
+  italic/bold-italic slots for Alegreya SC (true italics);
+  slice 5u adds synthetic-oblique packs (12 degree shear)
+  for Abhaya/Aref/Asul, which have no italic faces.
   A single toggle flips the workspace between the document
   side and the code side; both live in the same project tree
   (e.g. engine design docs on the office side, the engine code

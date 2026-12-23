@@ -2355,3 +2355,28 @@ trust-anchor store lands upstream.
   collapse to the new caret (not selection edge), synthetic
   oblique, extended charsets, IME inbound E2E, certificate
   verification, workspace office/code toggle.
+
+## 62. Slice-5u synthetic oblique packs (Abhaya/Aref/Asul italics)
+
+Faces without designed italics now get synthetic obliques:
+outlines sheared 12 degrees with fontTools pens
+(`TransformPen` over `RecordingPen` replay into
+`TTGlyphPen`, composites flattened correctly), baked with
+`gen_msdf_pack.build_pack` into
+`fonts/abhaya-libre-italic.msdf` (Medium oblique),
+`abhaya-libre-bolditalic.msdf` (Bold oblique),
+`aref-ruqaa-ink-italic.msdf` (Regular oblique),
+`aref-ruqaa-bolditalic.msdf` (Bold oblique), and
+`asul-bolditalic.msdf` (Bold oblique). Advances are
+unchanged (standard synthetic oblique). Family quads in
+the rich `@doc font=` switch now fill all four slots for
+every family (asul: bold/bold/oblique/oblique).
+
+- **Verification:** shot mode 36
+  (`docs/screenshots/rich-abhaya-italic.png`: slanted
+  italic + slanted bold-italic in Abhaya), full
+  `check.sh`, CosmOS two-boot gate (guest loads packs via
+  the same quad path; HUD metrics in-guest).
+- **Debt:** designed italics preferrred where they exist
+  (Alegreya keeps true italics), certificate verification,
+  IME inbound E2E, extended charsets, workspace toggle.
