@@ -6,6 +6,7 @@
 [Import:../deps/accretion/src/theme.ast]
 [Import:../deps/accretion/src/../deps/nebula/nebula-rt/src/wl_surface.ast]
 [Import:app_core.ast]
+[Import:app_test.ast]
 [Import:jit_preview.ast]
 [Import:../deps/accretion/src/msdf_font.ast]
 

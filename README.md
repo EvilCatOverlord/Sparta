@@ -5,7 +5,7 @@ Asterism with Accretion + Nebula on Linux Wayland. Documents stay on disk as
 plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel has since shipped (slice 5g, guest transport 5h).
 
-> **Status:** slice 7a is implemented (2026-12-23).
+> **Status:** slice 7b is implemented (2026-12-23).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -819,6 +819,10 @@ deps/                        tracked symlinks to sibling repos
    stride 128→256 (shader mask 1023, atlas region 512K),
    generator charset cp 32–255; all Sparta packs rebuilt
    (191 glyphs). Single-byte text orientation unchanged.
+7b. **Slice 7b (done):** UTF-8 decoding in placement and
+   measuring (Accretion + Sparta) with Latin-1 fallback;
+   test harnesses split into `src/app_test.ast` so the
+   guest binary stays lean.
 5. **AI (shipped as slice 5g):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

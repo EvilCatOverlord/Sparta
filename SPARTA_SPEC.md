@@ -1763,8 +1763,10 @@ Decided 2026-12-22 (slice 5i housekeeping):
   real TTFs via `Accretion/tools/gen_msdf_pack.py` into
   `fonts/` at the repo root. Charset is Latin-1
   (slice 7a: cp 32–255, 191 glyphs after the baker skips
-  DEL/C1 controls; text is single-byte oriented end to end,
-  so full UTF-8 decoding is later work in the text engine).
+  DEL/C1 controls). Text decodes as UTF-8 in placement and
+  measuring (slice 7b) with single-byte Latin-1 fallback for
+  invalid sequences; codepoints above 255 render as '?'
+  until wider planes land.
 - **Agent presence (collaboration, agent-first):** shipped
   in slice 5k — per-instance heartbeat records in
   `<ws>/.sparta/presence/` (id, kind, doc/tab, path,

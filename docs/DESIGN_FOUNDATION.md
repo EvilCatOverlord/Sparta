@@ -2558,3 +2558,35 @@ later slice. Asul lacks NBSP (loader '?' fallback).
 - **Debt:** UTF-8 decoding in placement/measuring, Greek/
   Cyrillic planes (cp > 255 needs a wider stride), guest
   git transport, IME inbound E2E, trust-anchor store.
+
+## 70. Slice-7b UTF-8 decoding + test-code split
+
+`acc_utf8_decode` (Accretion) and `spa_utf8_decode` (Sparta)
+decode one codepoint as packed (cp<<3)|step; invalid or
+truncated sequences fall back to the raw byte as Latin-1
+(step 1), so single-byte texts are unchanged. MSDF/HUD
+placement, `acc_msdf_measure`, `spa_text_w_slot` (incl. HUD
+fallback counting codepoints), `spa_seg_w`, `spa_col_at`,
+and rich `spa_rich_caret_at` walk codepoints with a
+next-byte guard (spans and caret offsets stay byte-based);
+cp > 255 clamps to '?' for advance/emit. `spa_col_at` (and
+its HUD fallback) now returns byte offsets;
+`spa_editor_offset_at` simplifies to clamping that offset.
+Editor chunking can still split a multibyte char across
+chunks (decode falls back per chunk; caret mapping stays
+byte-consistent).
+
+Structural: `spa_ui_test`, `spa_repo_ui_test`, `spa_shot`,
+`t_bk_wait` moved from app_core.ast to new Linux-only
+`src/app_test.ast` (imported by app.ast only). The gate ELF
+was crossing the 1 MiB boot-exec limit as test code grew
+(1054080 bytes, gate exit 5); without test code it is
+907152 bytes with wide margin.
+
+- **Verification:** Accretion test_m1_host (+UTF-8 asserts)
+  and test_m1_pipeline (identical metrics), UI-test section
+  32 (UTF-8 é measures as one cp), shot38
+  (`rich-utf8.png`), full `check.sh`, live smoke, CosmOS gate.
+- **Debt:** Greek/Cyrillic planes, editor chunk-boundary
+  multibyte splits, guest git transport, IME inbound E2E,
+  trust-anchor store.
