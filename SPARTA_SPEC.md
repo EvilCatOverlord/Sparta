@@ -1710,7 +1710,7 @@ Decided 2026-12-22 (slice 5i housekeeping):
   `size=N` directive; slice 5q adds stage-1 inline caret
   editing in the rendered view (click-to-place, type/
   backspace/arrows/Home/End/Enter-split, IME commit routing;
-  no undo/selection yet). Per-run weights shipped in slice 5n:
+  slice 5r adds selection/drag/undo/redo/word-jumps). Per-run weights shipped in slice 5n:
   Accretion combined MSDF packs + per-node font slots render
   bold runs/headings from the real bold pack; slice 5o adds
   italic/bold-italic slots for Alegreya SC (Abhaya/Aref have

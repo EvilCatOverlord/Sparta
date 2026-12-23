@@ -5,7 +5,7 @@ Asterism with Accretion + Nebula on Linux Wayland. Documents stay on disk as
 plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel has since shipped (slice 5g, guest transport 5h).
 
-> **Status:** slice 5q is implemented (2026-12-22).
+> **Status:** slice 5r is implemented (2026-12-22).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -778,6 +778,10 @@ deps/                        tracked symlinks to sibling repos
    backspace/delete/arrows/Home/End/Enter block-split,
    caret overlay, IME commit/delete routing. No undo or
    drag-selection in caret mode yet.
+5r. **Slice 5r (done):** rich caret stage 2 — anchor
+   selection (drag, shift+arrows/click), replace-on-type,
+   Ctrl+A, word jumps, undo/redo snapshot stacks. Selection
+   rects are per-word; no caret blink or Up/Down yet.
 5. **AI (shipped as slice 5g):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

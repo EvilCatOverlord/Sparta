@@ -2245,3 +2245,43 @@ sync is skipped (stale editor buffer).
   not synced after rich edits (reload on Edit toggle).
   Also fixed en route: `rich_ensure` growth dropped the
   len/size fields of copied block records.
+
+## 59. Slice-5r rich caret stage 2: selection, drag, undo/redo
+
+The inline caret gains a full selection model and history:
+
+- **Anchor/selection:** begin (click) anchors anchor=caret;
+  Shift+click extends without re-anchoring; pointer drag
+  (`spa_rich_drag_move`, hooked in the live move path,
+  `spa_rich_drag_end` on button-up) moves the caret end.
+  Shift+arrows/Home/End extend (move sets the anchor to the
+  old caret when collapsed); plain arrows/Home/End collapse
+  the anchor to the new caret. Word jumps (Ctrl+Left/Right)
+  move by RichC record order; Ctrl+A selects the block.
+- **Replace/delete:** typing, Backspace, Delete, and Enter
+  first delete a non-empty selection (`spa_rich_sel_take`:
+  single-block segment splice or multi-block splice +
+  new core `rich_remove_range`). Selection rendering in
+  `spa_rich_caret_overlay` draws per-word overlay rects in
+  the editor selection colors (gaps between words are not
+  filled — stage-2 simplification).
+- **Undo/redo:** growable snapshot stacks in the RichC
+  region (body string pointers; bodies are immutable and
+  never freed). Every mutating helper snapshots first
+  (selection-take counts as the snapshot for replace ops);
+  Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y route in `spa_rich_key`
+  (other Ctrl combos still swallowed). Undo/redo restore
+  via `sp_tab_set_body` + save, then clamp caret/anchor.
+  `spa_rich_push_undo` takes a clear-redo flag so `redo`
+  itself does not wipe the redo stack.
+- **Verification:** UI-test section 24 (shift-extend
+  replace, undo/redo round-trip, drag anchor/caret asserts,
+  Ctrl+A + Backspace + undo), shot mode 35
+  (`docs/screenshots/rich-select.png`: dragged selection
+  rects + caret), full `check.sh` + `--gpu`, live smoke,
+  CosmOS two-boot gate.
+- **Debt:** no caret blink, no Up/Down movement, selection
+  rects are per-word (no inter-word fill), IME delete
+  around rich caret repeats single-char ops, editor buffer
+  sync after rich edits, synthetic oblique, extended
+  charsets, guest HTTPS.
