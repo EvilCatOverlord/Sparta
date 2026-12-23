@@ -1,0 +1,132 @@
+; guest_tls_verify.ast — TLS 1.3 server authentication for the guest
+; HTTPS transport: X.509 leaf parsing (EC P-256 SPKI + SAN dNSName /
+; iPAddress) and ECDSA P-256 CertificateVerify verification over the
+; transcript hash. Field arithmetic uses 16-bit limbs (i64-safe
+; schoolbook) with NIST P-256 Solinas reduction; scalar reduction
+; modulo n uses a generic bit-serial reducer. No certificate-chain
+; validation: the leaf is authenticated by the CertificateVerify
+; signature under its own key plus the SAN/host match.
+; Scratch layout (caller-provided block >= 9216 bytes):
+;   +0 A +128 B +256 T(48) +640 R +768 P +896 N +1024 Gx +1152 Gy
+;   +1280 Gz(=1) +2304 powres +2432 powtmp +2560 exp +2688 two
+;   +2816 msres +2944 mstmp +3328 Qx +3456 Qy +3584 Qz +3712 P1
+;   +4096 P2 +4992..7296 point temps +7296 acc +7680 tmp
+;   +8192 add/sub temp +8320 redn rem +8704 u1be +8768 u2be
+;   +8832 pubx +8864 puby +8896 r +8928 s (auth buffers)
+
+[F:fv_zero@3:dst:i64:void:
+[Seq:[L:i:i32:0:16:[C:ptr_store64:dst:[*:i:8]:0]]:[X:]]]
+
+[F:fv_zero48@3:dst:i64:void:
+[Seq:[L:i:i32:0:48:[C:ptr_store64:dst:[*:i:8]:0]]:[X:]]]
+
+[F:fv_copy16@3:dst:i64:src:i64:void:
+[Seq:[L:i:i32:0:16:[C:ptr_store64:dst:[*:i:8]:[C:ptr_load64:src:[*:i:8]]]]:[X:]]]
+
+[F:fv_setbe@3:dst:i64:src:i64:void:
+[Seq:[L:i:i32:0:16:[C:ptr_store64:dst:[*:i:8]:[+:[<<:[C:ptr_load8:src:[-:30:[*:i:2]]]:8]:[C:ptr_load8:src:[-:31:[*:i:2]]]]]]:[X:]]]
+
+[F:fv_getbe@3:dst:i64:src:i64:void:
+[Seq:[L:i:i32:0:16:[Seq:[C:ptr_store8:dst:[-:30:[*:i:2]]:[>>:[C:ptr_load64:src:[*:i:8]]:8]]:[C:ptr_store8:dst:[-:31:[*:i:2]]:[&:[C:ptr_load64:src:[*:i:8]]:255]]]]:[X:]]]
+
+[F:fv_iszero@5:a:i64:i32:
+[Seq:[=:acc:0]:[L:i:i32:0:16:[=:acc:[|:[&:acc:65535]:[C:ptr_load64:a:[*:i:8]]]]]:[X:[I:[==:[&:acc:65535]:0]:1:0]]]]
+
+[F:fv_cmp@5:a:i64:b:i64:i32:
+[Seq:[=:res:0]:[L:i:i32:0:16:[Seq:[=:av:[C:ptr_load64:a:[*:i:8]]]:[=:bv:[C:ptr_load64:b:[*:i:8]]]:[I:[>:av:bv]:[=:res:1]:[I:[<:av:bv]:[=:res:-1]:[N:]]]]]:[X:res]]]
+
+[F:fv_add@5:dst:i64:a:i64:b:i64:void:
+[Seq:[=:carry:0]:[L:i:i32:0:16:[Seq:[=:v:[+:[+:[C:ptr_load64:a:[*:i:8]]:[C:ptr_load64:b:[*:i:8]]]:carry]]:[C:ptr_store64:dst:[*:i:8]:[&:v:65535]]:[=:carry:[>>:v:16]]]]:[X:]]]
+
+[F:fv_sub@5:dst:i64:a:i64:b:i64:void:
+[Seq:[=:borrow:0]:[L:i:i32:0:16:[Seq:[=:v:[-:[-:[C:ptr_load64:a:[*:i:8]]:borrow]:[C:ptr_load64:b:[*:i:8]]]]:[I:[<:v:0]:[Seq:[=:v:[+:v:65536]]:[=:borrow:1]]:[=:borrow:0]]:[C:ptr_store64:dst:[*:i:8]:v]]]:[X:]]]
+
+[F:fv_norm48@5:t:i64:void:
+[Seq:[L:i:i32:0:48:[Seq:[=:v:[C:ptr_load64:t:[*:i:8]]]:[=:q:[I:[>=:v:0]:[>>:v:16]:[-:0:[>>:[+:[*:v:-1]:65535]:16]]]]:[C:ptr_store64:t:[*:i:8]:[-:v:[*:q:65536]]]:[I:[<:i:47]:[C:ptr_store64:t:[+:8:[*:i:8]]:[+:[C:ptr_load64:t:[+:8:[*:i:8]]]:q]]:[N:]]]]:[X:]]]
+
+[F:fv_addmod@7:dst:i64:a:i64:b:i64:p:i64:scr:i64:void:
+[Seq:[=:t:[+:scr:8192]]:[=:carry:0]:[L:i:i32:0:17:[Seq:[=:av:[I:[<:i:16]:[C:ptr_load64:a:[*:i:8]]:0]]:[=:bv:[I:[<:i:16]:[C:ptr_load64:b:[*:i:8]]:0]]:[=:v:[+:[+:av:bv]:carry]]:[C:ptr_store64:t:[*:i:8]:[&:v:65535]]:[=:carry:[>>:v:16]]]]:[I:[|:[!=:[C:ptr_load64:t:128]:0]:[>=:[C:fv_cmp:t:p]:0]]:[Seq:[=:borrow:0]:[L:i:i32:0:17:[Seq:[=:bv:[I:[<:i:16]:[C:ptr_load64:p:[*:i:8]]:0]]:[=:v:[-:[-:[C:ptr_load64:t:[*:i:8]]:borrow]:bv]]:[I:[<:v:0]:[Seq:[=:v:[+:v:65536]]:[=:borrow:1]]:[=:borrow:0]]:[C:ptr_store64:t:[*:i:8]:v]]]:[C:fv_copy16:dst:t]]:[C:fv_copy16:dst:t]]:[X:]]]
+
+[F:fv_submod@7:dst:i64:a:i64:b:i64:p:i64:scr:i64:void:
+[Seq:[=:t:[+:scr:8192]]:[C:fv_sub:t:a:b]:[I:[>=:[C:fv_cmp:a:b]:0]:[C:fv_copy16:dst:t]:[C:fv_add:dst:t:p]]:[X:]]]
+
+[F:fv_addsh@5:acc:i64:src:i64:shift:i32:void:
+[Seq:[=:carry:0]:[L:i:i32:0:48:[Seq:[=:sv:[I:[&:[>=:i:shift]:[<:[-:i:shift]:16]]:[C:ptr_load64:src:[*:[-:i:shift]:8]]:0]]:[=:v:[+:[+:[C:ptr_load64:acc:[*:i:8]]:sv]:carry]]:[C:ptr_store64:acc:[*:i:8]:[&:v:65535]]:[=:carry:[>>:v:16]]]]:[X:]]]
+
+[F:fv_subsh@5:acc:i64:src:i64:shift:i32:void:
+[Seq:[=:borrow:0]:[L:i:i32:0:48:[Seq:[=:sv:[I:[&:[>=:i:shift]:[<:[-:i:shift]:16]]:[C:ptr_load64:src:[*:[-:i:shift]:8]]:0]]:[=:v:[-:[-:[C:ptr_load64:acc:[*:i:8]]:sv]:borrow]]:[I:[<:v:0]:[Seq:[=:v:[+:v:65536]]:[=:borrow:1]]:[=:borrow:0]]:[C:ptr_store64:acc:[*:i:8]:v]]]:[X:]]]
+
+[F:fv_fold256@7:t:i64:scr:i64:void:
+[Seq:[=:h:[+:t:128]]:[=:acc:[+:scr:1408]]:[C:fv_zero48:acc]:[C:fv_addsh:acc:t:0]:[C:fv_addsh:acc:h:14]:[C:fv_subsh:acc:h:12]:[C:fv_subsh:acc:h:6]:[C:fv_addsh:acc:h:0]:[L:i:i32:0:48:[C:ptr_store64:t:[*:i:8]:[C:ptr_load64:acc:[*:i:8]]]]:[C:fv_norm48:t]:[X:]]]
+
+[F:fv_reduce_p@9:dst:i64:t:i64:p:i64:scr:i64:void:
+[Seq:[C:fv_norm48:t]:[=:done:0]:[L:round:i32:0:12:[Seq:[I:[==:done:0]:[Seq:[C:fv_fold256:t:scr]:[=:any:0]:[L:i:i32:16:48:[I:[!=:[C:ptr_load64:t:[*:i:8]]:0]:[=:any:1]:[N:]]]:[I:[==:any:0]:[=:done:1]:[N:]]]:[N:]]]]:[L:kk:i32:0:4:[Seq:[C:fv_norm48:t]:[=:any:0]:[L:i:i32:16:32:[I:[!=:[C:ptr_load64:t:[*:i:8]]:0]:[=:any:1]:[N:]]]:[I:[|:[==:any:1]:[>=:[C:fv_cmp:t:p]:0]]:[Seq:[=:borrow:0]:[L:i:i32:0:32:[Seq:[=:bv:[I:[<:i:16]:[C:ptr_load64:p:[*:i:8]]:0]]:[=:v:[-:[-:[C:ptr_load64:t:[*:i:8]]:borrow]:bv]]:[I:[<:v:0]:[Seq:[=:v:[+:v:65536]]:[=:borrow:1]]:[=:borrow:0]]:[C:ptr_store64:t:[*:i:8]:v]]]]:[N:]]]]:[L:i:i32:0:16:[C:ptr_store64:dst:[*:i:8]:[C:ptr_load64:t:[*:i:8]]]]:[X:]]]
+
+[F:fv_conv48@7:t:i64:a:i64:b:i64:void:
+[Seq:[C:fv_zero48:t]:[L:i:i32:0:16:[Seq:[=:carry:0]:[=:ai:[C:ptr_load64:a:[*:i:8]]]:[L:j:i32:0:16:[Seq:[=:idx:[+:i:j]]:[=:acc:[+:[+:[C:ptr_load64:t:[*:idx:8]]:[*:ai:[C:ptr_load64:b:[*:j:8]]]]:carry]]:[C:ptr_store64:t:[*:idx:8]:[&:acc:65535]]:[=:carry:[>>:acc:16]]]]:[C:ptr_store64:t:[*:[+:i:16]:8]:carry]]]:[X:]]]
+
+[F:fv_mulmod_p@10:dst:i64:a:i64:b:i64:p:i64:scr:i64:void:
+[Seq:[=:t:[+:scr:256]]:[C:fv_conv48:t:a:b]:[C:fv_reduce_p:dst:t:p:scr]:[X:]]]
+
+[F:fv_redn@7:dst:i64:t:i64:nmod:i64:scr:i64:void:
+[Seq:[=:rem:[+:scr:8320]]:[C:fv_norm48:t]:[L:i:i32:0:17:[C:ptr_store64:rem:[*:i:8]:0]]:[L:kk:i32:0:512:[Seq:[=:bit:[-:511:kk]]:[=:w:[>>:bit:4]]:[=:bitv:[I:[>=:w:32]:0:[&:[>>:[C:ptr_load64:t:[*:w:8]]:[&:bit:15]]:1]]]:[=:carry:bitv]:[L:i:i32:0:17:[Seq:[=:old:[C:ptr_load64:rem:[*:i:8]]]:[=:nvf:[|:[<<:[&:old:65535]:1]:carry]]:[=:carry:[&:[>>:old:15]:1]]:[C:ptr_store64:rem:[*:i:8]:[I:[<:i:16]:[&:nvf:65535]:nvf]]]]:[=:borrow:0]:[I:[|:[!=:[C:ptr_load64:rem:128]:0]:[>=:[C:fv_cmp:rem:nmod]:0]]:[Seq:[L:i:i32:0:17:[Seq:[=:bv:[I:[<:i:16]:[C:ptr_load64:nmod:[*:i:8]]:0]]:[=:v:[-:[-:[C:ptr_load64:rem:[*:i:8]]:borrow]:bv]]:[I:[<:v:0]:[Seq:[=:v:[+:v:65536]]:[=:borrow:1]]:[=:borrow:0]]:[C:ptr_store64:rem:[*:i:8]:v]]]]:[N:]]]]:[L:i:i32:0:16:[C:ptr_store64:dst:[*:i:8]:[C:ptr_load64:rem:[*:i:8]]]]:[X:]]]
+
+[F:fv_mulmod_n@9:dst:i64:a:i64:b:i64:nmod:i64:scr:i64:void:
+[Seq:[=:t:[+:scr:256]]:[C:fv_conv48:t:a:b]:[C:fv_redn:dst:t:nmod:scr]:[X:]]]
+
+[F:fv_powmod_p@11:dst:i64:base:i64:exp:i64:md:i64:scr:i64:void:
+[Seq:[=:res:[+:scr:2304]]:[=:tmp:[+:scr:2432]]:[C:fv_zero:res]:[C:ptr_store64:res:0:1]:[L:i:i32:0:256:[Seq:[=:bit:[-:255:i]]:[C:fv_mulmod_p:tmp:res:res:md:scr]:[C:fv_copy16:res:tmp]:[I:[==:[&:1:[>>:[C:ptr_load64:exp:[*:[>>:bit:4]:8]]:[&:bit:15]]]:1]:[Seq:[C:fv_mulmod_p:tmp:res:base:md:scr]:[C:fv_copy16:res:tmp]]:[N:]]]]:[C:fv_copy16:dst:res]:[X:]]]
+
+[F:fv_powmod_n@11:dst:i64:base:i64:exp:i64:md:i64:scr:i64:void:
+[Seq:[=:res:[+:scr:2304]]:[=:tmp:[+:scr:2432]]:[C:fv_zero:res]:[C:ptr_store64:res:0:1]:[L:i:i32:0:256:[Seq:[=:bit:[-:255:i]]:[C:fv_mulmod_n:tmp:res:res:md:scr]:[C:fv_copy16:res:tmp]:[I:[==:[&:1:[>>:[C:ptr_load64:exp:[*:[>>:bit:4]:8]]:[&:bit:15]]]:1]:[Seq:[C:fv_mulmod_n:tmp:res:base:md:scr]:[C:fv_copy16:res:tmp]]:[N:]]]]:[C:fv_copy16:dst:res]:[X:]]]
+
+[F:fv_invmod_p@13:dst:i64:a:i64:md:i64:scr:i64:void:
+[Seq:[=:exp:[+:scr:2560]]:[=:two:[+:scr:2688]]:[C:fv_zero:two]:[C:ptr_store64:two:0:2]:[C:fv_sub:exp:md:two]:[C:fv_powmod_p:dst:a:exp:md:scr]:[X:]]]
+
+[F:fv_invmod_n@13:dst:i64:a:i64:md:i64:scr:i64:void:
+[Seq:[=:exp:[+:scr:2560]]:[=:two:[+:scr:2688]]:[C:fv_zero:two]:[C:ptr_store64:two:0:2]:[C:fv_sub:exp:md:two]:[C:fv_powmod_n:dst:a:exp:md:scr]:[X:]]]
+
+[F:fv_mul_small@9:dst:i64:a:i64:k:i32:p:i64:scr:i64:void:
+[Seq:[=:res:[+:scr:2816]]:[=:tmp:[+:scr:2944]]:[C:fv_zero:res]:[L:i:i32:0:k:[Seq:[C:fv_addmod:tmp:res:a:p:scr]:[C:fv_copy16:res:tmp]]]:[C:fv_copy16:dst:res]:[X:]]]
+
+[F:gv_pt_double@15:scr:i64:pt:i64:void:
+[Seq:[=:px:[+:scr:4992]]:[=:py:[+:scr:5120]]:[=:pz:[+:scr:5248]]:[=:delta:[+:scr:5376]]:[=:gamma:[+:scr:5504]]:[=:beta:[+:scr:5632]]:[=:alpha:[+:scr:5760]]:[=:t1:[+:scr:5888]]:[=:t2:[+:scr:6016]]:[=:t3:[+:scr:6144]]:[=:t4:[+:scr:6272]]:[=:p:[+:scr:768]]:[C:fv_copy16:px:pt]:[C:fv_copy16:py:[+:pt:128]]:[C:fv_copy16:pz:[+:pt:256]]:[I:[==:[C:fv_iszero:pz]:1]:[X:]:[N:]]:[C:fv_mulmod_p:delta:pz:pz:p:scr]:[C:fv_mulmod_p:gamma:py:py:p:scr]:[C:fv_mulmod_p:beta:px:gamma:p:scr]:[C:fv_submod:t1:px:delta:p:scr]:[C:fv_addmod:t2:px:delta:p:scr]:[C:fv_mulmod_p:alpha:t1:t2:p:scr]:[C:fv_mul_small:alpha:alpha:3:p:scr]:[C:fv_mulmod_p:t1:alpha:alpha:p:scr]:[C:fv_mul_small:t2:beta:8:p:scr]:[C:fv_submod:t1:t1:t2:p:scr]:[C:fv_addmod:t2:py:pz:p:scr]:[C:fv_mulmod_p:t2:t2:t2:p:scr]:[C:fv_submod:t2:t2:gamma:p:scr]:[C:fv_submod:t2:t2:delta:p:scr]:[C:fv_copy16:t3:t2]:[C:fv_mulmod_p:t4:gamma:gamma:p:scr]:[C:fv_mul_small:t4:t4:8:p:scr]:[C:fv_mul_small:t2:beta:4:p:scr]:[C:fv_submod:t2:t2:t1:p:scr]:[C:fv_mulmod_p:t2:alpha:t2:p:scr]:[C:fv_submod:t2:t2:t4:p:scr]:[C:fv_copy16:pt:t1]:[C:fv_copy16:[+:pt:128]:t2]:[C:fv_copy16:[+:pt:256]:t3]:[X:]]]
+
+[F:gv_pt_add@17:scr:i64:p1:i64:p2:i64:dst:i64:void:
+[Seq:[=:x1:[+:scr:4992]]:[=:y1:[+:scr:5120]]:[=:z1:[+:scr:5248]]:[=:x2:[+:scr:5376]]:[=:y2:[+:scr:5504]]:[=:z2:[+:scr:5632]]:[=:t1:[+:scr:5760]]:[=:t2:[+:scr:5888]]:[=:t3:[+:scr:6016]]:[=:t4:[+:scr:6144]]:[=:t5:[+:scr:6272]]:[=:t6:[+:scr:6400]]:[=:t7:[+:scr:6528]]:[=:t8:[+:scr:6656]]:[=:t9:[+:scr:6784]]:[=:rx:[+:scr:6912]]:[=:ry:[+:scr:7040]]:[=:rz:[+:scr:7168]]:[=:p:[+:scr:768]]:[C:fv_copy16:x1:p1]:[C:fv_copy16:y1:[+:p1:128]]:[C:fv_copy16:z1:[+:p1:256]]:[C:fv_copy16:x2:p2]:[C:fv_copy16:y2:[+:p2:128]]:[C:fv_copy16:z2:[+:p2:256]]:[I:[==:[C:fv_iszero:z1]:1]:[Seq:[C:fv_copy16:dst:x2]:[C:fv_copy16:[+:dst:128]:y2]:[C:fv_copy16:[+:dst:256]:z2]:[X:]]:[I:[==:[C:fv_iszero:z2]:1]:[Seq:[C:fv_copy16:dst:x1]:[C:fv_copy16:[+:dst:128]:y1]:[C:fv_copy16:[+:dst:256]:z1]:[X:]]:[N:]]]:[C:fv_mulmod_p:t1:z1:z1:p:scr]:[C:fv_mulmod_p:t2:z2:z2:p:scr]:[C:fv_mulmod_p:t3:x1:t2:p:scr]:[C:fv_mulmod_p:t4:x2:t1:p:scr]:[C:fv_mulmod_p:t5:z2:t2:p:scr]:[C:fv_mulmod_p:t6:y1:t5:p:scr]:[C:fv_mulmod_p:t5:z1:t1:p:scr]:[C:fv_mulmod_p:t7:y2:t5:p:scr]:[C:fv_submod:t8:t4:t3:p:scr]:[C:fv_addmod:t9:t8:t8:p:scr]:[C:fv_mulmod_p:t9:t9:t9:p:scr]:[C:fv_mulmod_p:t5:t8:t9:p:scr]:[C:fv_submod:t6:t7:t6:p:scr]:[C:fv_addmod:t6:t6:t6:p:scr]:[C:fv_mulmod_p:rx:t6:t6:p:scr]:[C:fv_submod:rx:rx:t5:p:scr]:[C:fv_mulmod_p:t1:t3:t9:p:scr]:[C:fv_mul_small:t2:t1:2:p:scr]:[C:fv_submod:rx:rx:t2:p:scr]:[C:fv_submod:t3:t1:rx:p:scr]:[C:fv_mulmod_p:t3:t6:t3:p:scr]:[C:fv_mulmod_p:t9:z2:z2:p:scr]:[C:fv_mulmod_p:t4:y1:z2:p:scr]:[C:fv_mulmod_p:t4:t4:t9:p:scr]:[C:fv_mul_small:t4:t4:2:p:scr]:[C:fv_mulmod_p:t4:t4:t5:p:scr]:[C:fv_submod:ry:t3:t4:p:scr]:[C:fv_addmod:t1:z1:z2:p:scr]:[C:fv_mulmod_p:t1:t1:t1:p:scr]:[C:fv_mulmod_p:t2:z1:z1:p:scr]:[C:fv_mulmod_p:t3:z2:z2:p:scr]:[C:fv_submod:t1:t1:t2:p:scr]:[C:fv_submod:t1:t1:t3:p:scr]:[C:fv_mulmod_p:rz:t1:t8:p:scr]:[I:[&:[==:[C:fv_iszero:t8]:1]:[==:[C:fv_iszero:t6]:0]]:[Seq:[C:fv_copy16:x1:p1]:[C:fv_copy16:y1:[+:p1:128]]:[C:fv_copy16:z1:[+:p1:256]]:[C:gv_pt_double:scr:x1]:[C:fv_copy16:dst:x1]:[C:fv_copy16:[+:dst:128]:y1]:[C:fv_copy16:[+:dst:256]:z1]:[X:]]:[I:[&:[==:[C:fv_iszero:t8]:1]:[==:[C:fv_iszero:t6]:1]]:[Seq:[C:fv_zero:dst]:[C:ptr_store64:dst:0:1]:[C:ptr_store64:[+:dst:128]:0:1]:[X:]]:[N:]]]:[C:fv_copy16:dst:rx]:[C:fv_copy16:[+:dst:128]:ry]:[C:fv_copy16:[+:dst:256]:rz]:[X:]]]
+
+[F:gv_pt_mul@19:scr:i64:dst:i64:pt:i64:sptr:i64:void:
+[Seq:[=:acc:[+:scr:7296]]:[=:tmp:[+:scr:7680]]:[C:fv_zero:acc]:[C:ptr_store64:acc:0:1]:[C:fv_zero:[+:acc:128]]:[C:ptr_store64:[+:acc:128]:0:1]:[C:fv_zero:[+:acc:256]]:[L:i:i32:0:256:[Seq:[C:gv_pt_double:scr:acc]:[=:bit:[&:1:[>>:[C:ptr_load8:sptr:[>>:i:3]]:[-:7:[&:i:7]]]]]:[I:[==:bit:1]:[Seq:[C:gv_pt_add:scr:acc:pt:tmp]:[C:fv_copy16:acc:tmp]:[C:fv_copy16:[+:acc:128]:[+:tmp:128]]:[C:fv_copy16:[+:acc:256]:[+:tmp:256]]]:[N:]]]]:[C:fv_copy16:dst:acc]:[C:fv_copy16:[+:dst:128]:[+:acc:128]]:[C:fv_copy16:[+:dst:256]:[+:acc:256]]:[X:]]]
+
+[F:gv_set_pn@5:scr:i64:void:
+[Seq:[C:ptr_store64:[+:scr:768]:[*:0:8]:65535]:[C:ptr_store64:[+:scr:768]:[*:1:8]:65535]:[C:ptr_store64:[+:scr:768]:[*:2:8]:65535]:[C:ptr_store64:[+:scr:768]:[*:3:8]:65535]:[C:ptr_store64:[+:scr:768]:[*:4:8]:65535]:[C:ptr_store64:[+:scr:768]:[*:5:8]:65535]:[C:ptr_store64:[+:scr:768]:[*:6:8]:0]:[C:ptr_store64:[+:scr:768]:[*:7:8]:0]:[C:ptr_store64:[+:scr:768]:[*:8:8]:0]:[C:ptr_store64:[+:scr:768]:[*:9:8]:0]:[C:ptr_store64:[+:scr:768]:[*:10:8]:0]:[C:ptr_store64:[+:scr:768]:[*:11:8]:0]:[C:ptr_store64:[+:scr:768]:[*:12:8]:1]:[C:ptr_store64:[+:scr:768]:[*:13:8]:0]:[C:ptr_store64:[+:scr:768]:[*:14:8]:65535]:[C:ptr_store64:[+:scr:768]:[*:15:8]:65535]:[C:ptr_store64:[+:scr:896]:[*:0:8]:9553]:[C:ptr_store64:[+:scr:896]:[*:1:8]:64611]:[C:ptr_store64:[+:scr:896]:[*:2:8]:51906]:[C:ptr_store64:[+:scr:896]:[*:3:8]:62393]:[C:ptr_store64:[+:scr:896]:[*:4:8]:40580]:[C:ptr_store64:[+:scr:896]:[*:5:8]:42775]:[C:ptr_store64:[+:scr:896]:[*:6:8]:64173]:[C:ptr_store64:[+:scr:896]:[*:7:8]:48358]:[C:ptr_store64:[+:scr:896]:[*:8:8]:65535]:[C:ptr_store64:[+:scr:896]:[*:9:8]:65535]:[C:ptr_store64:[+:scr:896]:[*:10:8]:65535]:[C:ptr_store64:[+:scr:896]:[*:11:8]:65535]:[C:ptr_store64:[+:scr:896]:[*:12:8]:0]:[C:ptr_store64:[+:scr:896]:[*:13:8]:0]:[C:ptr_store64:[+:scr:896]:[*:14:8]:65535]:[C:ptr_store64:[+:scr:896]:[*:15:8]:65535]:[C:ptr_store64:[+:scr:1024]:[*:0:8]:49814]:[C:ptr_store64:[+:scr:1024]:[*:1:8]:55448]:[C:ptr_store64:[+:scr:1024]:[*:2:8]:14661]:[C:ptr_store64:[+:scr:1024]:[*:3:8]:62625]:[C:ptr_store64:[+:scr:1024]:[*:4:8]:13216]:[C:ptr_store64:[+:scr:1024]:[*:5:8]:11755]:[C:ptr_store64:[+:scr:1024]:[*:6:8]:32129]:[C:ptr_store64:[+:scr:1024]:[*:7:8]:30467]:[C:ptr_store64:[+:scr:1024]:[*:8:8]:16626]:[C:ptr_store64:[+:scr:1024]:[*:9:8]:25508]:[C:ptr_store64:[+:scr:1024]:[*:10:8]:59109]:[C:ptr_store64:[+:scr:1024]:[*:11:8]:63676]:[C:ptr_store64:[+:scr:1024]:[*:12:8]:16967]:[C:ptr_store64:[+:scr:1024]:[*:13:8]:57644]:[C:ptr_store64:[+:scr:1024]:[*:14:8]:53746]:[C:ptr_store64:[+:scr:1024]:[*:15:8]:27415]:[C:ptr_store64:[+:scr:1152]:[*:0:8]:20981]:[C:ptr_store64:[+:scr:1152]:[*:1:8]:14271]:[C:ptr_store64:[+:scr:1152]:[*:2:8]:16488]:[C:ptr_store64:[+:scr:1152]:[*:3:8]:52150]:[C:ptr_store64:[+:scr:1152]:[*:4:8]:24270]:[C:ptr_store64:[+:scr:1152]:[*:5:8]:27441]:[C:ptr_store64:[+:scr:1152]:[*:6:8]:13143]:[C:ptr_store64:[+:scr:1152]:[*:7:8]:11214]:[C:ptr_store64:[+:scr:1152]:[*:8:8]:40470]:[C:ptr_store64:[+:scr:1152]:[*:9:8]:31759]:[C:ptr_store64:[+:scr:1152]:[*:10:8]:60234]:[C:ptr_store64:[+:scr:1152]:[*:11:8]:36583]:[C:ptr_store64:[+:scr:1152]:[*:12:8]:32667]:[C:ptr_store64:[+:scr:1152]:[*:13:8]:65050]:[C:ptr_store64:[+:scr:1152]:[*:14:8]:17122]:[C:ptr_store64:[+:scr:1152]:[*:15:8]:20451]:[C:fv_zero:[+:scr:1280]]:[C:ptr_store64:[+:scr:1280]:0:1]:[X:]]]
+
+[F:gv_der_len@5:buf:i64:pos:i64:i64:
+[Seq:[=:lb:[C:ptr_load8:buf:[+:pos:1]]]:[I:[<:lb:128]:[X:lb]:[N:]]:[=:nb:[-:lb:128]]:[=:v:0]:[L:i:i64:0:nb:[=:v:[|:[<<:v:8]:[C:ptr_load8:buf:[+:[+:pos:2]:i]]]]]:[X:v]]]
+
+[F:gv_der_hdr@5:buf:i64:pos:i64:i64:
+[Seq:[=:lb:[C:ptr_load8:buf:[+:pos:1]]]:[X:[I:[<:lb:128]:2:[+:2:[-:lb:128]]]]]]
+
+[F:gv_der_skip@7:buf:i64:pos:i64:end:i64:i64:
+[Seq:[I:[>=:pos:end]:[X:-1]:[N:]]:[=:tot:[+:[C:gv_der_hdr:buf:pos]:[C:gv_der_len:buf:pos]]]:[I:[>:[+:pos:tot]:end]:[X:-1]:[X:[+:pos:tot]]]]]
+
+[F:gv_memcmp@3:a:i64:ao:i64:b:i64:n:i64:i32:
+[Seq:[=:res:1]:[L:i:i64:0:n:[I:[!=:[C:ptr_load8:a:[+:ao:i]]:[C:ptr_load8:b:i]]:[=:res:0]:[N:]]]:[X:res]]]
+
+[F:gv_ipmatch@3:buf:i64:off:i64:ip:i64:i32:
+[Seq:[X:[I:[&:[==:[C:ptr_load8:buf:off]:[>>:ip:24]]:[&:[==:[C:ptr_load8:buf:[+:off:1]]:[>>:[&:ip:16711680]:16]]:[&:[==:[C:ptr_load8:buf:[+:off:2]]:[>>:[&:ip:65280]:8]]:[==:[C:ptr_load8:buf:[+:off:3]]:[&:ip:255]]]]]:1:0]]]]
+
+[F:gv_copy_int@5:dst:i64:src:i64:lr:i64:i32:
+[Seq:[=:off:0]:[L:i:i64:0:33:[I:[&:[<:off:lr]:[==:[C:ptr_load8:src:off]:0]]:[=:off:[+:off:1]]:[N:]]]:[=:rem:[-:lr:off]]:[I:[>:rem:32]:[X:-1]:[N:]]:[L:i:i64:0:32:[C:ptr_store8:dst:i:0]]:[L:i:i64:0:rem:[C:ptr_store8:dst:[+:[-:32:rem]:i]:[C:ptr_load8:src:[+:off:i]]]]:[X:0]]]
+
+[F:gv_parse_sig@9:sig:i64:siglen:i64:rout:i64:sout:i64:i32:
+[Seq:[I:[<:siglen:8]:[X:-1]:[N:]]:[I:[!=:[C:ptr_load8:sig:0]:48]:[X:-1]:[N:]]:[=:pos:[C:gv_der_hdr:sig:0]]:[I:[!=:[C:ptr_load8:sig:pos]:2]:[X:-1]:[N:]]:[=:lr:[C:gv_der_len:sig:pos]]:[=:base:[+:pos:[C:gv_der_hdr:sig:pos]]]:[I:[>:[+:base:lr]:siglen]:[X:-1]:[N:]]:[I:[<:[C:gv_copy_int:rout:[+:sig:base]:lr]:0]:[X:-1]:[N:]]:[=:p2:[C:gv_der_skip:sig:pos:siglen]]:[I:[<:p2:0]:[X:-1]:[N:]]:[I:[!=:[C:ptr_load8:sig:p2]:2]:[X:-1]:[N:]]:[=:ls:[C:gv_der_len:sig:p2]]:[=:base2:[+:p2:[C:gv_der_hdr:sig:p2]]]:[I:[>:[+:base2:ls]:siglen]:[X:-1]:[N:]]:[I:[<:[C:gv_copy_int:sout:[+:sig:base2]:ls]:0]:[X:-1]:[N:]]:[X:0]]]
+
+[F:gv_parse_cert@11:cert:i64:clen:i64:host:i64:hlen:i64:ip:i64:pubx:i64:puby:i64:i32:
+[Seq:[I:[|:[<:clen:100]:[!=:[C:ptr_load8:cert:0]:48]]:[X:-1]:[N:]]:[=:pos:[C:gv_der_hdr:cert:0]]:[I:[!=:[C:ptr_load8:cert:pos]:48]:[X:-1]:[N:]]:[=:tlen:[C:gv_der_len:cert:pos]]:[=:tend:[+:[+:pos:[C:gv_der_hdr:cert:pos]]:tlen]]:[=:pos:[+:pos:[C:gv_der_hdr:cert:pos]]]:[I:[==:[C:ptr_load8:cert:pos]:160]:[Seq:[=:pos:[C:gv_der_skip:cert:pos:tend]]]:[N:]]:[I:[<:pos:0]:[X:-1]:[N:]]:[=:pos:[C:gv_der_skip:cert:pos:tend]]:[I:[<:pos:0]:[X:-1]:[N:]]:[=:pos:[C:gv_der_skip:cert:pos:tend]]:[I:[<:pos:0]:[X:-1]:[N:]]:[=:pos:[C:gv_der_skip:cert:pos:tend]]:[I:[<:pos:0]:[X:-1]:[N:]]:[=:pos:[C:gv_der_skip:cert:pos:tend]]:[I:[<:pos:0]:[X:-1]:[N:]]:[=:pos:[C:gv_der_skip:cert:pos:tend]]:[I:[<:pos:0]:[X:-1]:[N:]]:[I:[!=:[C:ptr_load8:cert:pos]:48]:[X:-1]:[N:]]:[=:slen:[C:gv_der_len:cert:pos]]:[=:send:[+:[+:pos:[C:gv_der_hdr:cert:pos]]:slen]]:[=:apos:[+:pos:[C:gv_der_hdr:cert:pos]]]:[I:[!=:[C:ptr_load8:cert:apos]:48]:[X:-1]:[N:]]:[=:oid1:[+:apos:[C:gv_der_hdr:cert:apos]]]:[I:[|:[!=:[C:ptr_load8:cert:oid1]:6]:[|:[!=:[C:ptr_load8:cert:[+:oid1:1]]:7]:[|:[!=:[C:ptr_load8:cert:[+:oid1:2]]:42]:[!=:[C:ptr_load8:cert:[+:oid1:3]]:134]]]]:[X:-1]:[N:]]:[=:oid2:[C:gv_der_skip:cert:oid1:send]]:[I:[<:oid2:0]:[X:-1]:[N:]]:[I:[|:[!=:[C:ptr_load8:cert:oid2]:6]:[!=:[C:ptr_load8:cert:[+:oid2:1]]:8]]:[X:-1]:[N:]]:[I:[|:[!=:[C:ptr_load8:cert:[+:oid2:2]]:42]:[|:[!=:[C:ptr_load8:cert:[+:oid2:3]]:134]:[|:[!=:[C:ptr_load8:cert:[+:oid2:4]]:72]:[|:[!=:[C:ptr_load8:cert:[+:oid2:5]]:206]:[|:[!=:[C:ptr_load8:cert:[+:oid2:6]]:61]:[|:[!=:[C:ptr_load8:cert:[+:oid2:7]]:3]:[|:[!=:[C:ptr_load8:cert:[+:oid2:8]]:1]:[!=:[C:ptr_load8:cert:[+:oid2:9]]:7]]]]]]]]:[X:-1]:[N:]]:[=:bspos:[C:gv_der_skip:cert:oid2:send]]:[I:[<:bspos:0]:[X:-1]:[N:]]:[=:bhdr:[C:gv_der_hdr:cert:bspos]]:[I:[|:[!=:[C:ptr_load8:cert:bspos]:3]:[|:[!=:[C:ptr_load8:cert:[+:bspos:bhdr]]:0]:[!=:[C:ptr_load8:cert:[+:bspos:[+:bhdr:1]]]:4]]]:[X:-1]:[N:]]:[I:[>:[+:[+:bspos:bhdr]:66]:send]:[X:-1]:[N:]]:[=:base:[+:[+:bspos:bhdr]:2]]:[L:i:i64:0:32:[Seq:[C:ptr_store8:pubx:i:[C:ptr_load8:cert:[+:base:i]]]:[C:ptr_store8:puby:i:[C:ptr_load8:cert:[+:[+:base:32]:i]]]]]:[=:pos:send]:[=:found:0]:[L:q:i64:0:8:[Seq:[I:[&:[>=:pos:0]:[&:[==:found:0]:[<:pos:tend]]]:[Seq:[=:tag:[C:ptr_load8:cert:pos]]:[=:nxt:[C:gv_der_skip:cert:pos:tend]]:[I:[<:nxt:0]:[=:found:-9]:[N:]]:[I:[==:tag:163]:[Seq:[=:epos:[+:pos:[C:gv_der_hdr:cert:pos]]]:[I:[==:[C:ptr_load8:cert:epos]:48]:[Seq:[=:eend:[C:gv_der_skip:cert:epos:tend]]:[=:ep:[+:epos:[C:gv_der_hdr:cert:epos]]]:[L:e:i64:0:24:[Seq:[I:[&:[>=:ep:0]:[&:[==:found:0]:[<:[+:ep:2]:eend]]]:[Seq:[=:oidp:[+:ep:[C:gv_der_hdr:cert:ep]]]:[=:enx:[C:gv_der_skip:cert:ep:eend]]:[I:[&:[==:[C:ptr_load8:cert:ep]:48]:[&:[==:[C:ptr_load8:cert:oidp]:6]:[&:[==:[C:ptr_load8:cert:[+:oidp:2]]:85]:[&:[==:[C:ptr_load8:cert:[+:oidp:3]]:29]:[==:[C:ptr_load8:cert:[+:oidp:4]]:17]]]]]:[Seq:[=:op:[C:gv_der_skip:cert:oidp:eend]]:[I:[==:[C:ptr_load8:cert:op]:4]:[Seq:[=:spos:[+:op:[C:gv_der_hdr:cert:op]]]:[=:send2:[C:gv_der_skip:cert:op:eend]]:[I:[==:[C:ptr_load8:cert:spos]:48]:[Seq:[=:spos:[+:spos:[C:gv_der_hdr:cert:spos]]]:[L:s:i64:0:32:[Seq:[I:[&:[>=:spos:0]:[<:[+:spos:2]:send2]]:[Seq:[=:stag:[C:ptr_load8:cert:spos]]:[=:slen2:[C:gv_der_len:cert:spos]]:[=:shdr:[C:gv_der_hdr:cert:spos]]:[=:soff:[+:spos:shdr]]:[I:[==:stag:130]:[I:[&:[==:slen2:hlen]:[==:[C:gv_memcmp:cert:soff:host:hlen]:1]]:[=:found:1]:[N:]]:[N:]]:[I:[==:stag:135]:[I:[&:[==:slen2:4]:[==:[C:gv_ipmatch:cert:soff:ip]:1]]:[=:found:1]:[N:]]:[N:]]:[=:spos:[C:gv_der_skip:cert:spos:send2]]:[I:[<:spos:0]:[=:found:-9]:[N:]]]:[N:]]]]]:[N:]]]:[N:]]]:[N:]]:[=:ep:enx]:[I:[<:ep:0]:[=:found:-9]:[N:]]]:[N:]]]]:[I:[<:ep:0]:[=:found:-9]:[N:]]]:[N:]]]:[N:]]:[=:pos:nxt]:[I:[<:pos:0]:[=:found:-9]:[N:]]]:[N:]]]]:[X:[I:[==:found:1]:0:-1]]]]
+
+[F:gv_ecdsa_verify@23:scr:i64:pubx:i64:puby:i64:hash:i64:rptr:i64:sptr:i64:i32:
+[Seq:[=:p:[+:scr:768]]:[=:nm:[+:scr:896]]:[=:gx:[+:scr:1024]]:[=:gz:[+:scr:1280]]:[=:qx:[+:scr:3328]]:[=:qy:[+:scr:3456]]:[=:qz:[+:scr:3584]]:[=:p1:[+:scr:3712]]:[=:p2:[+:scr:4096]]:[=:aa:[+:scr:0]]:[=:bb:[+:scr:128]]:[=:rr:[+:scr:640]]:[=:u1be:[+:scr:8704]]:[=:u2be:[+:scr:8768]]:[C:gv_set_pn:scr]:[C:fv_setbe:bb:rptr]:[I:[==:[C:fv_iszero:bb]:1]:[X:0]:[N:]]:[I:[>=:[C:fv_cmp:bb:nm]:0]:[X:0]:[N:]]:[C:fv_setbe:rr:sptr]:[I:[==:[C:fv_iszero:rr]:1]:[X:0]:[N:]]:[I:[>=:[C:fv_cmp:rr:nm]:0]:[X:0]:[N:]]:[C:fv_invmod_n:bb:rr:nm:scr]:[C:fv_copy16:rr:bb]:[C:fv_setbe:aa:hash]:[C:fv_mulmod_n:aa:aa:rr:nm:scr]:[C:fv_getbe:u1be:aa]:[C:fv_setbe:aa:rptr]:[C:fv_mulmod_n:aa:aa:rr:nm:scr]:[C:fv_getbe:u2be:aa]:[C:fv_setbe:qx:pubx]:[C:fv_setbe:qy:puby]:[C:fv_copy16:qz:gz]:[C:gv_pt_mul:scr:p1:gx:u1be]:[C:gv_pt_mul:scr:p2:qx:u2be]:[C:gv_pt_add:scr:p1:p2:p1]:[I:[==:[C:fv_iszero:[+:p1:256]]:1]:[X:0]:[N:]]:[C:fv_invmod_p:aa:[+:p1:256]:p:scr]:[C:fv_mulmod_p:bb:aa:aa:p:scr]:[C:fv_mulmod_p:aa:p1:bb:p:scr]:[I:[>=:[C:fv_cmp:aa:nm]:0]:[C:fv_sub:aa:aa:nm]:[N:]]:[C:fv_setbe:bb:rptr]:[X:[I:[==:[C:fv_cmp:aa:bb]:0]:1:0]]]]
+
+[F:gv_tls_auth@25:cert:i64:clen:i64:host:i64:hlen:i64:ip:i64:sig:i64:siglen:i64:hash:i64:scr:i64:i32:
+[Seq:[=:pubx:[+:scr:8832]]:[=:puby:[+:scr:8864]]:[=:rb:[+:scr:8896]]:[=:sb:[+:scr:8928]]:[=:rc:[C:gv_parse_cert:cert:clen:host:hlen:ip:pubx:puby]]:[I:[!=:rc:0]:[X:-1]:[N:]]:[=:rc:[C:gv_parse_sig:sig:siglen:rb:sb]]:[I:[!=:rc:0]:[X:-2]:[N:]]:[=:okk:[C:gv_ecdsa_verify:scr:pubx:puby:hash:rb:sb]]:[X:[I:[==:okk:1]:0:-2]]]]

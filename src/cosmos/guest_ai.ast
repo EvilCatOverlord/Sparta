@@ -16,8 +16,9 @@
 
 [Import:../../deps/cosmos/micro10/tls13_core.ast]
 [Import:../../deps/cosmos/micro10/x25519_core.ast]
+[Import:guest_tls_verify.ast]
 
-[D:GaHt:[nva:i64][rxbuf:i64][rxlen:i64][rxpos:i64][trbuf:i64][trlen:i64][s_hs_seq:i64][c_hs_seq:i64][s_ap_seq:i64][c_ap_seq:i64][ready:i64][va2:i64][tscr:i64][xscr:i64][rec:i64][pt:i64][kb:i64][rerr:i32]]
+[D:GaHt:[nva:i64][rxbuf:i64][rxlen:i64][rxpos:i64][trbuf:i64][trlen:i64][s_hs_seq:i64][c_hs_seq:i64][s_ap_seq:i64][c_ap_seq:i64][ready:i64][va2:i64][tscr:i64][xscr:i64][rec:i64][pt:i64][kb:i64][rerr:i32][vhost:s][vip:i64]]
 [R:ga_ht:1:GaHt]
 
 [F:ga_cp@21:va:i64:wp:i64:s:s:i64:
@@ -177,10 +178,15 @@
 
 ; HTTPS transport: TLS 1.3 (RFC 8446, X25519 + AES-128-GCM) over the
 ; net_stack_srv endpoint, adapted from CosmOS user/tls13_https_cli.ast.
-; NOTE: server authentication is NOT performed (no certificate chain
-; or CertificateVerify validation, matching the upstream cli) — the
-; endpoint is user-configured; do not entrust secrets to untrusted
-; https endpoints. Transcript/Finished integrity still authenticates
+; Server authentication (slice 5w): the leaf certificate is checked
+; for an EC P-256 subjectPublicKeyInfo and a SAN dNSName/iPAddress
+; match against the configured host, and the CertificateVerify
+; signature is verified under the leaf key over the transcript hash
+; (guest_tls_verify.ast). There is no chain/trust-anchor validation:
+; the endpoint is user-configured, so first-contact trust is the
+; user's explicit choice — but any later impersonation with a
+; different key or a cert for another host is rejected (flight
+; errors 24/25). Transcript/Finished integrity still authenticates
 ; the channel against passive/tampering attackers.
 ; Helpers return 0 on success, 1 on failure (ga_fail already called,
 ; caller returns 1). Arena offsets mirror the upstream cli layout.
@@ -390,6 +396,11 @@
     [=:[.:s_hs_seq:[M:ga_ht:0]]:0]
     [=:hs_scan:[.:trlen:[M:ga_ht:0]]]
     [=:got_sfin:0]
+    [=:cert_off:-1]
+    [=:cert_len:0]
+    [=:cv_off:-1]
+    [=:cisig_off:0]
+    [=:cisig_len:0]
     [L:hr:i64:0:24:
       [I:[==:got_sfin:0]:
         [Seq:
@@ -421,12 +432,35 @@
                     [I:[<=:[+:[+:hs_scan:4]:hl]:tl]:
                       [Seq:
                         [I:[==:ht:20]:[=:got_sfin:1]:[N:]]
+                        [I:[&:[==:ht:11]:[==:cert_off:-1]]:
+                          [Seq:
+                            [=:cert_len:[|:[<<:[&:255:[C:ptr_load8:tb:[+:hs_scan:7]]]:16]:[|:[<<:[&:255:[C:ptr_load8:tb:[+:hs_scan:8]]]:8]:[&:255:[C:ptr_load8:tb:[+:hs_scan:9]]]]]]
+                            [=:cert_off:[+:hs_scan:10]]]
+                          [N:]]
+                        [I:[==:ht:15]:
+                          [Seq:
+                            [=:cv_off:hs_scan]
+                            [=:cisig_len:[|:[<<:[&:255:[C:ptr_load8:tb:[+:hs_scan:6]]]:8]:[&:255:[C:ptr_load8:tb:[+:hs_scan:7]]]]]
+                            [=:cisig_off:[+:hs_scan:8]]]
+                          [N:]]
                         [=:hs_scan:[+:[+:hs_scan:4]:hl]]]
                       [N:]]]
                   [N:]]]]
             [N:]]] ; skip ChangeCipherSpec (20)
         [N:]]]
     [I:[==:got_sfin:0]:[X:22]:[N:]]
+
+    ; 7b. Authenticate server: leaf SAN/host match + ECDSA CertificateVerify
+    ; over SHA256(transcript up to CertificateVerify). Failures: 24 = bad
+    ; or missing certificate/host, 25 = bad CertificateVerify signature.
+    [I:[|:[<:cert_off:0]:[<:cv_off:0]]:[X:24]:[N:]]
+    [=:tb:[.:trbuf:[M:ga_ht:0]]]
+    [C:bcrypt_sha256:tb:cv_off:thash]
+    [=:hn:[C:spa_ai_slen:[.:vhost:[M:ga_ht:0]]]]
+    [=:hn2:[I:[>:hn:512]:512:hn]]
+    [L:i:i32:0:hn2:[C:ptr_store8:txb:i:[C:byte:[.:vhost:[M:ga_ht:0]]:i]]]
+    [=:arc:[C:gv_tls_auth:[+:tb:cert_off]:cert_len:txb:hn2:[.:vip:[M:ga_ht:0]]:[+:tb:cisig_off]:cisig_len:thash:pt]]
+    [I:[==:arc:-1]:[X:24]:[I:[==:arc:-2]:[X:25]:[N:]]]
 
     ; 8. Derive Application Traffic Secrets & Keys from transcript(CH..ServerFinished)!
     [C:bcrypt_sha256:[.:trbuf:[M:ga_ht:0]]:[.:trlen:[M:ga_ht:0]]:thash]
@@ -575,6 +609,11 @@
       [N:]]
     [=:hret:[C:ga_tls_hello:ap:ep:host:port:sh:va]]
     [I:[!=:hret:0]:[X:1]:[N:]]
+    [=:vip0:[C:ga_ip4:host]]
+    [=:vip:[I:[>=:vip0:0]:vip0:0]]
+    [C:region_activate:[C:region_id:ga_ht]:0]
+    [=:[.:vhost:[M:ga_ht:0]]:host]
+    [=:[.:vip:[M:ga_ht:0]]:vip]
     [=:hret:[C:ga_tls_flight:ap:ep:sh:va]]
     [I:[!=:hret:0]:[X:1]:[N:]]
     [=:hcrlf:[Ch:]]

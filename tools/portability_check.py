@@ -67,7 +67,7 @@ CORE_FILES = sorted(glob.glob(os.path.join(ROOT, "src/core/*.ast")))
 # --emit-ring0-object. Only the ring-3 syscall bridge Exts are permitted.
 COSMOS_FILES = sorted(glob.glob(os.path.join(ROOT, "src/cosmos/*.ast")))
 COSMOS_ALLOWED_IMPORTS = {
-    "runtime.ast", "acc_stub.ast", "nrt_stub.ast", "guest_input.ast", "guest_ai.ast", "../../deps/accretion/src/theme_core.ast", "../app_core.ast", "../core/editor.ast", "../core/search.ast",
+    "runtime.ast", "acc_stub.ast", "nrt_stub.ast", "guest_input.ast", "guest_ai.ast", "guest_tls_verify.ast", "../../deps/accretion/src/theme_core.ast", "../app_core.ast", "../core/editor.ast", "../core/search.ast",
     "../core/asterism_check.ast", "../core/store.ast",
     # TLS 1.3 crypto core (guest HTTPS transport, slice 5s): upstream
     # micro10 packs imported read-only; m10_vm carries the canonical

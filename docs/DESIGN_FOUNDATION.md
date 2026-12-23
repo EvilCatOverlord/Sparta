@@ -2399,3 +2399,36 @@ are not filtered yet.
   live smoke, CosmOS gate.
 - **Debt:** hub card filtering, certificate verification,
   IME inbound E2E, extended charsets.
+
+## 64. Slice-5w guest HTTPS server authentication
+
+`src/cosmos/guest_tls_verify.ast` (gate-only TU, imported by
+`guest_ai.ast`) verifies the TLS 1.3 server flight before app
+traffic keys derive: the first leaf certificate must carry an
+EC P-256 SPKI (OID 1.2.840.10045.2.1 + 1.2.840.10045.3.1.7,
+uncompressed point) and a SAN dNSName/iPAddress matching the
+configured host/IP; the CertificateVerify signature
+(ecdsa_secp256r1_sha256, DER SEQ of r/s) is verified under the
+leaf key over SHA256(transcript up to CertificateVerify).
+Flight errors 24 (certificate/host) and 25 (signature) abort
+before Client Finished. Field arithmetic is 16-bit-limb
+schoolbook with word-level Solinas folding for p (bit-serial
+reduction for n), Jacobian a=-3 double/add, Fermat inverses.
+No chain/trust-anchor validation: first-contact trust stays
+the user's explicit endpoint choice; impersonation by another
+key/host is rejected. Supersedes the section-60 no-verify note.
+
+Bugs found by staged host vectors (`tests/test_tls_verify`,
+openssl EC cert/signature): Ch literal strings drop NUL bytes
+(constants are unrolled limb stores, never Ch binary);
+addmod carry-out overflow; per-limb Solinas non-convergence
+(word-level fold instead); SPKI pubkey base off-by-one;
+OID byte order; TBSCert skip count.
+
+- **Verification:** `tests/test_tls_verify` (auth ok, wrong-IP
+  reject, IP-SAN host cover, tampered-sig reject, pubkey
+  extraction, bad-hash reject), full `check.sh`, live smoke,
+  CosmOS two-boot gate now with an EC P-256 mock cert
+  (HTTPS phase asserts token+done in-guest).
+- **Debt:** hub card filtering, IME inbound E2E, extended
+  charsets, trust-anchor store for chain validation.

@@ -1534,9 +1534,16 @@ By explicit user direction AI waits until the app is largely complete.
   `net_stack_srv` IPC socket API: one synchronous HTTP/1.1
   POST per send (16 KiB SHM, chunked send/recv, tokenized
   with the same adapters). HTTPS shipped in slice 5s
-  (TLS 1.3 via the upstream micro10 cores; no certificate
-  verification yet — endpoint is user-configured).
-  rides the tls13 client as follow-up. With no endpoint
+  (TLS 1.3 via the upstream micro10 cores); slice 5w adds
+  server authentication: the leaf certificate must carry an
+  EC P-256 key and a SAN dNSName/iPAddress matching the
+  configured host, and the CertificateVerify signature is
+  verified under the leaf key over the transcript hash
+  (`src/cosmos/guest_tls_verify.ast`). There is still no
+  chain/trust-anchor validation — the endpoint is
+  user-configured, so first-contact trust is explicit, but
+  impersonation by a different key or a cert for another
+  host is rejected. With no endpoint
   configured the guest send reports transport unavailable
   (only http:// and https:// schemes are supported).
 

@@ -21,6 +21,7 @@ cp -R workspace build/test_tmp/appstub_ws
 ./build/test_jit_preview
 ./build/test_nocaps
 ./build/test_appstub
+./build/test_tls_verify
 
 ./build/sparta --probe
 
