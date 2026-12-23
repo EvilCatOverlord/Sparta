@@ -195,7 +195,10 @@ boot_once() {
 # the guest net stack dials 10.0.2.2:18765, aliased to 127.0.0.1.
 python3 "$ROOT/tests/mock_ai_server.py" 18765 &
 MOCK_PID=$!
-trap 'kill $MOCK_PID 2>/dev/null || true' EXIT
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout "$OUT/mock-tls-key.pem" -out "$OUT/mock-tls-cert.pem" -subj "/CN=10.0.2.2" -addext "subjectAltName=IP:10.0.2.2" >/dev/null 2>&1
+python3 "$ROOT/tests/mock_ai_server.py" 18443 "$OUT/mock-tls-cert.pem" "$OUT/mock-tls-key.pem" &
+MOCK_TLS_PID=$!
+trap 'kill $MOCK_PID $MOCK_TLS_PID 2>/dev/null || true' EXIT
 sleep 1
 
 # Boot 1 (fresh image): creates workspace, saves through RDFS Object 3, logs new_ok.

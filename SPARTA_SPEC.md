@@ -1533,9 +1533,12 @@ By explicit user direction AI waits until the app is largely complete.
 - In-guest (CosmOS) the panel/config operate over the
   `net_stack_srv` IPC socket API: one synchronous HTTP/1.1
   POST per send (16 KiB SHM, chunked send/recv, tokenized
-  with the same adapters). Plain HTTP only for now; HTTPS
+  with the same adapters). HTTPS shipped in slice 5s
+  (TLS 1.3 via the upstream micro10 cores; no certificate
+  verification yet — endpoint is user-configured).
   rides the tls13 client as follow-up. With no endpoint
-  configured the guest send reports transport unavailable.
+  configured the guest send reports transport unavailable
+  (only http:// and https:// schemes are supported).
 
 ---
 

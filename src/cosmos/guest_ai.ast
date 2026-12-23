@@ -14,6 +14,12 @@
 ; unavailable in-guest). Linked only into the Ring-3 gate TU, which
 ; also imports runtime.ast (sys_ipc_call/sys_shm_op declarations).
 
+[Import:../../deps/cosmos/micro10/tls13_core.ast]
+[Import:../../deps/cosmos/micro10/x25519_core.ast]
+
+[D:GaHt:[nva:i64][rxbuf:i64][rxlen:i64][rxpos:i64][trbuf:i64][trlen:i64][s_hs_seq:i64][c_hs_seq:i64][s_ap_seq:i64][c_ap_seq:i64][ready:i64][va2:i64][tscr:i64][xscr:i64][rec:i64][pt:i64][kb:i64][rerr:i32]]
+[R:ga_ht:1:GaHt]
+
 [F:ga_cp@21:va:i64:wp:i64:s:s:i64:
   [Seq:
     [L:i:i32:0:[C:spa_ai_slen:s]:
@@ -57,7 +63,7 @@
       [I:[==:[C:byte:raw:j]:10]:[=:ls:[+:j:1]]:[N:]]]
     [X:ls]]]
 
-[F:ga_tokenize@26:ap:i64:raw:s:bstart:i32:prov:i32:void:
+[F:ga_tokenize@25:ap:i64:raw:s:bstart:i32:prov:i32:void:
   [Seq:
     [C:region_activate:[C:region_id:spa_ai]:0]
     [L:i:i32:bstart:[C:spa_ai_slen:raw]:
@@ -79,6 +85,524 @@
           [N:]]]
     [X:]]]
 
+; Shared response tail: reset AI state, tokenize, set done/error.
+[F:ga_finish@26:ap:i64:raw:s:prov:i32:rerr:i32:i32:
+  [Seq:
+    [C:region_activate:[C:region_id:spa_ai]:0]
+    [=:[.:gen:[M:spa_ai:0]]:[+:[.:gen:[M:spa_ai:0]]:1]]
+    [=:[.:job:[M:spa_ai:0]]:0]
+    [=:[.:respoff:[M:spa_ai:0]]:0]
+    [=:[.:airesp:[M:spa_strings:0]]:[Ch:]]
+    [I:[==:rerr:1]:
+      [X:[C:ga_fail:ap:[Ch:\101\114\114\111\114\58\32\114\101\99\118]]]
+      [N:]]
+    [=:hend:[C:sp_find_lit:raw:[Ch:\13\10\13\10]]]
+    [=:bstart:[I:[>=:hend:0]:[+:hend:4]:0]]
+    [=:code:[C:sub:raw:9:12]]
+    [I:[!=:code:[Ch:\50\48\48]]:
+      [Seq:
+        [=:[.:aistat:[M:spa_strings:0]]:[C:cat:[Ch:\101\114\114\111\114\58\32\104\116\116\112\32]:code]]
+        [X:1]]
+      [N:]]
+    [C:ga_tokenize:ap:raw:bstart:prov]
+    [I:[>:[C:spa_ai_slen:[.:airesp:[M:spa_strings:0]]]:0]:
+      [=:[.:aistat:[M:spa_strings:0]]:[Ch:\100\111\110\101]]
+      [=:[.:aistat:[M:spa_strings:0]]:[Ch:\100\111\110\101\32\40\101\109\112\116\121\32\114\101\115\112\111\110\115\101\41]]]
+    [X:1]]]
+
+[F:ga_tls_send_all@24:ep:i64:buf:i64:len:i64:i64:
+  [Seq:
+    [C:region_activate:[C:region_id:ga_ht]:0]
+    [=:nva:[.:nva:[M:ga_ht:0]]]
+    [=:sent:0]
+    [L:c:i64:0:32:
+      [I:[<:sent:len]:
+        [Seq:
+          [=:rem:[-:len:sent]]
+          [=:ch:[I:[>:rem:1400]:1400:rem]]
+          [L:i:i64:0:ch:[C:ptr_store8:nva:i:[C:ptr_load8:buf:[+:sent:i]]]]
+          [=:r:[C:sys_ipc_call:ep:4:ch]]
+          [I:[!=:r:ch]:[X:-1]:[N:]]
+          [=:sent:[+:sent:ch]]]
+        [N:]]]
+    [X:0]]]
+
+[F:ga_tls_rx_ensure@24:ep:i64:need:i64:i64:
+  [Seq:
+    [C:region_activate:[C:region_id:ga_ht]:0]
+    [=:rxb:[.:rxbuf:[M:ga_ht:0]]]
+    [=:nva:[.:nva:[M:ga_ht:0]]]
+    [L:it:i64:0:64:
+      [Seq:
+        [=:avail:[-:[.:rxlen:[M:ga_ht:0]]:[.:rxpos:[M:ga_ht:0]]]]
+        [I:[>=:avail:need]:[X:0]:[N:]]
+        [=:pos:[.:rxpos:[M:ga_ht:0]]]
+        [I:[>:pos:0]:
+          [Seq:
+            [L:i:i64:0:avail:[C:ptr_store8:rxb:i:[C:ptr_load8:rxb:[+:pos:i]]]]
+            [=:[.:rxpos:[M:ga_ht:0]]:0]
+            [=:[.:rxlen:[M:ga_ht:0]]:avail]]
+          [N:]]
+        [=:r:[C:sys_ipc_call:ep:5:1500]]
+        [I:[<=:r:0]:[X:-1]:[N:]]
+        [=:cur:[.:rxlen:[M:ga_ht:0]]]
+        [L:i:i64:0:r:[C:ptr_store8:rxb:[+:cur:i]:[C:ptr_load8:nva:i]]]
+        [=:[.:rxlen:[M:ga_ht:0]]:[+:cur:r]]]]
+    [X:-1]]]
+
+[F:ga_tls_read_record@25:ep:i64:out_buf:i64:i64:
+  [Seq:
+    [C:region_activate:[C:region_id:ga_ht]:0]
+    [I:[!=:[C:ga_tls_rx_ensure:ep:5]:0]:[X:-1]:[N:]]
+    [=:rxb:[.:rxbuf:[M:ga_ht:0]]]
+    [=:pos:[.:rxpos:[M:ga_ht:0]]]
+    [=:plen:[|:[<<:[&:255:[C:ptr_load8:rxb:[+:pos:3]]]:8]:[&:255:[C:ptr_load8:rxb:[+:pos:4]]]]]
+    [=:tot:[+:5:plen]]
+    [I:[>:tot:16400]:[X:-2]:[N:]]
+    [I:[!=:[C:ga_tls_rx_ensure:ep:tot]:0]:[X:-3]:[N:]]
+    [=:pos2:[.:rxpos:[M:ga_ht:0]]]
+    [L:i:i64:0:tot:[C:ptr_store8:out_buf:i:[C:ptr_load8:rxb:[+:pos2:i]]]]
+    [=:[.:rxpos:[M:ga_ht:0]]:[+:pos2:tot]]
+    [X:tot]]]
+
+[F:ga_tls_tr_append@24:src:i64:len:i64:void:
+  [Seq:
+    [C:region_activate:[C:region_id:ga_ht]:0]
+    [=:tb:[.:trbuf:[M:ga_ht:0]]]
+    [=:tl:[.:trlen:[M:ga_ht:0]]]
+    [L:i:i64:0:len:[C:ptr_store8:tb:[+:tl:i]:[C:ptr_load8:src:i]]]
+    [=:[.:trlen:[M:ga_ht:0]]:[+:tl:len]]
+    [X:]]]
+
+
+; HTTPS transport: TLS 1.3 (RFC 8446, X25519 + AES-128-GCM) over the
+; net_stack_srv endpoint, adapted from CosmOS user/tls13_https_cli.ast.
+; NOTE: server authentication is NOT performed (no certificate chain
+; or CertificateVerify validation, matching the upstream cli) — the
+; endpoint is user-configured; do not entrust secrets to untrusted
+; https endpoints. Transcript/Finished integrity still authenticates
+; the channel against passive/tampering attackers.
+; Helpers return 0 on success, 1 on failure (ga_fail already called,
+; caller returns 1). Arena offsets mirror the upstream cli layout.
+[F:ga_tls_hello@26:ap:i64:ep:i64:host:s:port:i32:sh:i64:va:i64:i32:
+  [Seq:
+    [C:region_activate:[C:region_id:ga_ht]:0]
+    [I:[==:[.:ready:[M:ga_ht:0]]:0]:
+      [Seq:
+        [=:[.:va2:[M:ga_ht:0]]:550863110144]
+        [I:[<:[C:sys_vm_reserve:0:[.:va2:[M:ga_ht:0]]:131072]:0]:
+          [Seq:
+            [C:sys_shm_op:2:sh:va]
+            [X:[C:ga_fail:ap:[Ch:\101\114\114\111\114\58\32\116\108\115\32\97\114\101\110\97]]]]
+          [N:]]
+        [=:[.:tscr:[M:ga_ht:0]]:[.:va2:[M:ga_ht:0]]]
+        [=:[.:xscr:[M:ga_ht:0]]:[+:[.:va2:[M:ga_ht:0]]:12288]]
+        [=:[.:rec:[M:ga_ht:0]]:[+:[.:va2:[M:ga_ht:0]]:36864]]
+        [=:[.:pt:[M:ga_ht:0]]:[+:[.:va2:[M:ga_ht:0]]:57344]]
+        [=:[.:kb:[M:ga_ht:0]]:[+:[.:va2:[M:ga_ht:0]]:110592]]
+        [=:[.:nva:[M:ga_ht:0]]:va]
+        [=:[.:rxbuf:[M:ga_ht:0]]:[+:[.:va2:[M:ga_ht:0]]:16384]]
+        [=:[.:trbuf:[M:ga_ht:0]]:[+:[.:va2:[M:ga_ht:0]]:77824]]
+        [=:[.:sha_buf:[M:bc_st:0]]:[+:[.:va2:[M:ga_ht:0]]:8192]]
+        [=:[.:ready:[M:ga_ht:0]]:1]]
+      [N:]]
+    [=:tscr:[.:tscr:[M:ga_ht:0]]]
+    [=:xscr:[.:xscr:[M:ga_ht:0]]]
+    [=:rec:[.:rec:[M:ga_ht:0]]]
+    [=:pt:[.:pt:[M:ga_ht:0]]]
+    [=:kb:[.:kb:[M:ga_ht:0]]]
+    [=:[.:rxlen:[M:ga_ht:0]]:0]
+    [=:[.:rxpos:[M:ga_ht:0]]:0]
+    [=:[.:trlen:[M:ga_ht:0]]:0]
+    [=:[.:s_hs_seq:[M:ga_ht:0]]:0]
+    [=:[.:s_ap_seq:[M:ga_ht:0]]:0]
+    [=:[.:c_ap_seq:[M:ga_ht:0]]:0]
+    [=:c_priv:[+:kb:0]]
+    [=:c_pub:[+:kb:32]]
+    [=:s_pub:[+:kb:64]]
+    [=:shared:[+:kb:96]]
+    [=:early:[+:kb:128]]
+    [=:deriv:[+:kb:160]]
+    [=:hs_sec:[+:kb:192]]
+    [=:c_hs_s:[+:kb:224]]
+    [=:s_hs_s:[+:kb:256]]
+    [=:c_hs_k:[+:kb:288]]
+    [=:c_hs_iv:[+:kb:304]]
+    [=:s_hs_k:[+:kb:320]]
+    [=:s_hs_iv:[+:kb:336]]
+    [=:z32:[+:kb:640]]
+    [=:ehash:[+:kb:576]]
+    [=:lbl:[+:kb:608]]
+    [=:thash:[+:kb:544]]
+    [=:txb:[+:kb:1024]]
+    [=:sni:[+:kb:800]]
+    [L:i:i64:0:32:[C:ptr_store8:z32:i:0]]
+    [C:bcrypt_sha256:z32:0:ehash]
+    [=:ip:[C:ga_ip4:host]]
+    [I:[<:ip:0]:
+      [Seq:
+        [L:i:i32:0:[C:spa_ai_slen:host]:
+          [C:ptr_store8:va:i:[C:byte:host:i]]]
+        [C:ptr_store8:va:[C:spa_ai_slen:host]:0]
+        [=:ip:[C:sys_ipc_call:ep:2:0]]]
+      [N:]]
+    [I:[<=:ip:0]:
+      [Seq:
+        [C:sys_shm_op:2:sh:va]
+        [X:[C:ga_fail:ap:[Ch:\101\114\114\111\114\58\32\100\110\115]]]]
+      [N:]]
+    [=:dst:[|:[<<:ip:16]:port]]
+    [I:[!=:[C:sys_ipc_call:ep:3:dst]:0]:
+      [Seq:
+        [C:sys_shm_op:2:sh:va]
+        [X:[C:ga_fail:ap:[Ch:\101\114\114\111\114\58\32\99\111\110\110\101\99\116]]]]
+      [N:]]
+    [=:sni_len:[C:spa_ai_slen:host]]
+    [L:i:i32:0:sni_len:
+      [C:ptr_store8:sni:i:[C:byte:host:i]]]
+    [C:ptr_store8:sni:sni_len:0]
+    [=:t_ns:[C:sys_clock_ns]]
+    [L:i:i64:0:32:[C:ptr_store8:c_priv:i:[&:[^:[+:i:37]:[>>:t_ns:[&:i:7]]]:255]]]
+    [C:x25519_basepoint:c_pub:c_priv:xscr]
+    [L:i:i64:0:256:[C:ptr_store8:txb:i:0]]
+    [C:ptr_store8:txb:0:22] [C:ptr_store8:txb:1:3] [C:ptr_store8:txb:2:1] [C:ptr_store8:txb:3:0] [C:ptr_store8:txb:4:149]
+    [C:ptr_store8:txb:5:1]  [C:ptr_store8:txb:6:0] [C:ptr_store8:txb:7:0] [C:ptr_store8:txb:8:145]
+    [C:ptr_store8:txb:9:3]  [C:ptr_store8:txb:10:3]
+    [L:i:i64:0:32:[C:ptr_store8:txb:[+:11:i]:[&:[^:[+:i:85]:[>>:t_ns:[&:i:7]]]:255]]]
+    [C:ptr_store8:txb:43:32]
+    [L:i:i64:0:32:[C:ptr_store8:txb:[+:44:i]:[&:[+:i:17]:255]]]
+    [C:ptr_store8:txb:76:0] [C:ptr_store8:txb:77:2] [C:ptr_store8:txb:78:19] [C:ptr_store8:txb:79:1]
+    [C:ptr_store8:txb:80:1] [C:ptr_store8:txb:81:0]
+    [C:ptr_store8:txb:84:0]  [C:ptr_store8:txb:85:43] [C:ptr_store8:txb:86:0] [C:ptr_store8:txb:87:3]
+    [C:ptr_store8:txb:88:2]  [C:ptr_store8:txb:89:3]  [C:ptr_store8:txb:90:4]
+    [C:ptr_store8:txb:91:0]  [C:ptr_store8:txb:92:10] [C:ptr_store8:txb:93:0] [C:ptr_store8:txb:94:4]
+    [C:ptr_store8:txb:95:0]  [C:ptr_store8:txb:96:2]  [C:ptr_store8:txb:97:0] [C:ptr_store8:txb:98:29]
+    [C:ptr_store8:txb:99:0]  [C:ptr_store8:txb:100:13][C:ptr_store8:txb:101:0][C:ptr_store8:txb:102:10]
+    [C:ptr_store8:txb:103:0] [C:ptr_store8:txb:104:8]
+    [C:ptr_store8:txb:105:4] [C:ptr_store8:txb:106:3]
+    [C:ptr_store8:txb:107:8] [C:ptr_store8:txb:108:4]
+    [C:ptr_store8:txb:109:4] [C:ptr_store8:txb:110:1]
+    [C:ptr_store8:txb:111:8] [C:ptr_store8:txb:112:7]
+    [C:ptr_store8:txb:113:0] [C:ptr_store8:txb:114:51][C:ptr_store8:txb:115:0][C:ptr_store8:txb:116:38]
+    [C:ptr_store8:txb:117:0] [C:ptr_store8:txb:118:36][C:ptr_store8:txb:119:0][C:ptr_store8:txb:120:29]
+    [C:ptr_store8:txb:121:0] [C:ptr_store8:txb:122:32]
+    [L:i:i64:0:32:[C:ptr_store8:txb:[+:123:i]:[C:ptr_load8:c_pub:i]]]
+    [=:sni_ext_bytes:[+:9:sni_len]]
+    [C:ptr_store8:txb:155:0] [C:ptr_store8:txb:156:0]
+    [C:ptr_store8:txb:157:0] [C:ptr_store8:txb:158:[+:5:sni_len]]
+    [C:ptr_store8:txb:159:0] [C:ptr_store8:txb:160:[+:3:sni_len]]
+    [C:ptr_store8:txb:161:0]
+    [C:ptr_store8:txb:162:0] [C:ptr_store8:txb:163:sni_len]
+    [L:i:i64:0:sni_len:[C:ptr_store8:txb:[+:164:i]:[C:ptr_load8:sni:i]]]
+    [=:ch_tot:[+:155:sni_ext_bytes]]
+    [=:ch_hs:[-:ch_tot:5]]
+    [=:ch_body:[-:ch_tot:9]]
+    [=:ch_ext:[+:71:sni_ext_bytes]]
+    [C:ptr_store8:txb:3:[&:[>>:ch_hs:8]:255]]    [C:ptr_store8:txb:4:[&:ch_hs:255]]
+    [C:ptr_store8:txb:7:[&:[>>:ch_body:8]:255]]  [C:ptr_store8:txb:8:[&:ch_body:255]]
+    [C:ptr_store8:txb:82:[&:[>>:ch_ext:8]:255]]  [C:ptr_store8:txb:83:[&:ch_ext:255]]
+    [C:ga_tls_tr_append:[+:txb:5]:ch_hs]
+    [I:[!=:[C:ga_tls_send_all:ep:txb:ch_tot]:0]:
+      [Seq:
+        [C:sys_ipc_call:ep:6:0]
+        [C:sys_shm_op:2:sh:va]
+        [X:[C:ga_fail:ap:[Ch:\101\114\114\111\114\58\32\116\108\115\32\115\101\110\100]]]]
+      [N:]]
+    ; 5. Receive ServerHello (record type 22, handshake type 2) and extract server X25519 public key!
+    [=:sh_len:[C:ga_tls_read_record:ep:rec]]
+    [I:[|:[<:sh_len:50]:[!=:[&:255:[C:ptr_load8:rec:0]]:22]]:[X:16]:[N:]]
+    [I:[!=:[&:255:[C:ptr_load8:rec:5]]:2]:[X:17]:[N:]]
+    [C:ga_tls_tr_append:[+:rec:5]:[-:sh_len:5]]
+
+    ; Walk ServerHello extensions to find key_share (0x0033)
+    [=:sid_len:[&:255:[C:ptr_load8:rec:43]]]
+    [=:ext_p:[+:47:sid_len]] ; 5(rec)+4(hs)+2(ver)+32(rnd)+1(sidlen)+sidlen+2(cs)+1(comp) = 47+sidlen
+    [=:ext_tot:[|:[<<:[&:255:[C:ptr_load8:rec:ext_p]]:8]:[&:255:[C:ptr_load8:rec:[+:ext_p:1]]]]]
+    [=:ep:[+:ext_p:2]]
+    [=:eend:[+:ep:ext_tot]]
+    [=:got_spub:0]
+    [L:ex:i64:0:16:
+      [I:[&:[==:got_spub:0]:[<:[+:ep:4]:eend]]:
+        [Seq:
+          [=:et:[|:[<<:[&:255:[C:ptr_load8:rec:ep]]:8]:[&:255:[C:ptr_load8:rec:[+:ep:1]]]]]
+          [=:el:[|:[<<:[&:255:[C:ptr_load8:rec:[+:ep:2]]]:8]:[&:255:[C:ptr_load8:rec:[+:ep:3]]]]]
+          [I:[&:[==:et:51]:[>=:el:36]]: ; key_share (0x0033): group(2) + len(2) + pub(32)
+            [Seq:
+              [L:i:i64:0:32:[C:ptr_store8:s_pub:i:[C:ptr_load8:rec:[+:[+:ep:8]:i]]]]
+              [=:got_spub:1]]
+            [N:]]
+          [=:ep:[+:ep:[+:4:el]]]]
+        [N:]]]
+    [I:[==:got_spub:0]:[X:18]:[N:]]
+
+    ; 6. Compute real X25519 ECDHE shared secret & RFC 8446 §7.1 Handshake Traffic Keys!
+    [C:x25519_scalarmult:shared:c_priv:s_pub:xscr]
+    [C:tls_hkdf_extract:z32:32:z32:32:early:tscr]
+    ; "derived" (7 bytes)
+    [C:ptr_store8:lbl:0:100][C:ptr_store8:lbl:1:101][C:ptr_store8:lbl:2:114][C:ptr_store8:lbl:3:105]
+    [C:ptr_store8:lbl:4:118][C:ptr_store8:lbl:5:101][C:ptr_store8:lbl:6:100]
+    [C:tls_expand_label:early:lbl:7:ehash:32:deriv:32:tscr]
+    [C:tls_hkdf_extract:deriv:32:shared:32:hs_sec:tscr]
+
+    ; Transcript hash of (ClientHello || ServerHello)
+    [C:bcrypt_sha256:[.:trbuf:[M:ga_ht:0]]:[.:trlen:[M:ga_ht:0]]:thash]
+    ; "c hs traffic" (12B) & "s hs traffic" (12B)
+    [C:ptr_store8:lbl:0:99] [C:ptr_store8:lbl:1:32] [C:ptr_store8:lbl:2:104][C:ptr_store8:lbl:3:115]
+    [C:ptr_store8:lbl:4:32] [C:ptr_store8:lbl:5:116][C:ptr_store8:lbl:6:114][C:ptr_store8:lbl:7:97]
+    [C:ptr_store8:lbl:8:102][C:ptr_store8:lbl:9:102][C:ptr_store8:lbl:10:105][C:ptr_store8:lbl:11:99]
+    [C:tls_expand_label:hs_sec:lbl:12:thash:32:c_hs_s:32:tscr]
+    [C:ptr_store8:lbl:0:115] ; 's' -> "s hs traffic"
+    [C:tls_expand_label:hs_sec:lbl:12:thash:32:s_hs_s:32:tscr]
+
+    [C:tls13_key:c_hs_s:c_hs_k:tscr] [C:tls13_iv:c_hs_s:c_hs_iv:tscr]
+    [X:0]]]
+
+[F:ga_tls_flight@26:ap:i64:ep:i64:sh:i64:va:i64:i32:
+  [Seq:
+    [C:region_activate:[C:region_id:ga_ht]:0]
+    [=:tscr:[.:tscr:[M:ga_ht:0]]]
+    [=:rec:[.:rec:[M:ga_ht:0]]]
+    [=:pt:[.:pt:[M:ga_ht:0]]]
+    [=:kb:[.:kb:[M:ga_ht:0]]]
+    [=:deriv:[+:kb:160]]
+    [=:hs_sec:[+:kb:192]]
+    [=:c_hs_s:[+:kb:224]]
+    [=:s_hs_s:[+:kb:256]]
+    [=:c_hs_k:[+:kb:288]]
+    [=:c_hs_iv:[+:kb:304]]
+    [=:s_hs_k:[+:kb:320]]
+    [=:s_hs_iv:[+:kb:336]]
+    [=:m_sec:[+:kb:352]]
+    [=:c_ap_s:[+:kb:384]]
+    [=:s_ap_s:[+:kb:416]]
+    [=:c_ap_k:[+:kb:448]]
+    [=:c_ap_iv:[+:kb:464]]
+    [=:s_ap_k:[+:kb:480]]
+    [=:s_ap_iv:[+:kb:496]]
+    [=:nonce:[+:kb:512]]
+    [=:thash:[+:kb:544]]
+    [=:ehash:[+:kb:576]]
+    [=:lbl:[+:kb:608]]
+    [=:z32:[+:kb:640]]
+    [=:fin_k:[+:kb:672]]
+    [=:txb:[+:kb:1024]]
+    ; 7. Decrypt & authenticate server's encrypted TLS 1.3 handshake flight across record boundaries until Finished (hs_type == 20)!
+    [=:[.:s_hs_seq:[M:ga_ht:0]]:0]
+    [=:hs_scan:[.:trlen:[M:ga_ht:0]]]
+    [=:got_sfin:0]
+    [L:hr:i64:0:24:
+      [I:[==:got_sfin:0]:
+        [Seq:
+          [=:rl:[C:ga_tls_read_record:ep:rec]]
+          [I:[<:rl:5]:[X:19]:[N:]]
+          [=:rt:[&:255:[C:ptr_load8:rec:0]]]
+          [I:[==:rt:23]: ; Encrypted TLS 1.3 Handshake record!
+            [Seq:
+              [C:tls13_nonce_xor:s_hs_iv:[.:s_hs_seq:[M:ga_ht:0]]:nonce]
+              [=:[.:s_hs_seq:[M:ga_ht:0]]:[+:[.:s_hs_seq:[M:ga_ht:0]]:1]]
+              [=:pl:[C:tls13_record_open:s_hs_k:nonce:rec:rl:pt:tscr]]
+              [I:[<=:pl:0]:[X:20]:[N:]] ; AES-128-GCM tag failure!
+              ; Strip trailing zero padding to find inner content type byte
+              [=:end:[-:pl:1]]
+              [L:z:i64:0:32:[I:[&:[>:end:0]:[==:[&:255:[C:ptr_load8:pt:end]]:0]]:[=:end:[-:end:1]]:[N:]]]
+              [=:ity:[&:255:[C:ptr_load8:pt:end]]]
+              [I:[!=:ity:22]:[X:21]:[N:]] ; expect inner Handshake (22)
+              ; Append inner handshake fragment to reassembled transcript stream & parse complete messages!
+              [C:ga_tls_tr_append:pt:end]
+              [=:tb:[.:trbuf:[M:ga_ht:0]]]
+              [=:tl:[.:trlen:[M:ga_ht:0]]]
+              [L:m:i64:0:12:
+                [I:[<:[+:hs_scan:4]:tl]:
+                  [Seq:
+                    [=:ht:[&:255:[C:ptr_load8:tb:hs_scan]]]
+                    [=:hl:[|:[<<:[&:255:[C:ptr_load8:tb:[+:hs_scan:1]]]:16]:
+                          [|:[<<:[&:255:[C:ptr_load8:tb:[+:hs_scan:2]]]:8]:
+                             [&:255:[C:ptr_load8:tb:[+:hs_scan:3]]]]]]
+                    [I:[<=:[+:[+:hs_scan:4]:hl]:tl]:
+                      [Seq:
+                        [I:[==:ht:20]:[=:got_sfin:1]:[N:]]
+                        [=:hs_scan:[+:[+:hs_scan:4]:hl]]]
+                      [N:]]]
+                  [N:]]]]
+            [N:]]] ; skip ChangeCipherSpec (20)
+        [N:]]]
+    [I:[==:got_sfin:0]:[X:22]:[N:]]
+
+    ; 8. Derive Application Traffic Secrets & Keys from transcript(CH..ServerFinished)!
+    [C:bcrypt_sha256:[.:trbuf:[M:ga_ht:0]]:[.:trlen:[M:ga_ht:0]]:thash]
+    ; derived_hs = Derive-Secret(hs_sec, "derived", SHA256(""))
+    [C:ptr_store8:lbl:0:100][C:ptr_store8:lbl:1:101][C:ptr_store8:lbl:2:114][C:ptr_store8:lbl:3:105]
+    [C:ptr_store8:lbl:4:118][C:ptr_store8:lbl:5:101][C:ptr_store8:lbl:6:100]
+    [C:tls_expand_label:hs_sec:lbl:7:ehash:32:deriv:32:tscr]
+    [C:tls_hkdf_extract:deriv:32:z32:32:m_sec:tscr]
+    ; "c ap traffic" (12B) & "s ap traffic" (12B)
+    [C:ptr_store8:lbl:0:99] [C:ptr_store8:lbl:1:32] [C:ptr_store8:lbl:2:97] [C:ptr_store8:lbl:3:112]
+    [C:ptr_store8:lbl:4:32] [C:ptr_store8:lbl:5:116][C:ptr_store8:lbl:6:114][C:ptr_store8:lbl:7:97]
+    [C:ptr_store8:lbl:8:102][C:ptr_store8:lbl:9:102][C:ptr_store8:lbl:10:105][C:ptr_store8:lbl:11:99]
+    [C:tls_expand_label:m_sec:lbl:12:thash:32:c_ap_s:32:tscr]
+    [C:ptr_store8:lbl:0:115] ; 's' -> "s ap traffic"
+    [C:tls_expand_label:m_sec:lbl:12:thash:32:s_ap_s:32:tscr]
+    [C:tls13_key:c_ap_s:c_ap_k:tscr] [C:tls13_iv:c_ap_s:c_ap_iv:tscr]
+    [C:tls13_key:s_ap_s:s_ap_k:tscr] [C:tls13_iv:s_ap_s:s_ap_iv:tscr]
+
+    ; 9. Build & send Client Finished (encrypted under c_hs_k / c_hs_iv seq=0)!
+    ; finished_key = HKDF-Expand-Label(c_hs_s, "finished", "", 32)
+    [C:ptr_store8:lbl:0:102][C:ptr_store8:lbl:1:105][C:ptr_store8:lbl:2:110][C:ptr_store8:lbl:3:105]
+    [C:ptr_store8:lbl:4:115][C:ptr_store8:lbl:5:104][C:ptr_store8:lbl:6:101][C:ptr_store8:lbl:7:100]
+    [C:tls_expand_label:c_hs_s:lbl:8:z32:0:fin_k:32:tscr]
+    ; Inner plaintext: 0x14 0x00 0x00 0x20 || HMAC-SHA256(fin_k, thash) || 0x16 (inner Handshake) = 37 bytes
+    [C:ptr_store8:pt:0:20] [C:ptr_store8:pt:1:0] [C:ptr_store8:pt:2:0] [C:ptr_store8:pt:3:32]
+    [C:tls_hmac_sha256:fin_k:32:thash:32:[+:pt:4]:tscr]
+    [C:ptr_store8:pt:36:22]
+    [C:tls13_nonce_xor:c_hs_iv:0:nonce]
+    [=:flen:[C:tls13_record_build:txb:23:pt:37:c_hs_k:nonce:tscr]]
+    [I:[!=:[C:ga_tls_send_all:ep:txb:flen]:0]:[X:23]:[N:]]
+    [X:0]]]
+
+[F:ga_tls_send_req@26:ap:i64:ep:i64:sh:i64:va:i64:req:s:i32:
+  [Seq:
+    [C:region_activate:[C:region_id:ga_ht]:0]
+    [=:tscr:[.:tscr:[M:ga_ht:0]]]
+    [=:pt:[.:pt:[M:ga_ht:0]]]
+    [=:kb:[.:kb:[M:ga_ht:0]]]
+    [=:c_ap_k:[+:kb:448]]
+    [=:c_ap_iv:[+:kb:464]]
+    [=:nonce:[+:kb:512]]
+    [=:txb:[+:kb:1024]]
+    [=:reqlen:[C:spa_ai_slen:req]]
+    [=:off2:0]
+    [L:q:i32:0:64:
+      [I:[<:off2:reqlen]:
+        [Seq:
+          [=:chunk:[I:[>:[+:off2:8000]:reqlen]:[-:reqlen:off2]:8000]]
+          [L:i:i32:0:chunk:
+            [C:ptr_store8:pt:i:[C:byte:req:[+:off2:i]]]]
+          [C:ptr_store8:pt:chunk:23]
+          [C:tls13_nonce_xor:c_ap_iv:[.:c_ap_seq:[M:ga_ht:0]]:nonce]
+          [=:[.:c_ap_seq:[M:ga_ht:0]]:[+:[.:c_ap_seq:[M:ga_ht:0]]:1]]
+          [=:alen2:[C:tls13_record_build:txb:23:pt:[+:chunk:1]:c_ap_k:nonce:tscr]]
+          [I:[!=:[C:ga_tls_send_all:ep:txb:alen2]:0]:
+            [Seq:
+              [C:sys_ipc_call:ep:6:0]
+              [C:sys_shm_op:2:sh:va]
+              [X:[C:ga_fail:ap:[Ch:\101\114\114\111\114\58\32\116\108\115\32\115\101\110\100]]]]]
+            [N:]]
+          [=:off2:[+:off2:chunk]]]
+        [N:]]
+        ]
+    [X:0]]
+[F:ga_tls_recv@26:ap:i64:ep:i64:s:
+  [Seq:
+    [C:region_activate:[C:region_id:ga_ht]:0]
+    [=:tscr:[.:tscr:[M:ga_ht:0]]]
+    [=:rec:[.:rec:[M:ga_ht:0]]]
+    [=:pt:[.:pt:[M:ga_ht:0]]]
+    [=:kb:[.:kb:[M:ga_ht:0]]]
+    [=:s_ap_k:[+:kb:480]]
+    [=:s_ap_iv:[+:kb:496]]
+    [=:nonce:[+:kb:512]]
+    [=:raw:[Ch:]]
+    [=:[.:rerr:[M:ga_ht:0]]:0]
+    [=:done2:0]
+    [L:q:i32:0:64:
+      [I:[&:[==:done2:0]:[<:[C:spa_ai_slen:raw]:65536]]:
+        [Seq:
+          [=:rl:[C:ga_tls_read_record:ep:rec]]
+          [I:[<:rl:5]:
+            [I:[>:[C:spa_ai_slen:raw]:0]:[=:done2:1]:[Seq:[=:[.:rerr:[M:ga_ht:0]]:1][=:done2:1]]]
+            [N:]]
+          [I:[==:[&:255:[C:ptr_load8:rec:0]]:23]:
+            [Seq:
+              [C:tls13_nonce_xor:s_ap_iv:[.:s_ap_seq:[M:ga_ht:0]]:nonce]
+              [=:[.:s_ap_seq:[M:ga_ht:0]]:[+:[.:s_ap_seq:[M:ga_ht:0]]:1]]
+              [=:pl:[C:tls13_record_open:s_ap_k:nonce:rec:rl:pt:tscr]]
+              [I:[<=:pl:0]:
+                [Seq:
+                  [=:[.:rerr:[M:ga_ht:0]]:1]
+                  [=:done2:1]]
+                [N:]]
+              [I:[>:pl:0]:
+                [Seq:
+                  [=:end:[-:pl:1]]
+                  [L:z:i32:0:32:[I:[&:[>:end:0]:[==:[&:255:[C:ptr_load8:pt:end]]:0]]:[=:end:[-:end:1]]:[N:]]]
+                  [=:ity:[&:255:[C:ptr_load8:pt:end]]]
+                  [I:[==:ity:21]:[=:done2:1]:[I:[==:ity:23]:
+                    [L:i:i32:0:end:
+                      [I:[<:[C:spa_ai_slen:raw]:65536]:
+                        [=:raw:[C:cat:raw:[C:chr:[C:ptr_load8:pt:i]]]]
+                      [N:]]]
+                      ]
+                    ]
+                    [N:]]
+                    ]
+                  ]
+                  [N:]]
+                  ]
+        ]
+        ]
+    [X:raw]]]
+
+[F:ga_https_send@27:ap:i64:ep:i64:url:s:body:s:hdr:s:prov:i32:i32:
+  [Seq:
+    [=:n:[C:spa_ai_slen:url]]
+    [=:colon:-1]
+    [=:slash:-1]
+    [L:i:i32:0:n:
+      [Seq:
+        [I:[==:slash:-1]:
+          [Seq:
+            [I:[&:[>=:i:8]:[&:[==:[C:byte:url:i]:58]:[==:colon:-1]]]:[=:colon:i]:[N:]]
+            [I:[&:[>=:i:8]:[==:[C:byte:url:i]:47]]:[=:slash:i]:[N:]]]
+          [N:]]]]
+    [=:hostend:[I:[>=:colon:0]:colon:[I:[>=:slash:0]:slash:n]]]
+    [=:host:[C:sub:url:8:hostend]]
+    [=:port:443]
+    [I:[>=:colon:0]:
+      [Seq:
+        [=:port:0]
+        [=:pend:[I:[>=:slash:0]:slash:n]]
+        [L:j:i32:[+:colon:1]:pend:
+          [=:port:[+:[*:port:10]:[-:[C:byte:url:j]:48]]]]]
+      [N:]]
+    [=:path:[I:[>=:slash:0]:[C:sub:url:slash:n]:[Ch:\47]]]
+    [=:va:550628229120]
+    [=:sh:[C:sys_ipc_call:ep:1:0]]
+    [I:[<:sh:0]:
+      [X:[C:ga_fail:ap:[Ch:\101\114\114\111\114\58\32\110\101\116\32\115\104\109]]]
+      [N:]]
+    [I:[!=:[C:sys_shm_op:1:sh:va]:va]:
+      [X:[C:ga_fail:ap:[Ch:\101\114\114\111\114\58\32\115\104\109\32\109\97\112]]]
+      [N:]]
+    [=:hret:[C:ga_tls_hello:ap:ep:host:port:sh:va]]
+    [I:[!=:hret:0]:[X:1]:[N:]]
+    [=:hret:[C:ga_tls_flight:ap:ep:sh:va]]
+    [I:[!=:hret:0]:[X:1]:[N:]]
+    [=:hcrlf:[Ch:]]
+    [L:i:i32:0:[C:spa_ai_slen:hdr]:
+      [Seq:
+        [=:hc:[C:byte:hdr:i]]
+        [I:[==:hc:10]:[=:hcrlf:[C:cat:hcrlf:[Ch:\13\10]]]:[=:hcrlf:[C:cat:hcrlf:[C:chr:hc]]]]]
+      ]
+      ]
+    [=:req:[Ch:\80\79\83\84\32]]
+    [=:req:[C:cat:req:path]]
+    [=:req:[C:cat:req:[Ch:\32\72\84\84\80\47\49\46\49\13\10\72\111\115\116\58\32]]]
+    [=:req:[C:cat:req:host]]
+    [=:req:[C:cat:req:[Ch:\13\10]]]
+    [=:req:[C:cat:req:hcrlf]]
+    [=:req:[C:cat:req:[Ch:\67\111\110\116\101\110\116\45\76\101\110\103\116\104\58\32]]]
+    [=:req:[C:cat:req:[C:sp_i2s:[C:spa_ai_slen:body]]]]
+    [=:req:[C:cat:req:[Ch:\13\10\67\111\110\110\101\99\116\105\111\110\58\32\99\108\111\115\101\13\10\13\10]]]
+    [=:req:[C:cat:req:body]]
+    [=:hret:[C:ga_tls_send_req:ap:ep:sh:va:req]]
+    [I:[!=:hret:0]:[X:1]:[N:]]
+    [=:raw:[C:ga_tls_recv:ap:ep]]
+    [C:region_activate:[C:region_id:spa_ai]:0]
+    [X:1]]
+    [C:sys_ipc_call:ep:6:0]
+    [C:sys_shm_op:2:sh:va]
+    [X:[C:ga_finish:ap:raw:prov:[.:rerr:[M:ga_ht:0]]]]
+
 [F:spa_ai_guest_send@28:ap:i64:i32:
   [Seq:
     [C:region_activate:[C:region_id:spa_ai]:0]
@@ -89,9 +613,11 @@
     [=:body:[.:body:[M:spa_ai:0]]]
     [=:hdr:[.:hdr:[M:spa_ai:0]]]
     [=:prov:[.:provider:[M:spa_ai:0]]]
-    [I:[!=:[C:sub:url:0:7]:[Ch:\104\116\116\112\58\47\47]]:
-      [X:[C:ga_fail:ap:[Ch:\116\114\97\110\115\112\111\114\116\32\117\110\97\118\97\105\108\97\98\108\101]]]
-      [N:]]
+    [I:[==:[C:sub:url:0:8]:[Ch:\104\116\116\112\115\58\47\47]]:
+      [X:[C:ga_https_send:ap:ep:url:body:hdr:prov]]
+      [I:[!=:[C:sub:url:0:7]:[Ch:\104\116\116\112\58\47\47]]:
+        [X:[C:ga_fail:ap:[Ch:\116\114\97\110\115\112\111\114\116\32\117\110\97\118\97\105\108\97\98\108\101]]]
+        [N:]]]
     [=:n:[C:spa_ai_slen:url]]
     [=:colon:-1]
     [=:slash:-1]
@@ -206,23 +732,4 @@
           [N:]]]]
     [C:sys_ipc_call:ep:6:0]
     [C:sys_shm_op:2:sh:va]
-    [=:[.:gen:[M:spa_ai:0]]:[+:[.:gen:[M:spa_ai:0]]:1]]
-    [=:[.:job:[M:spa_ai:0]]:0]
-    [=:[.:respoff:[M:spa_ai:0]]:0]
-    [=:[.:airesp:[M:spa_strings:0]]:[Ch:]]
-    [I:[==:rerr:1]:
-      [X:[C:ga_fail:ap:[Ch:\101\114\114\111\114\58\32\114\101\99\118]]]
-      [N:]]
-    [=:hend:[C:sp_find_lit:raw:[Ch:\13\10\13\10]]]
-    [=:bstart:[I:[>=:hend:0]:[+:hend:4]:0]]
-    [=:code:[C:sub:raw:9:12]]
-    [I:[!=:code:[Ch:\50\48\48]]:
-      [Seq:
-        [=:[.:aistat:[M:spa_strings:0]]:[C:cat:[Ch:\101\114\114\111\114\58\32\104\116\116\112\32]:code]]
-        [X:1]]
-      [N:]]
-    [C:ga_tokenize:ap:raw:bstart:prov]
-    [I:[>:[C:spa_ai_slen:[.:airesp:[M:spa_strings:0]]]:0]:
-      [=:[.:aistat:[M:spa_strings:0]]:[Ch:\100\111\110\101]]
-      [=:[.:aistat:[M:spa_strings:0]]:[Ch:\100\111\110\101\32\40\101\109\112\116\121\32\114\101\115\112\111\110\115\101\41]]]
-    [X:1]]]
+    [X:[C:ga_finish:ap:raw:prov:rerr]]]]

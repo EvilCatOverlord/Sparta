@@ -5,7 +5,7 @@ Asterism with Accretion + Nebula on Linux Wayland. Documents stay on disk as
 plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel has since shipped (slice 5g, guest transport 5h).
 
-> **Status:** slice 5r is implemented (2026-12-22).
+> **Status:** slice 5s is implemented (2026-12-22).
 > The hub, ranked search, nested document workspace, editable multiline pages
 > with undo/redo + autosave, Markdown/Asterism preview, New Tab / New
 > Document / Page Actions flows, system + internal clipboard + auto-indent, fast
@@ -782,6 +782,10 @@ deps/                        tracked symlinks to sibling repos
    selection (drag, shift+arrows/click), replace-on-type,
    Ctrl+A, word jumps, undo/redo snapshot stacks. Selection
    rects are per-word; no caret blink or Up/Down yet.
+5s. **Slice 5s (done):** guest HTTPS — TLS 1.3 transport
+   for the CosmOS AI panel (upstream micro10 TLS cores,
+   dynamic SNI/port, app records over net_stack_srv).
+   No certificate verification yet (documented debt).
 5. **AI (shipped as slice 5g):** after the app is largely complete —
    GUI-only provider/model config, per-model adapters, reasoning effort
    levels (`low`…`max`), streaming, Linux/CosmOS transport boundary.

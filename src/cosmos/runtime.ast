@@ -14,9 +14,10 @@
 
 [Import:../core/asterism_check.ast]
 
+[Import:../../deps/cosmos/micro10/m10_vm.ast]
+
 [Ext:sys_log:i64:i64]
 [Ext:sys_log_str:i64:i64:i64]
-[Ext:sys_vm_reserve:i64:i64:i64:i64]
 [Ext:sys_ipc_call:i64:i64:i64:i64]
 [Ext:sys_shm_op:i64:i64:i64:i64]
 [Ext:sys_ep_create:i64:i64]
@@ -25,6 +26,7 @@
 [Ext:sys_ipc_reply_to:i64:i64:i64]
 [Ext:sys_proc_op:i64:i64:i64:i64]
 [Ext:sys_cap_info:i64:i64:i64]
+[Ext:sys_clock_ns:i64]
 [Ext:sys_input_poll:i64]
 [Ext:sys_input_inject:i64:i64]
 

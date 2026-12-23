@@ -259,6 +259,52 @@
     [=:bad:[+:bad:[C:r3_eq:ec:100:[+:base:7]]]]
     [X:bad]]]
 
+[F:r3_ai_guest_tls@61:aph:i64:base:i64:bad:i64:i64:
+  [Seq:
+    [=:lenp:[C:ptr_alloc:8]]
+    [=:buf:[C:rt_rdfs_fetch:8:lenp]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[!=:buf:0]:1:0]:1:base]]]
+    [I:[==:buf:0]:[X:bad]:[N:]]
+    [=:ep:[C:sys_ep_create:0]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[>=:ep:0]:1:0]:1:[+:base:1]]]]
+    [I:[<:ep:0]:[X:bad]:[N:]]
+    [=:caps:[C:ptr_alloc:64]]
+    [C:ptr_store64:caps:0:ep]
+    [L:z:i64:1:8:[C:ptr_store64:caps:[*:z:8]:-1]]
+    [=:pid:[C:sys_proc_spawn_elf_caps:buf:[C:ptr_load64:lenp:0]:caps]]
+    [C:ptr_free:caps:64]
+    [=:bad:[+:bad:[C:r3_eq:[I:[>:pid:0]:1:0]:1:[+:base:2]]]]
+    [I:[<=:pid:0]:[X:bad]:[N:]]
+    [=:ip:0]
+    [L:w:i32:0:50:
+      [Seq:
+        [I:[==:ip:0]:[=:ip:[C:sys_ipc_call:ep:0:0]]:[N:]]
+        [L:sp:i32:0:2000:[C:rt_clock_ns]]]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[!=:ip:0]:1:0]:1:[+:base:3]]]]
+    [=:ap:[C:ptr_load64:aph:0]]
+    [C:ptr_store64:ap:492:[+:ep:1]]
+    [C:region_activate:[C:region_id:spa_ai]:0]
+    [=:[.:provider:[M:spa_ai:0]]:2]
+    [=:[.:effort:[M:spa_ai:0]]:1]
+    [=:[.:attach:[M:spa_ai:0]]:0]
+    [=:[.:aibase:[M:spa_strings:0]]:[Ch:\104\116\116\112\115\58\47\47\49\48\46\48\46\50\46\50\58\49\56\52\52\51]]
+    [=:[.:aimodel:[M:spa_strings:0]]:[Ch:\109\111\99\107\45\49]]
+    [=:[.:aiprompt:[M:spa_strings:0]]:[Ch:\83\97\121\32\104\101\108\108\111\32\109\111\99\107]]
+    [=:bad:[+:bad:[C:r3_eq:[C:spa_ai_send:ap]:1:[+:base:4]]]]
+    [C:sys_log_str:[C:str_ptr:[.:aistat:[M:spa_strings:0]]]:[C:spa_ai_slen:[.:aistat:[M:spa_strings:0]]]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[>=:[C:sp_find_lit:[.:airesp:[M:spa_strings:0]]:[Ch:\109\111\99\107]]:0]:1:0]:1:[+:base:5]]]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[C:streq:[.:aistat:[M:spa_strings:0]]:[Ch:\100\111\110\101]]:1:0]:1:[+:base:6]]]]
+    [=:bad:[+:bad:[C:r3_eq:[.:job:[M:spa_ai:0]]:0:[+:base:8]]]]
+    [C:sys_ipc_call:ep:99:0]
+    [=:ec:-1]
+    [L:pw:i32:0:200:
+      [Seq:
+        [I:[==:[C:sys_proc_op:20:pid:0]:2]:[=:pw:200]:[N:]]
+        [L:sp:i32:0:2000:[C:rt_clock_ns]]]]
+    [I:[==:[C:sys_proc_op:20:pid:0]:2]:[=:ec:[C:sys_proc_op:1:pid:0]]:[N:]]
+    [=:bad:[+:bad:[C:r3_eq:ec:100:[+:base:7]]]]
+    [X:bad]]]
+
 [F:r3_theme_stream@50:bad:i64:i64:
   [Seq:
     ; ---- Theme assets: stream RDFS Objects 5/6 into the RAM FS ----
@@ -440,6 +486,7 @@
     [=:bad:[C:r3_present:aph:850:bad]]
     [=:bad:[C:r3_input_check:aph:900:bad]]
     [=:bad:[C:r3_ai_guest:aph:950:bad]]
+    [=:bad:[C:r3_ai_guest_tls:aph:980:bad]]
     [X:bad]]]
 
 [F:r3_tail1@61:root:s:bad:i64:i64:
@@ -608,6 +655,7 @@
         [=:bad:[C:r3_present:aph:870:bad]]
         [=:bad:[C:r3_input_check:aph:920:bad]]
         [=:bad:[C:r3_ai_guest:aph:970:bad]]
+        [=:bad:[C:r3_ai_guest_tls:aph:990:bad]]
     [X:bad]]]
 
 [F:r3_main@63:arg0:i64:arg1:i64:i64:

@@ -2285,3 +2285,43 @@ The inline caret gains a full selection model and history:
   around rich caret repeats single-char ops, editor buffer
   sync after rich edits, synthetic oblique, extended
   charsets, guest HTTPS.
+
+## 60. Slice-5s guest HTTPS: TLS 1.3 transport for the AI panel
+
+Guest AI transport gains HTTPS: `spa_ai_guest_send` branches
+on the `https://` scheme to `ga_https_send`, which imports
+the upstream CosmOS micro10 TLS cores (`tls13_core` +
+`x25519_core`, pulling `bcrypt_core`/`m10_vm`) read-only into
+the Ring-3 TU and adapts `user/tls13_https_cli.ast` (RFC 8446
+handshake verbatim: ClientHello with dynamic SNI from the
+URL host, X25519 key schedule, encrypted flight decrypt to
+ServerFinished, client Finished, then the same HTTP/1.1 POST
+the plain path sends, sealed in <=8 KiB app records and
+received/decrypted to the shared `ga_finish` tail). The
+128 KiB arena is reserved once at the cli's VA/layout;
+transcript/keys live at the cli's kb offsets. `sys_clock_ns`
+added to the Sparta runtime Exts; the duplicate
+`sys_vm_reserve` declaration was deduped the upstream way
+(canonical decl in `m10_vm.ast`, imported by `runtime.ast` —
+the same resolution libcosmos_base documents). Portability
+audit allowlists extended for the micro10 imports and the
+clock Ext; guest_ai avoids `nrt_zero` (strict branch) with
+explicit zero loops.
+
+**Server authentication is not performed** (no certificate
+chain or CertificateVerify validation — matching the
+upstream cli): Finished/transcript integrity still binds
+the channel, but a MITM with its own keypair can
+impersonate the endpoint. Documented in code; revisit if a
+trust-anchor store lands upstream.
+
+- **Verification:** gate phases `r3_ai_guest_tls` (bases
+  980/990, both boots) against `tests/mock_ai_server.py`
+  over TLS with a locally generated self-signed cert
+  (openssl, SAN IP 10.0.2.2) on 18443: send==1, token in
+  airesp, aistat done, job 0, net service reaped exit 100.
+  Full `check.sh` (portability updated), CosmOS two-boot
+  gate.
+- **Debt:** certificate verification/trust anchors,
+  ALPN, session resumption, synthetic oblique, extended
+  charsets, IME inbound E2E.
