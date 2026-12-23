@@ -2380,3 +2380,22 @@ every family (asul: bold/bold/oblique/oblique).
 - **Debt:** designed italics preferrred where they exist
   (Alegreya keeps true italics), certificate verification,
   IME inbound E2E, extended charsets, workspace toggle.
+
+## 63. Slice-5v workspace office/code side toggle
+
+`SpaStrings.side` (0=all, 1=office, 2=code) filters the
+document tree and the doc-view tab strip via
+`spa_side_visible` (office = md/rich kinds, code = .ast
+kind; md counts as office). A "Side: All/Office/Code"
+button (action 85) in the document sidebar cycles the
+filter and rebuilds. Tree windowing still walks the full
+flat tab list (filtered rows are skipped, spacers use
+unfiltered totals — stage-1 simplification); hub cards
+are not filtered yet.
+
+- **Verification:** UI-test section 26 (predicate matrix,
+  button cycle 0->1->2, Code-side tree contains the .ast
+  tab row and not the office tab row), full `check.sh`,
+  live smoke, CosmOS gate.
+- **Debt:** hub card filtering, certificate verification,
+  IME inbound E2E, extended charsets.

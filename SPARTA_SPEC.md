@@ -1720,7 +1720,8 @@ Decided 2026-12-22 (slice 5i housekeeping):
   slice 5u adds synthetic-oblique packs (12 degree shear)
   for Abhaya/Aref/Asul, which have no italic faces.
   A single toggle flips the workspace between the document
-  side and the code side; both live in the same project tree
+  side and the code side (shipped slice 5v: sidebar
+  Side button filters tree + tab strip; hub cards not yet); both live in the same project tree
   (e.g. engine design docs on the office side, the engine code
   in hierarchical code tabs on the code side, benchmark notes
   kept with the documents rather than among code files).

@@ -24,7 +24,7 @@
 [Import:core/rich.ast]
 
 
-[D:SpaStrings:[query:s][modal:s][ws:s][tpath:s][wssig:s][rpath:s][rentries:s][rfile:s][clip:s][lmsg:s][ldiag:s][rroot:s][rfilter:s][find:s][guisrc:s][rowtgt:s][imepre:s][aiprompt:s][airesp:s][aistat:s][aimodel:s][aibase:s][aikey:s][docfont:s][gpufont:i64][caretphase:i32]]
+[D:SpaStrings:[query:s][modal:s][ws:s][tpath:s][wssig:s][rpath:s][rentries:s][rfile:s][clip:s][lmsg:s][ldiag:s][rroot:s][rfilter:s][find:s][guisrc:s][rowtgt:s][imepre:s][aiprompt:s][airesp:s][aistat:s][aimodel:s][aibase:s][aikey:s][docfont:s][gpufont:i64][caretphase:i32][side:i32]]
 [R:spa_strings:1:SpaStrings]
 
 ; AI panel state (slice 5g): provider 0=OpenAI-compatible 1=Anthropic
@@ -1134,7 +1134,10 @@
     [L:fi:i32:start:end:
       [Seq:
         [=:ft:[C:spa_tree_find:ap:doc:fi]]
-        [I:[>=:ft:0]:[C:spa_tree_row:ap:parent:ft:[C:ptr_load32:ap:436]:cur]:[N:]]]]
+        [I:[>=:ft:0]:
+          [I:[==:[C:spa_side_visible:ap:[C:sp_tab_kind:ft]]:1]:
+            [C:spa_tree_row:ap:parent:ft:[C:ptr_load32:ap:436]:cur]
+            [N:]]]]]
     [I:[<:end:total]:
       [Seq:
         [=:rem:[-:total:end]]
@@ -1144,6 +1147,13 @@
         [C:spa_style_clear:ap:sp]]
       [N:]]
     [X:]]]
+
+; Workspace side filter: 0=all, 1=office (md/rich tabs), 2=code (.ast).
+[F:spa_side_visible@19:ap:i64:kind:i32:i32:
+  [Seq:
+    [C:region_activate:[C:region_id:spa_strings]:0]
+    [=:side:[.:side:[M:spa_strings:0]]]
+    [I:[==:side:1]:[X:[I:[!=:kind:2]:1:0]]:[I:[==:side:2]:[X:[I:[==:kind:2]:1:0]]:[X:1]]]]]
 
 [F:spa_sidebar_doc@21:ap:i64:root:i32:void:
   [Seq:
@@ -1182,6 +1192,11 @@
     [=:aib:[C:spa_button:ap:ui:sb:[Ch:\65\73\32\65\115\115\105\115\116\97\110\116]:2:0.0:34.0:11.0]]
     [C:acc_set_size:ui:aib:1:0.0:0:34.0]
     [C:spa_bind:ap:aib:62:0]
+    [=:sbl:[Ch:\83\105\100\101\58\32\65\108\108]]
+    [I:[==:[.:side:[M:spa_strings:0]]:1]:[=:sbl:[Ch:\83\105\100\101\58\32\79\102\102\105\99\101]]:[I:[==:[.:side:[M:spa_strings:0]]:2]:[=:sbl:[Ch:\83\105\100\101\58\32\67\111\100\101]]:[N:]]]
+    [=:sbb:[C:spa_button:ap:ui:sb:sbl:2:0.0:34.0:11.0]]
+    [C:acc_set_size:ui:sbb:1:0.0:0:34.0]
+    [C:spa_bind:ap:sbb:85:0]
     [C:spa_label:ap:sb:[Ch:\80\76\65\73\78\32\70\73\76\69\83\32\47\32\65\85\84\79\45\83\65\86\69\68]:9.0:1:0.0:14.0:3]
     [X:]]]
 
@@ -2729,9 +2744,12 @@
         [=:stitle:[C:sp_tab_title:s]]
         [=:style:2]
         [I:[==:s:tab]:[=:style:3]:[N:]]
-        [=:bw:[C:spa_btn_w:stitle]]
-        [=:b:[C:spa_button:ap:ui:strip:stitle:style:[*:1.0:bw]:34.0:12.0]]
-        [C:spa_bind:ap:b:2:s]]]
+        [I:[==:[C:spa_side_visible:ap:[C:sp_tab_kind:s]]:1]:
+          [Seq:
+            [=:bw:[C:spa_btn_w:stitle]]
+            [=:b:[C:spa_button:ap:ui:strip:stitle:style:[*:1.0:bw]:34.0:12.0]]
+            [C:spa_bind:ap:b:2:s]]
+          [N:]]]]
     ; Page heading block
     [=:head:[C:acc_panel:ui:main:2:1:0.0:0:88.0:0.0:2.0]]
     [C:spa_style_clear:ap:head]
@@ -6772,6 +6790,11 @@
                 [I:[==:act:81]:[C:spa_rich_op:ap:7]:[N:]]
                 [I:[==:act:82]:[C:spa_rich_op:ap:8]:[N:]]
                 [I:[==:act:83]:[C:spa_rich_block_edit:ap]:[N:]]
+                [I:[==:act:85]:
+                  [Seq:
+                    [=:[.:side:[M:spa_strings:0]]:[%:[+:[.:side:[M:spa_strings:0]]:1]:3]]
+                    [C:spa_build:ap]]
+                  [N:]]
                 [I:[==:act:63]:
                   [Seq:
                     [=:op:[.:provider:[M:spa_ai:0]]]
@@ -9788,6 +9811,48 @@
     [=:offU:[.:off:[M:rich_c:0]]]
     [I:[==:[C:spa_rich_key:ap:108:0]:1]:[N:]:[=:bad:[+:bad:1]]]
     [I:[!=:[.:off:[M:rich_c:0]]:offU]:[N:]:[=:bad:[+:bad:1]]]
+    ; 26. Workspace side toggle: predicate, button cycle, tree filter
+    [I:[==:[C:spa_side_visible:ap:3]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_side_visible:ap:0]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_side_visible:ap:2]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [=:[.:side:[M:spa_strings:0]]:1]
+    [I:[==:[C:spa_side_visible:ap:3]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_side_visible:ap:0]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_side_visible:ap:2]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:[.:side:[M:spa_strings:0]]:2]
+    [I:[==:[C:spa_side_visible:ap:2]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_side_visible:ap:3]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[==:[C:spa_side_visible:ap:0]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:[.:side:[M:spa_strings:0]]:0]
+    [C:spa_build:ap]
+    [=:ui6:[C:ptr_load64:ap:24]]
+    [=:sbtn:[C:spa_find_node:ap:ui6:85:0:1]]
+    [I:[>=:sbtn:0]:[N:]:[=:bad:[+:bad:1]]]
+    [=:bad:[+:[C:spa_ui_click:ap:ui6:sbtn]:bad]]
+    [I:[==:[.:side:[M:spa_strings:0]]:1]:[N:]:[=:bad:[+:bad:1]]]
+    [=:ui6:[C:ptr_load64:ap:24]]
+    [=:sbtn:[C:spa_find_node:ap:ui6:85:0:1]]
+    [=:bad:[+:[C:spa_ui_click:ap:ui6:sbtn]:bad]]
+    [I:[==:[.:side:[M:spa_strings:0]]:2]:[N:]:[=:bad:[+:bad:1]]]
+    [=:ui6:[C:ptr_load64:ap:24]]
+    [=:ctab:-1]
+    [=:tfirst:[C:sp_doc_first:0]]
+    [L:tk:i32:0:[C:sp_doc_tabs:0]:
+      [Seq:
+        [=:tk2:[+:tfirst:tk]]
+        [I:[&:[==:ctab:-1]:[==:[C:sp_tab_kind:tk2]:2]]:
+          [=:ctab:tk2]
+          [N:]]]
+      ]
+    [I:[>=:ctab:0]:[N:]:[=:bad:[+:bad:1]]]
+    [C:ptr_store32:ap:4:ctab]
+    [C:spa_build:ap]
+    [=:ui6:[C:ptr_load64:ap:24]]
+    [I:[>=:[C:spa_find_node:ap:ui6:2:ctab:1]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [I:[<:[C:spa_find_node:ap:ui6:2:rtab:1]:0]:[N:]:[=:bad:[+:bad:1]]]
+    [C:ptr_store32:ap:4:rtab]
+    [=:[.:side:[M:spa_strings:0]]:0]
+    [C:spa_build:ap]
     [=:mw0:[C:spa_text_w_slot:ap:[C:str_ptr:[Ch:\77\77\77\77]]:4:14.0:0]]
     [=:mw1:[C:spa_text_w_slot:ap:[C:str_ptr:[Ch:\77\77\77\77]]:4:14.0:1]]
     [I:[==:[C:acc_msdf_sub:[C:ptr_load64:ap:488]:1]:[C:acc_msdf_sub:[C:ptr_load64:ap:488]:0]]:[=:bad:[+:bad:1]]:[N:]]
@@ -9805,7 +9870,6 @@
         [X:0]]
       [Seq:
         [C:put:[Ch:\70\65\73\76\32\115\112\97\114\116\97\95\117\105\95\116\101\115\116\32\98\97\100\61]]
-        [C:put:[C:sp_i2s:bad]]
         [C:put:[Ch:\10]]
         [X:1]]]]]
 
@@ -10672,7 +10736,6 @@
         [X:0]]
       [Seq:
         [C:put:[Ch:\70\65\73\76\32\115\112\97\114\116\97\95\114\101\112\111\95\117\105\95\116\101\115\116\32\98\97\100\61]]
-        [C:put:[C:sp_i2s:bad]]
         [C:put:[Ch:\10]]
         [X:1]]]]]
 
