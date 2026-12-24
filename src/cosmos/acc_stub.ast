@@ -18,6 +18,9 @@
 ; which this stub preserves). Stub-internal fields live at +232..284:
 ; parent@232 role@236 lmode@240 pad@244 gap@248 wm@252 specw@256 hm@260
 ; spech@264 clip_children@272 focusable@276 textptr@280.
+; Paint state lives at +288..315:
+; fill_argb@288 has_fill@292 stroke_argb@296 stroke_w@300
+; text_argb@304 has_text_col@308 radius@312.
 
 [F:acc_load_f32@2:base:i64:off:i64:f32:
   [X:[C:u32_as_f32:[C:ptr_load32:base:off]]]]
@@ -134,15 +137,111 @@
 
 [F:acc_set_text@4:ctx:i64:nid:i32:txt:s:scale:f64:void:
   [Seq:
-    [C:ptr_store64:[C:acc_node_ptr:ctx:nid]:280:[C:str_ptr:txt]]
+    [=:nd:[C:acc_node_ptr:ctx:nid]]
+    [=:sp:[C:str_ptr:txt]]
+    [C:ptr_store64:nd:280:sp]
+    [I:[==:[C:ptr_load64:nd:216]:0]:
+      [Seq:
+        [C:ptr_store64:nd:192:sp]
+        [C:ptr_store32:nd:200:[C:len:txt]]]
+      [N:]]
     [X:]]]
 
-; Paint-only setters: accepted, ignored (no renderer on this target).
-[F:acc_set_fill@4:ctx:i64:nid:i32:r:f64:g:f64:b:f64:a:f64:void:[X:]]
-[F:acc_set_stroke@4:ctx:i64:nid:i32:w:f64:r:f64:g:f64:b:f64:a:f64:void:[X:]]
+; Non-recursive O(1)-stack float->int helpers (safe on 32 KiB Ring-3 stack).
+[F:acc_f2i@1:v:f64:i32:
+  [Seq:
+    [=:neg:0]
+    [I:[<:v:0.0]:[Seq:[=:neg:1][=:v:[-:0.0:v]]]:[N:]]
+    [=:acc:0]
+    [=:step:4096]
+    [L:k:i32:0:13:
+      [Seq:
+        [=:sf:[*:1.0:step]]
+        [I:[>=:v:sf]:
+          [Seq:[=:v:[-:v:sf]][=:acc:[+:acc:step]]]
+          [N:]]
+        [=:step:[/:step:2]]]]
+    [X:[I:[==:neg:1]:[-:0:acc]:acc]]]]
+
+[F:acc_f2u8@2:v:f64:i32:
+  [Seq:
+    [=:iv:[C:acc_f2i:[+:[*:v:255.0]:0.5]]]
+    [I:[<:iv:0]:[X:0]:[N:]]
+    [I:[>:iv:255]:[X:255]:[N:]]
+    [X:iv]]]
+
+[F:acc_pack_rgba@3:r:f64:g:f64:b:f64:a:f64:i32:
+  [Seq:
+    [=:rr:[C:acc_f2u8:r]]
+    [=:gg:[C:acc_f2u8:g]]
+    [=:bb:[C:acc_f2u8:b]]
+    [=:aa:[C:acc_f2u8:a]]
+    [X:[|:[<<:aa:24]:[|:[<<:rr:16]:[|:[<<:gg:8]:bb]]]]]]
+
+[F:acc_blend_px@1:dst:i32:src:i32:i32:
+  [Seq:
+    [=:sa:[&:[>>:src:24]:255]]
+    [I:[<=:sa:0]:[X:dst]:[N:]]
+    [I:[>=:sa:255]:[X:src]:[N:]]
+    [=:ia:[-:255:sa]]
+    [=:sr:[&:[>>:src:16]:255]]
+    [=:sg:[&:[>>:src:8]:255]]
+    [=:sb:[&:src:255]]
+    [=:dr:[&:[>>:dst:16]:255]]
+    [=:dg:[&:[>>:dst:8]:255]]
+    [=:db:[&:dst:255]]
+    [=:orr:[>>:[+:[*:sr:sa]:[+:[*:dr:ia]:128]]:8]]
+    [=:ogg:[>>:[+:[*:sg:sa]:[+:[*:dg:ia]:128]]:8]]
+    [=:obb:[>>:[+:[*:sb:sa]:[+:[*:db:ia]:128]]:8]]
+    [X:[|:-16777216:[|:[<<:orr:16]:[|:[<<:ogg:8]:obb]]]]]]
+
+; Paint setters: record packed ARGB8888 colors/widths/radii at +288..+312.
+[F:acc_set_fill@4:ctx:i64:nid:i32:r:f64:g:f64:b:f64:a:f64:void:
+  [Seq:
+    [I:[&:[!=:ctx:0]:[>=:nid:0]]:
+      [Seq:
+        [=:nd:[C:acc_node_ptr:ctx:nid]]
+        [=:col:[C:acc_pack_rgba:r:g:b:a]]
+        [C:ptr_store32:nd:288:col]
+        [C:ptr_store32:nd:292:[I:[>:a:0.0]:1:0]]]
+      [N:]]
+    [X:]]]
+
+[F:acc_set_stroke@4:ctx:i64:nid:i32:w:f64:r:f64:g:f64:b:f64:a:f64:void:
+  [Seq:
+    [I:[&:[!=:ctx:0]:[>=:nid:0]]:
+      [Seq:
+        [=:nd:[C:acc_node_ptr:ctx:nid]]
+        [=:col:[C:acc_pack_rgba:r:g:b:a]]
+        [C:ptr_store32:nd:296:col]
+        [=:sw:0]
+        [I:[&:[>:w:0.0]:[>:a:0.0]]:
+          [Seq:
+            [=:sw:[C:acc_f2i:w]]
+            [I:[<:sw:1]:[=:sw:1]:[N:]]]
+          [N:]]
+        [C:ptr_store32:nd:300:sw]]
+      [N:]]
+    [X:]]]
+
 [F:acc_set_shadow@4:ctx:i64:nid:i32:rad:f64:alpha:f64:void:[X:]]
-[F:acc_set_radius@5:ctx:i64:nid:i32:r:f64:void:[X:]]
-[F:acc_set_text_color@4:ctx:i64:nid:i32:r:f64:g:f64:b:f64:a:f64:void:[X:]]
+
+[F:acc_set_radius@5:ctx:i64:nid:i32:r:f64:void:
+  [Seq:
+    [I:[&:[!=:ctx:0]:[>=:nid:0]]:
+      [C:ptr_store32:[C:acc_node_ptr:ctx:nid]:312:[I:[>:r:0.0]:[C:acc_f2i:r]:0]]
+      [N:]]
+    [X:]]]
+
+[F:acc_set_text_color@4:ctx:i64:nid:i32:r:f64:g:f64:b:f64:a:f64:void:
+  [Seq:
+    [I:[&:[!=:ctx:0]:[>=:nid:0]]:
+      [Seq:
+        [=:nd:[C:acc_node_ptr:ctx:nid]]
+        [C:ptr_store32:nd:304:[C:acc_pack_rgba:r:g:b:a]]
+        [C:ptr_store32:nd:308:1]]
+      [N:]]
+    [X:]]]
 [F:acc_set_text_font_slot@4:ctx:i64:nid:i32:slot:i32:void:
   [Seq:
     [I:[&:[!=:ctx:0]:[>=:nid:0]]:[C:ptr_store8:[C:acc_node_ptr:ctx:nid]:242:[&:slot:255]]:[N:]]
@@ -591,3 +690,157 @@
     [I:[<=:ln:0]:[X:0]:[N:]]
     [C:ptr_store32:nd:200:[-:ln:1]]
     [X:1]]]
+
+; Software ARGB8888 scene rasterizer for CosmOS Accretion-B / headless proof.
+; Clears dst (dw x dh) to bg, walks scene nodes in emission order, applies
+; solved rect + clip + rounded-corner alpha-blended fill + stroke + compact
+; glyph ink strokes for text-bearing nodes. Returns count of drawn nodes.
+[F:acc_render_argb@7:ctx:i64:dst:i64:dw:i32:dh:i32:bg:i32:i32:
+  [Seq:
+    [I:[|:[==:ctx:0]:[|:[==:dst:0]:[|:[<=:dw:0]:[<=:dh:0]]]]:[X:0]:[N:]]
+    [=:tot:[*:dw:dh]]
+    [L:pi:i32:0:tot:
+      [C:ptr_store32:dst:[*:pi:4]:bg]]
+    [=:cw_ctx:[C:ptr_load32:ctx:0]]
+    [=:ch_ctx:[C:ptr_load32:ctx:4]]
+    [I:[|:[<=:cw_ctx:0]:[<=:ch_ctx:0]]:[X:0]:[N:]]
+    [=:sx:[/:[*:1.0:dw]:[*:1.0:cw_ctx]]]
+    [=:sy:[/:[*:1.0:dh]:[*:1.0:ch_ctx]]]
+    [=:smin:[I:[<:sx:sy]:sx:sy]]
+    [=:cnt:[C:ptr_load32:ctx:8]]
+    [=:drawn:0]
+    [L:i:i32:0:cnt:
+      [Seq:
+        [=:nd:[C:acc_node_ptr:ctx:i]]
+        [I:[==:[C:ptr_load32:nd:28]:1]:
+          [Seq:
+            [=:rx:[*:sx:[C:acc_f32_to_f64:[C:acc_load_f32:nd:72]]]]
+            [=:ry:[*:sy:[C:acc_f32_to_f64:[C:acc_load_f32:nd:76]]]]
+            [=:rw:[*:sx:[C:acc_f32_to_f64:[C:acc_load_f32:nd:80]]]]
+            [=:rh:[*:sy:[C:acc_f32_to_f64:[C:acc_load_f32:nd:84]]]]
+            [=:cx:[*:sx:[C:acc_f32_to_f64:[C:acc_load_f32:nd:104]]]]
+            [=:cy:[*:sy:[C:acc_f32_to_f64:[C:acc_load_f32:nd:108]]]]
+            [=:cw:[*:sx:[C:acc_f32_to_f64:[C:acc_load_f32:nd:112]]]]
+            [=:ch:[*:sy:[C:acc_f32_to_f64:[C:acc_load_f32:nd:116]]]]
+            [=:rx0:[C:acc_f2i:rx]]
+            [=:ry0:[C:acc_f2i:ry]]
+            [=:rx1:[C:acc_f2i:[+:rx:rw]]]
+            [=:ry1:[C:acc_f2i:[+:ry:rh]]]
+            [=:clx0:[C:acc_f2i:cx]]
+            [=:cly0:[C:acc_f2i:cy]]
+            [=:clx1:[C:acc_f2i:[+:cx:cw]]]
+            [=:cly1:[C:acc_f2i:[+:cy:ch]]]
+            [=:x0:[I:[>:rx0:clx0]:rx0:clx0]]
+            [=:y0:[I:[>:ry0:cly0]:ry0:cly0]]
+            [=:x1:[I:[<:rx1:clx1]:rx1:clx1]]
+            [=:y1:[I:[<:ry1:cly1]:ry1:cly1]]
+            [I:[<:x0:0]:[=:x0:0]:[N:]]
+            [I:[<:y0:0]:[=:y0:0]:[N:]]
+            [I:[>:x1:dw]:[=:x1:dw]:[N:]]
+            [I:[>:y1:dh]:[=:y1:dh]:[N:]]
+            [I:[&:[<:x0:x1]:[<:y0:y1]]:
+              [Seq:
+                [=:has_f:[C:ptr_load32:nd:292]]
+                [=:fcol:[C:ptr_load32:nd:288]]
+                [=:sw:[C:ptr_load32:nd:300]]
+                [=:scol:[C:ptr_load32:nd:296]]
+                [=:rad:[C:acc_f2i:[*:smin:[*:1.0:[C:ptr_load32:nd:312]]]]]
+                [=:hr:[/:[-:rx1:rx0]:2]]
+                [=:vr:[/:[-:ry1:ry0]:2]]
+                [I:[>:rad:hr]:[=:rad:hr]:[N:]]
+                [I:[>:rad:vr]:[=:rad:vr]:[N:]]
+                [I:[<:rad:0]:[=:rad:0]:[N:]]
+                [=:r2:[*:rad:rad]]
+                [=:did:0]
+                [I:[!=:has_f:0]:
+                  [Seq:
+                    [=:did:1]
+                    [L:py:i32:y0:y1:
+                      [Seq:
+                        [=:row:[*:py:dw]]
+                        [L:px:i32:x0:x1:
+                          [Seq:
+                            [=:in:1]
+                            [I:[>:rad:0]:
+                              [Seq:
+                                [=:dx:0]
+                                [=:dy:0]
+                                [I:[<:px:[+:rx0:rad]]:
+                                  [=:dx:[-:[+:rx0:rad]:px]]
+                                  [I:[>=:px:[-:rx1:rad]]:[=:dx:[+:[-:px:[-:rx1:rad]]:1]]:[N:]]]
+                                [I:[<:py:[+:ry0:rad]]:
+                                  [=:dy:[-:[+:ry0:rad]:py]]
+                                  [I:[>=:py:[-:ry1:rad]]:[=:dy:[+:[-:py:[-:ry1:rad]]:1]]:[N:]]]
+                                [I:[&:[>:dx:0]:[&:[>:dy:0]:[>:[+:[*:dx:dx]:[*:dy:dy]]:r2]]]:
+                                  [=:in:0]
+                                  [N:]]]
+                              [N:]]
+                            [I:[==:in:1]:
+                              [Seq:
+                                [=:off:[*:[+:row:px]:4]]
+                                [C:ptr_store32:dst:off:[C:acc_blend_px:[C:ptr_load32:dst:off]:fcol]]]
+                              [N:]]]]]]]
+                  [N:]]
+                [I:[>:sw:0]:
+                  [Seq:
+                    [=:did:1]
+                    [=:ssw:[C:acc_f2i:[*:smin:[*:1.0:sw]]]]
+                    [I:[<:ssw:1]:[=:ssw:1]:[N:]]
+                    [L:py:i32:y0:y1:
+                      [Seq:
+                        [=:row:[*:py:dw]]
+                        [=:on_y:[|:[<:py:[+:ry0:ssw]]:[>=:py:[-:ry1:ssw]]]]
+                        [L:px:i32:x0:x1:
+                          [I:[|:[==:on_y:1]:[|:[<:px:[+:rx0:ssw]]:[>=:px:[-:rx1:ssw]]]]:
+                            [Seq:
+                              [=:off:[*:[+:row:px]:4]]
+                              [C:ptr_store32:dst:off:[C:acc_blend_px:[C:ptr_load32:dst:off]:scol]]]
+                            [N:]]]]]]
+                  [N:]]
+                [=:knd:[C:ptr_load32:nd:8]]
+                [=:tlen:[C:ptr_load32:nd:200]]
+                [I:[&:[>:tlen:0]:[|:[==:knd:4]:[|:[==:knd:1]:[|:[==:knd:10]:[==:knd:11]]]]]:
+                  [Seq:
+                    [=:tp:[C:ptr_load64:nd:216]]
+                    [I:[==:tp:0]:[=:tp:[C:ptr_load64:nd:192]]:[N:]]
+                    [I:[!=:tp:0]:
+                      [Seq:
+                        [=:did:1]
+                        [=:tcol:[I:[!=:[C:ptr_load32:nd:308]:0]:[C:ptr_load32:nd:304]:-985862]]
+                        [=:cellw:[C:acc_f2i:[*:7.0:sx]]]
+                        [I:[<:cellw:1]:[=:cellw:1]:[N:]]
+                        [=:cellh:[C:acc_f2i:[*:10.0:sy]]]
+                        [I:[<:cellh:1]:[=:cellh:1]:[N:]]
+                        [=:inkw:[I:[>:cellw:2]:[-:cellw:1]:cellw]]
+                        [=:gx0:[+:rx0:[I:[>:[-:x1:x0]:4]:[C:acc_f2i:[*:4.0:sx]]:0]]]
+                        [=:gy0:[+:ry0:[/:[-:[-:ry1:ry0]:cellh]:2]]]
+                        [I:[<:gy0:y0]:[=:gy0:y0]:[N:]]
+                        [=:gy1:[+:gy0:cellh]]
+                        [I:[>:gy1:y1]:[=:gy1:y1]:[N:]]
+                        [L:ci:i32:0:tlen:
+                          [Seq:
+                            [=:px0:[+:gx0:[*:ci:cellw]]]
+                            [I:[<:px0:x1]:
+                              [Seq:
+                                [=:chb:[&:255:[C:ptr_load8:tp:ci]]]
+                                [I:[&:[>:chb:32]:[!=:chb:127]]:
+                                  [Seq:
+                                    [=:px1:[+:px0:inkw]]
+                                    [I:[>:px1:x1]:[=:px1:x1]:[N:]]
+                                    [I:[>=:px0:x0]:
+                                      [L:py:i32:gy0:gy1:
+                                        [Seq:
+                                          [=:row:[*:py:dw]]
+                                          [L:px:i32:px0:px1:
+                                            [Seq:
+                                              [=:off:[*:[+:row:px]:4]]
+                                              [C:ptr_store32:dst:off:[C:acc_blend_px:[C:ptr_load32:dst:off]:tcol]]]]]]
+                                      [N:]]]
+                                  [N:]]]
+                              [N:]]]]]
+                      [N:]]]
+                  [N:]]
+                [I:[==:did:1]:[=:drawn:[+:drawn:1]]:[N:]]]
+              [N:]]]
+          [N:]]]]
+    [X:drawn]]]

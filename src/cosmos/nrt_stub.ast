@@ -57,7 +57,8 @@
 [F:acc_gpu_set_preview@13:vk_ctx:i64:gpu:i64:fb:i64:w:i32:h:i32:i32:[X:1]]
 [F:acc_gpu_upload@9:gpu:i64:ui:i64:void:[X:]]
 [F:acc_focus_next@3:ctx:i64:i32:[X:[C:ptr_load32:ctx:88]]]
-[F:acc_text_color_explicit@4:ctx:i64:nid:i32:i32:[X:0]]
+[F:acc_text_color_explicit@4:ctx:i64:nid:i32:i32:
+  [X:[I:[&:[!=:ctx:0]:[>=:nid:0]]:[C:ptr_load32:[+:[C:ptr_load64:ctx:16]:[*:nid:320]]:308]:0]]]
 
 ; ---- JIT preview stubs (compiler JIT unavailable in guest) ----
 ; spa_gui_f2i: truncating f64->i32 via accumulator recursion (the real

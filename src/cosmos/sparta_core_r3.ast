@@ -185,20 +185,21 @@
     [=:bad:[+:bad:[C:r3_eq:[C:sys_shm_op:1:sh:sva]:sva:[+:base:6]]]]
     [=:ap:[C:ptr_load64:holder:0]]
     [=:ui:[C:ptr_load64:ap:24]]
-    [L:py:i32:0:64:
-      [L:px:i32:0:64:
-        [Seq:
-          [=:hit:[C:acc_hit_test:ui:[+:[*:px:20.0]:10.0]:[+:[*:py:12.0]:6.0]]]
-          [=:col:[I:[>=:hit:0]:[C:r3_px_color:[C:ptr_load32:[C:acc_node_ptr:ui:hit]:8]]:-15854300]]
-          [C:ptr_store32:sva:[*:[+:[*:py:64]:px]:4]:col]]]]
-    [=:nacc:0]
-    [=:ngls:0]
+    [=:drawn:[C:acc_render_argb:ui:sva:64:64:-15854300]]
+    [=:nonbg:0]
+    [=:c1:0]
+    [=:c2:0]
     [L:pi:i32:0:4096:
       [Seq:
-        [I:[==:[C:ptr_load32:sva:[*:pi:4]]:-11557897]:[=:nacc:[+:nacc:1]]:[N:]]
-        [I:[==:[C:ptr_load32:sva:[*:pi:4]]:-15854300]:[=:ngls:[+:ngls:1]]:[N:]]]]
-    [=:bad:[+:bad:[C:r3_eq:[I:[>:nacc:0]:1:0]:1:[+:base:7]]]]
-    [=:bad:[+:bad:[C:r3_eq:[I:[>:ngls:0]:1:0]:1:[+:base:8]]]]
+        [=:pxc:[C:ptr_load32:sva:[*:pi:4]]]
+        [I:[!=:pxc:-15854300]:
+          [Seq:
+            [=:nonbg:[+:nonbg:1]]
+            [I:[==:c1:0]:[=:c1:pxc]:
+              [I:[&:[==:c2:0]:[!=:pxc:c1]]:[=:c2:pxc]:[N:]]]]
+          [N:]]]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[>:drawn:0]:1:0]:1:[+:base:7]]]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[&:[>:nonbg:0]:[!=:c2:0]]:1:0]:1:[+:base:8]]]]
     [=:pres:[C:sys_ipc_call:ep:3:1]]
     [=:bad:[+:bad:[C:r3_eq:pres:1:[+:base:9]]]]
     [=:bad:[+:bad:[C:r3_eq:[C:sys_ipc_call:ep:4:0]:1:[+:base:10]]]]
