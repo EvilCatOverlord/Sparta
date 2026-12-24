@@ -4602,9 +4602,72 @@
     [I:[==:last:0]:[X:[Ch:47]]:[N:]]
     [X:[C:sub:path:0:last]]]]
 
+; Stage all `.ast` subtabs of the active document into `vdir` using live
+; editor text for the active edited tab and in-memory `sp_tab_body` for
+; sibling tabs so cross-tab imports reflect unsaved edits without touching disk.
+[F:spa_vmod_stage@16:ap:i64:vdir:s:i32:
+  [Seq:
+    [C:mkdir:vdir:493]
+    [=:doc:[C:ptr_load32:ap:0]]
+    [=:act:[C:ptr_load32:ap:4]]
+    [=:ed:[C:ptr_load32:ap:124]]
+    [=:ep:[C:ptr_load64:ap:128]]
+    [=:first:[C:sp_doc_first:doc]]
+    [=:nt:[C:sp_doc_tabs:doc]]
+    [L:i:i32:0:nt:
+      [Seq:
+        [=:t:[+:first:i]]
+        [I:[==:[C:sp_tab_kind:t]:2]:
+          [Seq:
+            [=:body:[I:[&:[==:t:act]:[!=:ed:0]]:[C:ed_text:ep]:[C:sp_tab_body:t]]]
+            [=:fp:[C:sp_join:vdir:[C:sp_tab_file:t]]]
+            [=:fd:[C:bopen:fp]]
+            [I:[!=:fd:0]:
+              [Seq:
+                [I:[>:[C:len:body]:0]:[C:bwrite_buf:fd:[C:str_ptr:body]:[C:len:body]]:[N:]]
+                [C:bclose:fd]]
+              [N:]]]
+          [N:]]]]
+    [X:1]]]
+
+[F:spa_vmod_clear@16:vdir:s:void:
+  [Seq:
+    [I:[<:[C:stat_mode:vdir:0]:0]:[X:]:[N:]]
+    [=:cap:64]
+    [=:arr:[C:ptr_alloc:[*:cap:8]]]
+    [=:n:0]
+    [=:done:0]
+    [L:k:i32:0:1000000:
+      [I:[==:done:0]:
+        [Seq:
+          [=:nm:[C:dirent:vdir:k]]
+          [I:[<=:[C:len:nm]:0]:
+            [=:done:1]
+            [I:[!=:[C:byte:nm:0]:46]:
+              [Seq:
+                [I:[>=:n:cap]:
+                  [Seq:
+                    [=:ncap:[*:cap:2]]
+                    [=:narr:[C:ptr_alloc:[*:ncap:8]]]
+                    [L:ci:i32:0:n:
+                      [C:ptr_store64:narr:[*:ci:8]:[C:ptr_load64:arr:[*:ci:8]]]]
+                    [C:ptr_free:arr:[*:cap:8]]
+                    [=:arr:narr]
+                    [=:cap:ncap]]
+                  [N:]]
+                [C:ptr_store64:arr:[*:n:8]:[C:str_ptr:nm]]
+                [=:n:[+:n:1]]]
+              [N:]]]]]]
+    [L:i:i32:0:n:
+      [C:unlink:[C:sp_join:vdir:[C:sp_as_str:[C:ptr_load64:arr:[*:i:8]]]]]]
+    [C:ptr_free:arr:[*:cap:8]]
+    [C:rmdir:vdir]
+    [X:]]]
+
 ; Pending debounce and in-flight background checks are superseded.
 ; Runs the fork-isolated in-process Asterism front-end against live editor
-; text (when editing) and resolves imports relative to the doc/repo folder.
+; text (when editing) and resolves imports relative to the virtual module
+; overlay (document mode) or repo folder.
 [F:spa_compile_check@19:ap:i64:void:
   [Seq:
     [=:mode:[C:ptr_load32:ap:8]]
@@ -4632,10 +4695,20 @@
         [N:]]]
     [I:[==:tgt:-1]:[X:]:[N:]]
     [C:spa_compile_cancel:ap]
-    [=:code:[I:[!=:[C:ptr_load32:ap:124]:0]:[C:ed_text:[C:ptr_load64:ap:128]]:[C:readfile:src]]]
+    [=:code:[I:[!=:[C:ptr_load32:ap:124]:0]:[C:ed_text:[C:ptr_load64:ap:128]]:[I:[==:mode:1]:[C:sp_tab_body:tgt]:[C:readfile:src]]]]
     [=:tag:[C:sp_i2s:[C:spa_pid_tag]]]
+    [=:vdir:[Ch:]]
+    [I:[==:mode:1]:
+      [Seq:
+        [=:vdir:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\118\109\111\100\95]:tag]]
+        [C:spa_vmod_clear:vdir]
+        [C:spa_vmod_stage:ap:vdir]
+        [=:base_dir:vdir]
+        [=:src:[C:sp_join:vdir:[C:sp_tab_file:tgt]]]]
+      [N:]]
     [=:log:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95]:[C:cat:tag:[Ch:\46\108\111\103]]]]
     [=:rc:[C:spa_jit_check_src:code:src:base_dir:log]]
+    [I:[>:[C:len:vdir]:0]:[C:spa_vmod_clear:vdir]:[N:]]
     [I:[!=:rc:0]:
       [Seq:
         [C:ptr_store32:ap:160:tgt]
@@ -4678,8 +4751,17 @@
             [N:]]]
         [N:]]]
     [I:[==:tgt:-1]:[X:0]:[N:]]
-    [=:code:[I:[!=:[C:ptr_load32:ap:124]:0]:[C:ed_text:[C:ptr_load64:ap:128]]:[C:readfile:src]]]
+    [=:code:[I:[!=:[C:ptr_load32:ap:124]:0]:[C:ed_text:[C:ptr_load64:ap:128]]:[I:[==:mode:1]:[C:sp_tab_body:tgt]:[C:readfile:src]]]]
     [=:tag:[C:sp_i2s:[C:spa_pid_tag]]]
+    [=:jvdir:[Ch:]]
+    [I:[==:mode:1]:
+      [Seq:
+        [=:jvdir:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95\118\109\111\100\95]:tag]]
+        [C:spa_vmod_clear:jvdir]
+        [C:spa_vmod_stage:ap:jvdir]
+        [=:base_dir:jvdir]
+        [=:src:[C:sp_join:jvdir:[C:sp_tab_file:tgt]]]]
+      [N:]]
     [=:log:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95]:[C:cat:tag:[Ch:\46\108\111\103]]]]
     [=:done:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95]:[C:cat:tag:[Ch:\46\100\111\110\101]]]]
     [C:spa_rm:log:log:done]
@@ -4690,6 +4772,7 @@
         [C:ptr_store32:ap:184:[C:ptr_load32:ap:176]]
         [X:0]]
       [Seq:
+        [I:[>:[C:len:jvdir]:0]:[C:spa_vmod_clear:jvdir]:[N:]]
         [C:ptr_store32:ap:160:tgt]
         [C:ptr_store32:ap:164:3]
         [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\117\110\97\98\108\101\32\116\111\32\115\116\97\114\116\32\99\111\109\112\105\108\101\114\32\112\114\111\99\101\115\115]]
@@ -4709,10 +4792,12 @@
         [=:log:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95]:[C:cat:tag:[Ch:\46\108\111\103]]]]
         [=:outb:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95]:[C:cat:tag:[Ch:\46\111\117\116]]]]
         [=:done:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95]:[C:cat:tag:[Ch:\46\100\111\110\101]]]]
+        [=:jvdir:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95\118\109\111\100\95]:tag]]
         [I:[>=:[C:stat_mode:done:0]:0]:
           [Seq:
             [=:lt:[C:readfile:log]]
             [C:spa_rm:log:outb:done]
+            [C:spa_vmod_clear:jvdir]
             [=:jg:[C:ptr_load32:ap:184]]
             [C:ptr_store32:ap:180:-1]
             [=:match:0]
@@ -4763,8 +4848,12 @@
     [=:jlog:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95]:[C:cat:tag:[Ch:\46\108\111\103]]]]
     [=:jout:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95]:[C:cat:tag:[Ch:\46\111\117\116]]]]
     [=:jdone:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95]:[C:cat:tag:[Ch:\46\100\111\110\101]]]]
+    [=:svdir:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\118\109\111\100\95]:tag]]
+    [=:jvdir:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95\118\109\111\100\95]:tag]]
     [C:spa_rm:slog:sout:sout]
     [C:spa_rm:jlog:jout:jdone]
+    [C:spa_vmod_clear:svdir]
+    [C:spa_vmod_clear:jvdir]
     [X:]]]
 
 ; Render up to six compiler diagnostic rows for the checked tab.

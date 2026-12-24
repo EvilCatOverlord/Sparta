@@ -755,6 +755,18 @@
         [I:[<:di:0]:[C:sp_clear_err]:[N:]]]
       [N:]]]]
 
+[F:sp_str_lt@2:a:s:b:s:i32:
+  [Seq:
+    [=:na:[C:len:a]]
+    [=:nb:[C:len:b]]
+    [=:lim:[I:[<:na:nb]:na:nb]]
+    [L:i:i32:0:lim:
+      [Seq:
+        [=:ca:[C:byte:a:i]]
+        [=:cb:[C:byte:b:i]]
+        [I:[!=:ca:cb]:[X:[I:[<:ca:cb]:1:0]]:[N:]]]]
+    [X:[I:[<:na:nb]:1:0]]]]
+
 [F:sp_load_workspace@12:root:s:i32:
   [Seq:
     [C:sp_reset]
@@ -762,6 +774,9 @@
     [I:[>=:[C:stat_mode:root_man:0]:0]:
       [X:[I:[>=:[C:sp_load_doc:root]:0]:1:0]]
       [N:]]
+    [=:cap:64]
+    [=:arr:[C:ptr_alloc:[*:cap:8]]]
+    [=:n:0]
     [=:done:0]
     [L:k:i32:0:1000000:
       [I:[==:done:0]:
@@ -773,8 +788,39 @@
               [=:p:[C:sp_join:root:nm]]
               [I:[!=:[C:byte:nm:0]:46]:
                 [I:[==:[&:[C:stat_mode:p:0]:61440]:16384]:
-                  [C:sp_try_doc:p]
+                  [Seq:
+                    [I:[>=:n:cap]:
+                      [Seq:
+                        [=:ncap:[*:cap:2]]
+                        [=:narr:[C:ptr_alloc:[*:ncap:8]]]
+                        [L:ci:i32:0:n:
+                          [C:ptr_store64:narr:[*:ci:8]:[C:ptr_load64:arr:[*:ci:8]]]]
+                        [C:ptr_free:arr:[*:cap:8]]
+                        [=:arr:narr]
+                        [=:cap:ncap]]
+                      [N:]]
+                    [C:ptr_store64:arr:[*:n:8]:[C:str_ptr:nm]]
+                    [=:n:[+:n:1]]]
                   [N:]]]]]]]]
+    [L:i:i32:1:n:
+      [Seq:
+        [=:key:[C:sp_as_str:[C:ptr_load64:arr:[*:i:8]]]]
+        [=:j:[-:i:1]]
+        [=:mv:1]
+        [L:s:i32:0:i:
+          [I:[&:[==:mv:1]:[>=:j:0]]:
+            [Seq:
+              [=:cur:[C:sp_as_str:[C:ptr_load64:arr:[*:j:8]]]]
+              [I:[C:sp_str_lt:key:cur]:
+                [Seq:
+                  [C:ptr_store64:arr:[*:[+:j:1]:8]:[C:str_ptr:cur]]
+                  [=:j:[-:j:1]]]
+                [=:mv:0]]]
+            [N:]]]
+        [C:ptr_store64:arr:[*:[+:j:1]:8]:[C:str_ptr:key]]]]
+    [L:i:i32:0:n:
+      [C:sp_try_doc:[C:sp_join:root:[C:sp_as_str:[C:ptr_load64:arr:[*:i:8]]]]]]
+    [C:ptr_free:arr:[*:cap:8]]
     [X:[.:ndocs:[M:sp_state:0]]]]]
 [F:sp_create_doc@11:root:s:slug:s:title:s:i32:
   [Seq:
