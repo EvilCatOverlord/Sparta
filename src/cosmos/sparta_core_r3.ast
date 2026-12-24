@@ -14,6 +14,7 @@
 [Import:guest_ai.ast]
 [Import:../../deps/accretion/src/theme_core.ast]
 [Import:../app_core.ast]
+[Import:guest_session.ast]
 [Import:../core/editor.ast]
 [Import:../core/search.ast]
 [Import:../core/asterism_check.ast]
@@ -647,6 +648,79 @@
         [=:bad:[+:bad:[C:r3_eq:[I:[>=:[C:rt_job_svc_stop]:0]:1:0]:1:758]]]
     [X:bad]]]
 
+[F:r3_session_client@61:holder:i64:base:i64:bad:i64:i64:
+  [Seq:
+    [=:lenp:[C:ptr_alloc:8]]
+    [=:buf:[C:rt_rdfs_fetch:9:lenp]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[!=:buf:0]:1:0]:1:base]]]
+    [I:[==:buf:0]:[X:bad]:[N:]]
+    [=:ep:[C:sys_ep_create:0]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[>=:ep:0]:1:0]:1:[+:base:1]]]]
+    [I:[<:ep:0]:[X:bad]:[N:]]
+    [=:caps:[C:ptr_alloc:64]]
+    [C:ptr_store64:caps:0:ep]
+    [L:z:i64:1:8:[C:ptr_store64:caps:[*:z:8]:-1]]
+    [=:pid:[C:sys_proc_spawn_elf_caps:buf:[C:ptr_load64:lenp:0]:caps]]
+    [C:ptr_free:caps:64]
+    [=:bad:[+:bad:[C:r3_eq:[I:[>:pid:0]:1:0]:1:[+:base:2]]]]
+    [I:[<=:pid:0]:[X:bad]:[N:]]
+    [=:sva:550577897472] ; 0x80_3100_0000 (256x256x32bpp = 64 pages)
+    [=:sh:[C:spa_session_attach:ep:1:64:sva]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[>=:sh:0]:1:0]:1:[+:base:3]]]]
+    [I:[<:sh:0]:
+      [Seq:
+        [C:sys_ipc_call:ep:15:0]
+        [C:sys_proc_op:1:pid:0]
+        [X:bad]]
+      [N:]]
+    [=:ap:[C:ptr_load64:holder:0]]
+    [C:ptr_store32:ap:8:0]
+    [C:ptr_store32:ap:124:0]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:d1:[C:spa_session_present:ep:1:ui:sva:256:256:-15854300:1]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[>:d1:10]:1:0]:1:[+:base:4]]]]
+    [=:bad:[+:bad:[C:r3_eq:[C:sys_ipc_call:ep:262:0]:1:[+:base:5]]]]
+    [=:nonbg1:0]
+    [=:chk1:0]
+    [L:pi:i32:0:65536:
+      [Seq:
+        [=:pxc:[C:ptr_load32:sva:[*:pi:4]]]
+        [I:[!=:pxc:-15854300]:[=:nonbg1:[+:nonbg1:1]]:[N:]]
+        [=:chk1:[+:[*:chk1:31]:pxc]]]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[&:[>:nonbg1:200]:[!=:chk1:0]]:1:0]:1:[+:base:6]]]]
+    ; Open doc 0, enter editor, route evdev key 'a' (30) via session_srv.
+    [=:card:[C:spa_find_node:ap:ui:1:0:1]]
+    [I:[>=:card:0]:[C:spa_ui_click:ap:ui:card]:[N:]]
+    [C:spa_build:ap]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:edbtn:[C:spa_find_node:ap:ui:5:0:1]]
+    [I:[>=:edbtn:0]:[C:spa_ui_click:ap:ui:edbtn]:[N:]]
+    [C:spa_build:ap]
+    [=:bp:[C:ptr_load64:ap:128]]
+    [=:len0:[C:ptr_load32:bp:0]]
+    [C:sys_ipc_call:ep:264:30] ; ROUTE_INPUT slot 1 key 'a' (30)
+    [=:kr:[C:spa_session_poll_key:ep:1:ap]]
+    [=:bad:[+:bad:[C:r3_eq:kr:1:[+:base:7]]]]
+    [=:bad:[+:bad:[C:r3_eq:[C:ptr_load32:bp:0]:[+:len0:1]:[+:base:8]]]]
+    [=:ui:[C:ptr_load64:ap:24]]
+    [=:d2:[C:spa_session_present:ep:1:ui:sva:256:256:-15854300:2]]
+    [=:bad:[+:bad:[C:r3_eq:[C:sys_ipc_call:ep:262:0]:2:[+:base:9]]]]
+    [=:chk2:0]
+    [L:pi:i32:0:65536:
+      [=:chk2:[+:[*:chk2:31]:[C:ptr_load32:sva:[*:pi:4]]]]]
+    [=:bad:[+:bad:[C:r3_eq:[I:[!=:chk2:chk1]:1:0]:1:[+:base:10]]]]
+    [C:spa_session_detach:sh:sva]
+    [C:sys_ipc_call:ep:15:0]
+    [=:ec:-1]
+    [L:pw:i32:0:200:
+      [Seq:
+        [I:[==:[C:sys_proc_op:20:pid:0]:2]:[=:pw:200]:[N:]]
+        [L:sp:i32:0:2000:[C:rt_clock_ns]]]]
+    [I:[==:[C:sys_proc_op:20:pid:0]:2]:[=:ec:[C:sys_proc_op:1:pid:0]]:[N:]]
+    [=:bad:[+:bad:[C:r3_eq:ec:0:[+:base:11]]]]
+    [X:bad]]]
+
 [F:r3_phase2b@62:root:s:bad:i64:i64:
   [Seq:
         [=:aph:[C:ptr_alloc:16]]
@@ -655,6 +729,7 @@
         [=:bad:[C:r3_theme_check:820:bad]]
         [=:bad:[C:r3_present:aph:870:bad]]
         [=:bad:[C:r3_input_check:aph:920:bad]]
+        [=:bad:[C:r3_session_client:aph:1010:bad]]
         [=:bad:[C:r3_ai_guest:aph:970:bad]]
         [=:bad:[C:r3_ai_guest_tls:aph:990:bad]]
     [X:bad]]]

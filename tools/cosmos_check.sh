@@ -106,12 +106,19 @@ ld -T "$COSMOS/user/user.ld" -nostdlib -z max-page-size=0x1000 \
   -o "$OUT/net_stack_srv.elf" \
   "$OUT/crt0_r3.o" "$OUT/rdfs_rt.o" "$OUT/net_stack_srv.o"
 
+# 2e. Build the CosmOS session_srv ELF (Object 9; the gate spawns it
+#     for the standalone Accretion-B SHM window client phase).
+"$CC" "$COSMOS/accretion_b/session_srv.ast" "$OUT/session_srv.o" --emit-ring0-object
+ld -T "$COSMOS/user/user.ld" -nostdlib -z max-page-size=0x1000 \
+  -o "$OUT/session_srv.elf" \
+  "$OUT/crt0_r3.o" "$OUT/rdfs_rt.o" "$OUT/session_srv.o"
+
 # 3. Build an RDFS v2 NVMe image with the ELF as Object 2 (the -nvbt target),
 #    a 4096-byte zero blob as Object 3 (Sparta persistence snapshot), and
 #    the check-job service ELF as Object 4.
 "$CC" "$COSMOS/rdfs_v2/mkrdfs.ast" "$OUT/mkrdfs"
 truncate -s 4096 "$OUT/sparta_store.bin"
-"$OUT/mkrdfs" "$OUT/sparta_boot.img" 4096 "$OUT/sparta_core.elf" "$OUT/sparta_store.bin" "$OUT/sparta_check_svc.elf" "$ROOT/deps/accretion/bin/themes/dark.m10theme" "$ROOT/deps/accretion/bin/themes/light.m10theme" "$OUT/gpu_srv.elf" "$OUT/net_stack_srv.elf"
+"$OUT/mkrdfs" "$OUT/sparta_boot.img" 4096 "$OUT/sparta_core.elf" "$OUT/sparta_store.bin" "$OUT/sparta_check_svc.elf" "$ROOT/deps/accretion/bin/themes/dark.m10theme" "$ROOT/deps/accretion/bin/themes/light.m10theme" "$OUT/gpu_srv.elf" "$OUT/net_stack_srv.elf" "$OUT/session_srv.elf"
 
 # 4. Boot the existing CosmOS kernel in -nvbt mode (kernel filename marker).
 cp "$KERNEL" "$OUT/kernel-nvbt.elf"
