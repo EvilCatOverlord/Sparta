@@ -131,6 +131,73 @@
     [I:[==:w:0]:[X:0]:[X:-1]]
   ]]
 
+; Fork-isolated check-only front-end of the Asterism compiler. Runs against
+; in-memory `src` while resolving `[Import:...]` relative to `base_dir`
+; (pseudo-repo cross-tab diagnostics without spawning /bin/sh asterism-s2).
+; Always exits inside the child; writes compiler stderr + __SPARTA_EXIT:<n>.
+[F:spa_jit_check_body@16:src:s:path:s:base_dir:s:out:s:done:s:void:
+  [Seq:
+    [=:h:[C:bopen:out]]
+    [I:[==:h:0]:[C:exit:126]:[N:]]
+    [C:dup2:h:2]
+    [C:arena_reset]
+    [C:bytes_reset]
+    [C:elf_reset]
+    [C:air_reset]
+    [C:diag_reset]
+    [C:diag_set_file:path]
+    [C:diag_set_phase:parse]
+    [C:parser_parse:src]
+    [C:parser_mark_visited:path]
+    [C:parser_set_root_source:base_dir]
+    [C:diag_set_phase:import]
+    [C:parser_resolve_imports:base_dir]
+    [C:diag_set_phase:expand]
+    [C:expand_all]
+    [C:parser_build_index]
+    [C:diag_set_phase:check]
+    [=:checked:[C:checker_run]]
+    [I:[&:[!=:checked:0]:[==:[C:diag_errors]:0]]:
+      [C:spa_jit_write_all:h:[Ch:95\95\83\80\65\82\84\65\95\69\88\73\84\58\48\10]]
+      [Seq:
+        [C:spa_jit_write_all:h:[Ch:91\69\82\82\58\67\72\69\67\75\95\70\65\73\76\69\68\93\10]]
+        [C:spa_jit_write_all:h:[Ch:95\95\83\80\65\82\84\65\95\69\88\73\84\58\49\10]]]]
+    [C:bclose:h]
+    [I:[>:[C:len:done]:0]:
+      [Seq:
+        [=:dh:[C:bopen:done]]
+        [I:[!=:dh:0]:
+          [Seq:
+            [C:spa_jit_write_all:dh:[Ch:49\10]]
+            [C:bclose:dh]]
+          [N:]]]
+      [N:]]
+    [C:exit:0]
+    [X:]]]
+
+[F:spa_jit_check_src@17:src:s:path:s:base_dir:s:out:s:i32:
+  [Seq:
+    [=:pid:[C:fork]]
+    [I:[<:pid:0]:[X:-1]:[N:]]
+    [I:[==:pid:0]:[C:spa_jit_check_body:src:path:base_dir:out:[Ch:]]:[N:]]
+    [=:w:[C:wait_status:pid]]
+    [I:[==:w:0]:[X:0]:[X:-1]]]]
+
+; Double-fork so the caller reaps the outer shell-less child immediately
+; (zero zombies) while the worker writes `out` then `done` asynchronously.
+[F:spa_jit_check_start@17:src:s:path:s:base_dir:s:out:s:done:s:i32:
+  [Seq:
+    [=:pid:[C:fork]]
+    [I:[<:pid:0]:[X:-1]:[N:]]
+    [I:[==:pid:0]:
+      [Seq:
+        [=:wp:[C:fork]]
+        [I:[==:wp:0]:[C:spa_jit_check_body:src:path:base_dir:out:done]:[N:]]
+        [I:[<:wp:0]:[C:exit:1]:[C:exit:0]]]
+      [N:]]
+    [=:w:[C:wait_status:pid]]
+    [I:[==:w:0]:[X:0]:[X:-1]]]]
+
 ; Write the minimal pv_frame demo program (red frame, green frames,
 ; exit on frame 3) to path. Used by ui-test scenario 16 and --shot gui.
 [F:spa_gui_write_fixture@3:path:s:i32:

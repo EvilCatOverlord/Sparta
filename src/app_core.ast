@@ -4592,19 +4592,33 @@
     [X:]]]
 
 ; Run asterism-s2 synchronously now (Check button / Preview / code-tab open).
+[F:spa_dirname@6:path:s:s:
+  [Seq:
+    [=:last:-1]
+    [=:n:[C:len:path]]
+    [L:i:i32:0:n:
+      [I:[==:[C:byte:path:i]:47]:[=:last:i]:[N:]]]
+    [I:[<:last:0]:[X:[Ch:46]]:[N:]]
+    [I:[==:last:0]:[X:[Ch:47]]:[N:]]
+    [X:[C:sub:path:0:last]]]]
+
 ; Pending debounce and in-flight background checks are superseded.
+; Runs the fork-isolated in-process Asterism front-end against live editor
+; text (when editing) and resolves imports relative to the doc/repo folder.
 [F:spa_compile_check@19:ap:i64:void:
   [Seq:
     [=:mode:[C:ptr_load32:ap:8]]
     [=:tgt:-1]
     [=:src:[Ch:]]
+    [=:base_dir:[Ch:46]]
     [I:[==:mode:2]:
       [Seq:
         [=:rf0:[.:rfile:[M:spa_strings:0]]]
         [I:[&:[>:[C:len:rf0]:0]:[C:spa_repo_ast:ap]]:
           [Seq:
             [=:tgt:-2]
-            [=:src:rf0]]
+            [=:src:rf0]
+            [=:base_dir:[C:spa_dirname:rf0]]]
           [N:]]]
       [I:[==:mode:1]:
         [Seq:
@@ -4612,54 +4626,46 @@
           [I:[==:[C:sp_tab_kind:tab]:2]:
             [Seq:
               [=:tgt:tab]
-              [=:src:[C:sp_join:[C:sp_doc_folder:[C:ptr_load32:ap:0]]:[C:sp_tab_file:tab]]]]
+              [=:base_dir:[C:sp_doc_folder:[C:ptr_load32:ap:0]]]
+              [=:src:[C:sp_join:base_dir:[C:sp_tab_file:tab]]]]
             [N:]]]
         [N:]]]
     [I:[==:tgt:-1]:[X:]:[N:]]
     [C:spa_compile_cancel:ap]
-    [=:cc:[Ch:\100\101\112\115\47\97\115\116\101\114\105\115\109\47\98\105\110\47\97\115\116\101\114\105\115\109\45\115\50]]
-    [I:[<:[C:stat_mode:cc:0]:0]:
-      [Seq:
-        [C:ptr_store32:ap:160:tgt]
-        [C:ptr_store32:ap:164:3]
-        [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\99\111\109\112\105\108\101\114\32\98\105\110\97\114\121\32\110\111\116\32\102\111\117\110\100]]
-        [=:[.:ldiag:[M:spa_strings:0]]:[Ch:\99\111\109\112\105\108\101\114\32\98\105\110\97\114\121\32\110\111\116\32\102\111\117\110\100]]
-        [X:]]]
+    [=:code:[I:[!=:[C:ptr_load32:ap:124]:0]:[C:ed_text:[C:ptr_load64:ap:128]]:[C:readfile:src]]]
     [=:tag:[C:sp_i2s:[C:spa_pid_tag]]]
     [=:log:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95]:[C:cat:tag:[Ch:\46\108\111\103]]]]
-    [=:outb:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95]:[C:cat:tag:[Ch:\46\111\117\116]]]]
-    [=:cmd:[C:cat:[C:spa_shq:cc]:[C:cat:[Ch:\32]:[C:cat:[C:spa_shq:src]:[C:cat:[Ch:\32]:[C:cat:[C:spa_shq:outb]:[C:cat:[Ch:\32\62\47\100\101\118\47\110\117\108\108\32\50\62\32]:[C:cat:[C:spa_shq:log]:[C:cat:[Ch:\59\32\101\99\104\111\32\95\95\83\80\65\82\84\65\95\69\88\73\84\58\36\63\32\62\62\32]:[C:spa_shq:log]]]]]]]]]]
-    [=:av:[C:cat:[Ch:\115\104]:[C:cat:[C:chr:1]:[C:cat:[Ch:\45\99]:[C:cat:[C:chr:1]:cmd]]]]]
-    [=:pid:[C:proc_spawn:[Ch:\47\98\105\110\47\115\104]:av:[Ch:]]]
-    [I:[>:pid:0]:
-      [N:]
+    [=:rc:[C:spa_jit_check_src:code:src:base_dir:log]]
+    [I:[!=:rc:0]:
       [Seq:
         [C:ptr_store32:ap:160:tgt]
         [C:ptr_store32:ap:164:3]
         [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\117\110\97\98\108\101\32\116\111\32\115\116\97\114\116\32\99\111\109\112\105\108\101\114\32\112\114\111\99\101\115\115]]
         [=:[.:ldiag:[M:spa_strings:0]]:[Ch:\117\110\97\98\108\101\32\116\111\32\115\116\97\114\116\32\99\111\109\112\105\108\101\114\32\112\114\111\99\101\115\115]]
-        [C:spa_rm:log:outb:outb]
-        [X:]]]
-    [C:wait_status:pid]
+        [C:spa_rm:log:log:log]
+        [X:]]
+      [N:]]
     [=:lt:[C:readfile:log]]
-    [C:spa_rm:log:outb:outb]
+    [C:spa_rm:log:log:log]
     [C:spa_compile_apply:ap:tgt:lt]
     [X:]]]
 
-; Background check for idle edits: spawn a detached subshell, reap the short
-; outer shell immediately, and watch for its `.done` marker from the frame tick.
-[F:spa_compile_start_job@17:ap:i64:i32:
+; Background check for idle edits: double-forked in-process Asterism front-end
+; writing compiler diagnostics to `.log` and then `.done` for the frame tick.
+[F:spa_compile_start_job@18:ap:i64:i32:
   [Seq:
     [=:mode:[C:ptr_load32:ap:8]]
     [=:tgt:-1]
     [=:src:[Ch:]]
+    [=:base_dir:[Ch:46]]
     [I:[==:mode:2]:
       [Seq:
         [=:rf0:[.:rfile:[M:spa_strings:0]]]
         [I:[&:[>:[C:len:rf0]:0]:[C:spa_repo_ast:ap]]:
           [Seq:
             [=:tgt:-2]
-            [=:src:rf0]]
+            [=:src:rf0]
+            [=:base_dir:[C:spa_dirname:rf0]]]
           [N:]]]
       [I:[==:mode:1]:
         [Seq:
@@ -4667,29 +4673,19 @@
           [I:[==:[C:sp_tab_kind:tab0]:2]:
             [Seq:
               [=:tgt:tab0]
-              [=:src:[C:sp_join:[C:sp_doc_folder:[C:ptr_load32:ap:0]]:[C:sp_tab_file:tab0]]]]
+              [=:base_dir:[C:sp_doc_folder:[C:ptr_load32:ap:0]]]
+              [=:src:[C:sp_join:base_dir:[C:sp_tab_file:tab0]]]]
             [N:]]]
         [N:]]]
     [I:[==:tgt:-1]:[X:0]:[N:]]
-    [=:cc:[Ch:\100\101\112\115\47\97\115\116\101\114\105\115\109\47\98\105\110\47\97\115\116\101\114\105\115\109\45\115\50]]
-    [I:[<:[C:stat_mode:cc:0]:0]:
-      [Seq:
-        [C:ptr_store32:ap:160:tgt]
-        [C:ptr_store32:ap:164:3]
-        [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\99\111\109\112\105\108\101\114\32\98\105\110\97\114\121\32\110\111\116\32\102\111\117\110\100]]
-        [=:[.:ldiag:[M:spa_strings:0]]:[Ch:\99\111\109\112\105\108\101\114\32\98\105\110\97\114\121\32\110\111\116\32\102\111\117\110\100]]
-        [X:1]]]
+    [=:code:[I:[!=:[C:ptr_load32:ap:124]:0]:[C:ed_text:[C:ptr_load64:ap:128]]:[C:readfile:src]]]
     [=:tag:[C:sp_i2s:[C:spa_pid_tag]]]
     [=:log:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95]:[C:cat:tag:[Ch:\46\108\111\103]]]]
-    [=:outb:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95]:[C:cat:tag:[Ch:\46\111\117\116]]]]
     [=:done:[C:cat:[Ch:\47\116\109\112\47\115\112\97\114\116\97\95\99\99\95\106\111\98\95]:[C:cat:tag:[Ch:\46\100\111\110\101]]]]
-    [C:spa_rm:log:outb:done]
-    [=:cmd:[C:cat:[Ch:\40\32]:[C:cat:[C:spa_shq:cc]:[C:cat:[Ch:\32]:[C:cat:[C:spa_shq:src]:[C:cat:[Ch:\32]:[C:cat:[C:spa_shq:outb]:[C:cat:[Ch:\32\62\47\100\101\118\47\110\117\108\108\32\50\62\32]:[C:cat:[C:spa_shq:log]:[C:cat:[Ch:\59\32\101\99\104\111\32\95\95\83\80\65\82\84\65\95\69\88\73\84\58\36\63\32\62\62\32]:[C:cat:[C:spa_shq:log]:[C:cat:[Ch:\59\32\101\99\104\111\32\49\32\62\32]:[C:cat:[C:spa_shq:done]:[Ch:\32\41\32\38]]]]]]]]]]]]]]
-    [=:av:[C:cat:[Ch:\115\104]:[C:cat:[C:chr:1]:[C:cat:[Ch:\45\99]:[C:cat:[C:chr:1]:cmd]]]]]
-    [=:pid:[C:proc_spawn:[Ch:\47\98\105\110\47\115\104]:av:[Ch:]]]
-    [I:[>:pid:0]:
+    [C:spa_rm:log:log:done]
+    [=:rc:[C:spa_jit_check_start:code:src:base_dir:log:done]]
+    [I:[==:rc:0]:
       [Seq:
-        [C:wait_status:pid]
         [C:ptr_store32:ap:180:tgt]
         [C:ptr_store32:ap:184:[C:ptr_load32:ap:176]]
         [X:0]]
@@ -4698,7 +4694,7 @@
         [C:ptr_store32:ap:164:3]
         [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\117\110\97\98\108\101\32\116\111\32\115\116\97\114\116\32\99\111\109\112\105\108\101\114\32\112\114\111\99\101\115\115]]
         [=:[.:ldiag:[M:spa_strings:0]]:[Ch:\117\110\97\98\108\101\32\116\111\32\115\116\97\114\116\32\99\111\109\112\105\108\101\114\32\112\114\111\99\101\115\115]]
-        [C:spa_rm:log:outb:done]
+        [C:spa_rm:log:log:done]
         [X:1]]]]]
 
 ; Per-frame service for idle checks. Returns 1 when the UI should rebuild.

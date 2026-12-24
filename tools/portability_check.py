@@ -34,8 +34,6 @@ FUNC_RE = re.compile(r"^\[F:([A-Za-z0-9_]+)@")
 # Shell commands (and the compiler binary path) and the only functions allowed
 # to reference them.
 ALLOWED_BIN = {
-    "spa_compile_check": {"sh", "asterism-s2"},
-    "spa_compile_start_job": {"sh", "asterism-s2"},
     "spa_ai_send": {"sh", "curl"},
     "spa_bk_start": {"sh", "git"},
     "spa_ui_test": {"sleep"},

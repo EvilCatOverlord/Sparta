@@ -74,6 +74,32 @@
     [C:sp_write_file:out:[Ch:\83\84\65\84\85\83\61\49\10]]
     [X:0]]]
 
+; Check-only stubs for CosmOS Ring-3: run the pure-core structural checker
+; (ast_check_into) and emit the same diagnostic log format + __SPARTA_EXIT:<n>.
+[F:spa_jit_check_src@16:src:s:path:s:base_dir:s:out:s:i32:
+  [Seq:
+    [=:rp:[C:ast_create]]
+    [=:nerr:[C:ast_check_into:rp:src]]
+    [=:txt:[Ch:95\95\83\80\65\82\84\65\95\69\88\73\84\58\48\10]]
+    [I:[>:nerr:0]:
+      [Seq:
+        [=:txt:[Ch:]]
+        [L:i:i32:0:nerr:
+          [Seq:
+            [=:detail:[C:cat:[Ch:108\105\110\101\32]:[C:cat:[C:sp_i2s:[C:ast_line:rp:i]]:[C:cat:[Ch:58\32]:[C:ast_msg:rp:i]]]]]
+            [=:txt:[C:cat:txt:[C:cat:[Ch:91\69\82\82\58\83\84\82\85\67\84\85\82\65\76\93\10\91\70\65\73\76\58]:[C:cat:detail:[Ch:93\10]]]]]]]
+        [=:txt:[C:cat:txt:[Ch:95\95\83\80\65\82\84\65\95\69\88\73\84\58\49\10]]]]
+      [N:]]
+    [C:ast_destroy:rp]
+    [C:sp_write_file:out:txt]
+    [X:0]]]
+
+[F:spa_jit_check_start@17:src:s:path:s:base_dir:s:out:s:done:s:i32:
+  [Seq:
+    [=:rc:[C:spa_jit_check_src:src:path:base_dir:out]]
+    [I:[>:[C:len:done]:0]:[C:sp_write_file:done:[Ch:49\10]]:[N:]]
+    [X:rc]]]
+
 [F:spa_jit_status_of@4:txt:s:i32:[X:1]]
 
 [F:spa_gui_write_fixture@3:path:s:i32:[X:0]]
