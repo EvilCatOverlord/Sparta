@@ -1,7 +1,7 @@
 # Sparta
 
 **Local-first documents with unlimited nested subtabs**, built natively in
-Asterism with Accretion + Nebula on Linux Wayland. Documents stay on disk as
+Asterism with Accretion + Nebula on Linux Wayland (current development host). Sparta began as an independent editor ambition within Asterism — a self-hosted text editor to improve speed and quality agentically — and CosmOS Ring-3 is one deployment target, not its sole purpose. Documents stay on disk as
 plain Markdown / Asterism files plus a small `manifest.json`. The Asterism
 editor lives inside the same tab tree; the AI panel has since shipped (slice 5g, guest transport 5h).
 
