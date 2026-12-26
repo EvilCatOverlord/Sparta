@@ -1,0 +1,446 @@
+; Sparta/src/preview_supervisor.ast
+; Long-lived preview supervisor: parent spawns this binary with the
+; internal --preview-child role; the child JIT-runs the pv_frame ABI
+; session (SPEC 1.1.5, unchanged) and streams frames over a POSIX shm
+; ring-of-2 segment + pipe protocol. Requires wl_surface Ext decls
+; (read/write/pipe2/poll/strdup/free) in the same unit, plus the
+; upstream compiler JIT (jit_compile_file / jit_preview_*).
+
+[Import:../deps/asterism/compiler/jit.ast]
+
+[Ext:shm_open:i32:i64:i32:i32]
+[Ext:shm_unlink:i32:i64]
+[Ext:mmap:i64:i64:i64:i32:i32:i32:i64]
+[Ext:munmap:i32:i64:i64]
+[Ext:ftruncate:i32:i32:i64]
+[Ext:fcntl:i32:i32:i32:i32]
+[Ext:nanosleep:i32:i64:i64]
+[Ext:sigaction:i32:i32:i64:i64]
+
+; ---- Long-lived preview supervisor (fork+exec child, shm frames) ----------
+; The pv_frame ABI (SPEC 1.1.5) is unchanged; execution moves out of the
+; host process. Parent spawns this binary with --preview-child; the child
+; JIT-compiles the target, owns a jit_preview session, and renders frames
+; into a POSIX shm ring-of-2 segment. Pipe protocol (binary, fixed):
+;   parent->child: 64B msgs {type,a,b,c}  (3=event(ty,a,b,c) 4=tick
+;                  5=shutdown)
+;   child->parent: 12B header {type,code,len} + payload
+;                  (0=ready 1=diag(code 125) 2=exited(code=pv status)
+;                   3=noexport(code 2))
+; Shm header (4096B): +0 magic=827730243 +4 ver=1 +8 w +12 h +16 seq
+;   +20 ready_slot +24 fb_bytes +28 state (0 init 1 ready 2 exited 3 error)
+;   frame slots follow at 4096 + slot*fb_bytes.
+; Supervisor struct (128B ptr_alloc): +0 pid i64 +8 shm_ptr i64
+;   +16 shm_size i64 +24 cmd_w i32 +28 stat_r i32 +32 w +36 h
+;   +40 seq_seen i64 +48 state i32 (0 starting 1 running 2 exited
+;   3 dead 4 diagfail) +52 pv_status i32 +56 name ptr +64 diag ptr
+;   (65536B C string) +72 diag_len i32 +76 shm_fd i32 +96 msg scratch.
+
+
+[F:spa_pv_zero@3:ptr:i64:n:i64:void:
+  [Seq:
+    [L:k:i32:0:64:
+      [Seq:
+        [I:[>=:[*:k:4]:n]:[Break]:[N:]]
+        [C:ptr_store32:ptr:[*:k:4]:0]]]
+    [X:]]]
+
+[F:spa_pv_write_all@3:fd:i32:buf:i64:n:i64:i32:
+  [Seq:
+    [=:off:0]
+    [L:k:i32:0:100000:
+      [Seq:
+        [I:[>=:off:n]:[Break]:[N:]]
+        [=:w:[C:write:fd:[+:buf:off]:[-:n:off]]]
+        [I:[<=:w:0]:[X:-1]:[N:]]
+        [=:off:[+:off:w]]]
+    ]
+    [X:[I:[>=:off:n]:0:-1]]]]
+
+[F:spa_pv_read_exact@3:fd:i32:buf:i64:n:i64:i32:
+  [Seq:
+    [=:off:0]
+    [L:k:i32:0:100000:
+      [Seq:
+        [I:[>=:off:n]:[Break]:[N:]]
+        [=:r:[C:read:fd:[+:buf:off]:[-:n:off]]]
+        [I:[<=:r:0]:[X:-1]:[N:]]
+        [=:off:[+:off:r]]]
+    ]
+    [X:[I:[>=:off:n]:0:-1]]]]
+
+[F:spa_pv_send_status@4:fd:i32:ty:i32:code:i32:payload:s:i32:
+  [Seq:
+    [=:hdr:[C:ptr_alloc:16]]
+    [C:ptr_store32:hdr:0:ty]
+    [C:ptr_store32:hdr:4:code]
+    [C:ptr_store32:hdr:8:[C:len:payload]]
+    [=:rc:[C:spa_pv_write_all:fd:hdr:12]]
+    [I:[&:[==:rc:0]:[>:[C:len:payload]:0]]:
+      [=:rc:[C:spa_pv_write_all:fd:[C:str_ptr:payload]:[C:len:payload]]]
+      [N:]]
+    [C:ptr_free:hdr:16]
+    [X:rc]]]
+
+[F:spa_pv_send@5:sup:i64:ty:i32:a:i32:b:i32:c:i32:d:i32:i32:
+  [Seq:
+    [I:[==:sup:0]:[X:-1]:[N:]]
+    [=:m:[+:sup:96]]
+    [C:ptr_store32:m:0:ty]
+    [C:ptr_store32:m:4:a]
+    [C:ptr_store32:m:8:b]
+    [C:ptr_store32:m:12:c]
+    [C:ptr_store32:m:16:d]
+    [X:[C:spa_pv_write_all:[C:ptr_load32:sup:24]:m:64]]]
+
+; Drain available child status messages (nonblocking poll). Updates sup
+; state/diag. Returns current state.
+]
+[F:spa_pv_drain@10:sup:i64:i32:
+  [Seq:
+    [I:[==:sup:0]:[X:3]:[N:]]
+    [=:fd:[C:ptr_load32:sup:28]]
+    [=:pfd:[C:ptr_alloc:8]]
+    [C:ptr_store32:pfd:0:fd]
+    [=:chunk:[C:ptr_alloc:8192]]
+    [=:alive:1]
+    [L:k:i32:0:128:
+      [Seq:
+        [I:[==:alive:0]:[Break]:[N:]]
+        [C:ptr_store32:pfd:4:1]
+        [I:[<=:[C:poll:pfd:1:0]:0]:[Break]:[N:]]
+        [=:hdr:[C:ptr_alloc:16]]
+        [I:[!=:[C:spa_pv_read_exact:fd:hdr:12]:0]:
+          [Seq:
+            [C:ptr_store32:sup:48:3]
+            [=:alive:0]
+            [N:]]
+          [Seq:
+            [=:ty:[C:ptr_load32:hdr:0]]
+            [=:code:[C:ptr_load32:hdr:4]]
+            [=:len:[C:ptr_load32:hdr:8]]
+            [I:[==:ty:0]:[C:ptr_store32:sup:48:1]:[N:]]
+            [I:[==:ty:2]:
+              [Seq:
+                [C:ptr_store32:sup:48:2]
+                [C:ptr_store32:sup:52:code]
+                [N:]]
+              [N:]]
+            [I:[==:ty:3]:
+              [Seq:
+                [C:ptr_store32:sup:48:4]
+                [C:ptr_store32:sup:52:2]
+                [N:]]
+              [N:]]
+            [I:[==:ty:1]:
+              [Seq:
+                [C:ptr_store32:sup:48:4]
+                [C:ptr_store32:sup:52:code]
+                [=:want:[I:[>:len:65532]:65532:len]]
+                [C:spa_pv_read_exact:fd:[C:ptr_load64:sup:64]:want]
+                [C:ptr_store32:[C:ptr_load64:sup:64]:want:0]
+                [C:ptr_store32:sup:72:want]
+                [=:left:[-:len:want]]
+                [L:q:i32:0:64:
+                  [Seq:
+                    [I:[<=:left:0]:[Break]:[N:]]
+                    [=:take:[I:[>:left:8192]:8192:left]]
+                    [C:spa_pv_read_exact:fd:chunk:take]
+                    [=:left:[-:left:take]]]]
+                [N:]]
+              [N:]]
+            [I:[|:[==:ty:0]:[==:ty:2]]:
+              [N:]
+              [I:[|:[==:ty:3]:[!=:ty:1]]:
+                [I:[>:[C:ptr_load32:hdr:8]:0]:
+                  [Seq:
+                    [=:left:[C:ptr_load32:hdr:8]]
+                    [L:q:i32:0:64:
+                      [Seq:
+                        [I:[<=:left:0]:[Break]:[N:]]
+                        [=:take:[I:[>:left:8192]:8192:left]]
+                        [C:spa_pv_read_exact:fd:chunk:take]
+                        [=:left:[-:left:take]]]]
+                    [N:]]
+                  [N:]]
+                [N:]]]
+          ]]
+        [C:ptr_free:hdr:16]]
+    [C:ptr_free:chunk:8192]
+    [C:ptr_free:pfd:8]
+    [X:[C:ptr_load32:sup:48]]]]
+]
+
+[F:spa_preview_sup_close@11:sup:i64:void:
+  [Seq:
+    [I:[==:sup:0]:[X:]:[N:]]
+    [C:spa_pv_send:sup:5:0:0:0:0]
+    [C:bclose:[C:ptr_load32:sup:24]]
+    [C:wait_status:[C:ptr_load64:sup:0]]
+    [C:munmap:[C:ptr_load64:sup:8]:[C:ptr_load64:sup:16]]
+    [C:bclose:[C:ptr_load32:sup:28]]
+    [C:shm_unlink:[C:ptr_load64:sup:56]]
+    [C:ptr_free:[C:ptr_load64:sup:64]:65536]
+    [C:free:[C:ptr_load64:sup:56]]
+    [C:ptr_free:sup:128]
+    [X:]]]
+
+; Spawn supervisor for path at w x h. Returns sup ptr or 0.
+[F:spa_preview_sup_spawn@12:path:s:w:i32:h:i32:i64:
+  [Seq:
+    [I:[|:[<=:w:0]:[<=:h:0]]:[X:0]:[N:]]
+    [=:fbytes:[*:[*:w:4]:h]]
+    [=:size:[+:4096:[*:fbytes:2]]]
+    [=:name:[C:cat:[Ch:47\115\112\97\114\116\97\95\112\118\95]:[C:cat:[C:int_to_str:[C:getpid]]:[C:cat:[Ch:95]:[C:int_to_str:[%:[C:clock_ns]:100000000]]]]]]
+    [=:fd:[C:shm_open:[C:str_ptr:name]:66:384]]
+    [I:[<:fd:0]:[X:0]:[N:]]
+    [I:[!=:[C:ftruncate:fd:size]:0]:
+      [Seq:[C:bclose:fd][C:shm_unlink:[C:str_ptr:name]][X:0]]
+      [N:]]
+    [=:map:[C:mmap:0:size:3:1:fd:0]]
+    [I:[<:map:0]:
+      [Seq:[C:bclose:fd][C:shm_unlink:[C:str_ptr:name]][X:0]]
+      [N:]]
+    [C:spa_pv_zero:map:size]
+    [C:ptr_store32:map:0:827730243]
+    [C:ptr_store32:map:4:1]
+    [C:ptr_store32:map:8:w]
+    [C:ptr_store32:map:12:h]
+    [C:ptr_store32:map:24:fbytes]
+    [=:cfds:[C:ptr_alloc:8]]
+    [C:pipe2:cfds:0]
+    [=:cmdr:[C:ptr_load32:cfds:0]]
+    [=:cmdw:[C:ptr_load32:cfds:4]]
+    [=:sfds:[C:ptr_alloc:8]]
+    [C:pipe2:sfds:0]
+    [=:statr:[C:ptr_load32:sfds:0]]
+    [=:statw:[C:ptr_load32:sfds:4]]
+    [C:ptr_free:cfds:8]
+    [C:ptr_free:sfds:8]
+    [=:act:[C:ptr_alloc:256]]
+    [C:spa_pv_zero:act:256]
+    [C:ptr_store64:act:0:1]
+    [C:sigaction:13:act:0]
+    [C:ptr_free:act:256]
+    [=:sup:[C:ptr_alloc:128]]
+    [I:[==:sup:0]:
+      [Seq:
+        [C:munmap:map:size]
+        [C:bclose:fd]
+        [C:bclose:cmdr]
+        [C:bclose:cmdw]
+        [C:bclose:statr]
+        [C:bclose:statw]
+        [C:shm_unlink:[C:str_ptr:name]]
+        [X:0]
+      ]
+      [N:]]
+    [C:spa_pv_zero:sup:128]
+    [C:ptr_store64:sup:8:map]
+    [C:ptr_store64:sup:16:size]
+    [C:ptr_store32:sup:24:cmdw]
+    [C:ptr_store32:sup:28:statr]
+    [C:ptr_store32:sup:32:w]
+    [C:ptr_store32:sup:36:h]
+    [=:diagbuf:[C:ptr_alloc:65536]]
+    [C:spa_pv_zero:diagbuf:65536]
+    [C:ptr_store64:sup:64:diagbuf]
+    [C:ptr_store64:sup:56:[C:str_ptr:[C:strdup:[C:str_ptr:name]]]]
+    [=:exe:[C:readlink:[Ch:47\112\114\111\99\47\115\101\108\102\47\101\120\101]]]
+    [=:blob:[Ch:45\45\112\114\101\118\105\101\119\45\99\104\105\108\100]]
+    [=:blob:[C:cat:blob:[C:cat:[C:chr:1]:name]]]
+    [=:blob:[C:cat:blob:[C:cat:[C:chr:1]:[C:int_to_str:cmdr]]]]
+    [=:blob:[C:cat:blob:[C:cat:[C:chr:1]:[C:int_to_str:statw]]]]
+    [=:blob:[C:cat:blob:[C:cat:[C:chr:1]:path]]]
+    [=:blob:[C:cat:blob:[C:cat:[C:chr:1]:[C:int_to_str:w]]]]
+    [=:blob:[C:cat:blob:[C:cat:[C:chr:1]:[C:int_to_str:h]]]]
+    [=:pid:[C:proc_spawn:exe:blob:[Ch:]]]
+    [C:bclose:cmdr]
+    [C:bclose:statw]
+    [C:bclose:fd]
+    [I:[<:pid:0]:
+      [Seq:
+        [C:spa_preview_sup_close:sup]
+        [X:0]
+      ]
+      [N:]]
+    [C:ptr_store64:sup:0:pid]
+    [X:sup]]]
+
+[F:spa_preview_sup_wait_ready@12:sup:i64:budget:i32:i32:
+  [Seq:
+    [I:[==:sup:0]:[X:0]:[N:]]
+    [=:deadline:[+:[C:clock_ns]:[*:budget:1000000]]]
+    [=:ts:[C:ptr_alloc:16]]
+    [C:spa_pv_zero:ts:16]
+    [C:ptr_store64:ts:8:5000000]
+    [=:ok:0]
+    [L:k:i32:0:100000:
+      [Seq:
+        [C:spa_pv_drain:sup]
+        [I:[==:[C:ptr_load32:sup:48]:1]:[Seq:[=:ok:1][Break]]:[N:]]
+        [I:[>=:[C:ptr_load32:sup:48]:2]:[Break]:[N:]]
+        [I:[>=:[C:clock_ns]:deadline]:[Break]:[N:]]
+        [C:nanosleep:ts:0]]]
+    [C:ptr_free:ts:16]
+    [X:ok]]]
+
+[F:spa_preview_sup_seq@4:sup:i64:i32:
+  [X:[I:[==:sup:0]:0:[C:ptr_load32:[C:ptr_load64:sup:8]:16]]]]
+
+[F:spa_preview_sup_fb@4:sup:i64:i64:
+  [X:[I:[==:sup:0]:0:[+:[C:ptr_load64:sup:8]:[+:4096:[*:[C:ptr_load32:[C:ptr_load64:sup:8]:20]:[C:ptr_load32:[C:ptr_load64:sup:8]:24]]]]]]]
+
+[F:spa_preview_sup_state@4:sup:i64:i32:
+  [X:[I:[==:sup:0]:3:[C:ptr_load32:sup:48]]]]
+
+[F:spa_preview_sup_pvstatus@4:sup:i64:i32:
+  [X:[I:[==:sup:0]:-9:[C:ptr_load32:sup:52]]]]
+
+[F:spa_preview_sup_diag@6:sup:i64:s:
+  [Seq:
+    [I:[==:sup:0]:[X:[Ch:]]:[N:]]
+    [=:buf:[C:ptr_load64:sup:64]]
+    [=:len:[C:ptr_load32:sup:72]]
+    [I:[>:len:8192]:[=:len:8192]:[N:]]
+    [=:out:[Ch:]]
+    [L:k:i32:0:len:
+      [Seq:
+        [=:out:[C:cat:out:[C:chr:[C:ptr_load8:buf:k]]]]]
+]
+    [X:out]]]
+
+[F:spa_preview_sup_event@6:sup:i64:ty:i32:a:i32:b:i32:c:i32:i32:
+  [X:[C:spa_pv_send:sup:3:ty:a:b:c]]]
+
+; Request one frame from the child; wait briefly for its seq to advance,
+; then drain status. Returns 0 frame ready, 1 exited, 3 dead/diag.
+[F:spa_preview_sup_tick@12:sup:i64:i32:
+  [Seq:
+    [I:[==:sup:0]:[X:3]:[N:]]
+    [I:[!=:[C:spa_pv_send:sup:4:0:0:0:0]:0]:
+      [Seq:
+        [C:ptr_store32:sup:48:3]
+        [X:3]
+      ]
+      [Seq:
+        [=:target:[+:[C:ptr_load32:[C:ptr_load64:sup:8]:16]:1]]
+        [=:ts:[C:ptr_alloc:16]]
+        [C:spa_pv_zero:ts:16]
+        [C:ptr_store64:ts:8:2000000]
+        [L:k:i32:0:50:
+          [Seq:
+            [I:[>=:[C:ptr_load32:[C:ptr_load64:sup:8]:16]:target]:[Break]:[N:]]
+            [C:nanosleep:ts:0]]]
+        [C:ptr_free:ts:16]
+        [C:spa_pv_drain:sup]
+        [=:st:[C:ptr_load32:sup:48]]
+        [I:[==:st:2]:[X:1]:[I:[>=:st:3]:[X:3]:[X:0]]]
+      ]
+    ]]
+]
+
+[F:spa_preview_sup_wait_seq@6:sup:i64:target:i32:tries:i32:i32:
+  [Seq:
+    [I:[==:sup:0]:[X:0]:[N:]]
+    [=:ts:[C:ptr_alloc:16]]
+    [C:spa_pv_zero:ts:16]
+    [C:ptr_store64:ts:8:2000000]
+    [=:ok:0]
+    [L:k:i32:0:tries:
+      [Seq:
+        [I:[>=:[C:spa_preview_sup_seq:sup]:target]:[Seq:[=:ok:1][Break]]:[N:]]
+        [C:nanosleep:ts:0]]]
+    [C:ptr_free:ts:16]
+    [X:ok]]]
+
+; Child host loop (exec-self role --preview-child). Never returns
+; normally except via exit paths below; returns 0 on clean shutdown.
+[F:spa_preview_child_main@20:name:s:cmdr:i32:statw:i32:path:s:w:i32:h:i32:i32:
+  [Seq:
+    [=:fd:[C:shm_open:[C:str_ptr:name]:2:0]]
+    [I:[<:fd:0]:[X:3]:[N:]]
+    [=:fbytes:[*:[*:w:4]:h]]
+    [=:size:[+:4096:[*:fbytes:2]]]
+    [=:map:[C:mmap:0:size:3:1:fd:0]]
+    [I:[<:map:0]:[X:3]:[N:]]
+    [C:spa_pv_zero:map:4096]
+    [C:ptr_store32:map:0:827730243]
+    [C:ptr_store32:map:4:1]
+    [C:ptr_store32:map:8:w]
+    [C:ptr_store32:map:12:h]
+    [C:ptr_store32:map:24:fbytes]
+    [=:diagpath:[C:cat:[Ch:47\116\109\112\47\115\112\97\114\116\97\95\112\118\95]:[C:cat:[C:int_to_str:[C:getpid]]:[Ch:46\100\105\97\103]]]]
+    [=:dfd:[C:bopen:diagpath]]
+    [=:saved:-1]
+    [I:[>=:dfd:0]:
+      [Seq:
+        [=:saved:[C:fcntl:2:1030:0]]
+        [I:[>=:saved:0]:[C:dup2:dfd:2]:[N:]]
+        [N:]]
+      [N:]]
+    [=:handle:[C:jit_compile_file:path]]
+    [I:[>=:saved:0]:
+      [Seq:
+        [C:dup2:saved:2]
+        [C:bclose:saved]
+        [N:]]
+      [N:]]
+    [I:[>=:dfd:0]:[C:bclose:dfd]:[N:]]
+    [=:ses:0]
+    [I:[==:handle:0]:
+      [Seq:
+        [=:dt:[C:readfile:diagpath]]
+        [I:[!=:dt:0]:[C:spa_pv_send_status:statw:1:125:dt]:[N:]]
+        [C:unlink:diagpath]
+        [N:]]
+      [Seq:
+        [=:ses:[C:jit_preview_open:handle:w:h]]
+        [I:[==:ses:0]:[C:spa_pv_send_status:statw:3:2:[Ch:]]:[N:]]
+        [I:[!=:ses:0]:[C:spa_pv_send_status:statw:0:0:[Ch:]]:[N:]]
+      ]]
+    [=:msg:[C:ptr_alloc:64]]
+    [=:exited:0]
+    [=:done:0]
+    [L:k:i32:0:2000000000:
+      [Seq:
+        [I:[!=:done:0]:[Break]:[N:]]
+        [I:[!=:[C:spa_pv_read_exact:cmdr:msg:64]:0]:[=:done:1]:[N:]]
+        [I:[==:done:0]:
+          [Seq:
+            [=:ty:[C:ptr_load32:msg:0]]
+            [I:[==:ty:5]:[=:done:1]:[N:]]
+            [I:[==:exited:0]:
+              [I:[!=:ses:0]:
+                [Seq:
+                  [I:[==:ty:3]:[C:jit_preview_event:ses:[C:ptr_load32:msg:4]:[C:ptr_load32:msg:8]:[C:ptr_load32:msg:12]:[C:ptr_load32:msg:16]]:[N:]]
+                  [I:[==:ty:4]:
+                    [Seq:
+                      [=:st:[C:jit_preview_frame:ses]]
+                      [=:slot:[-:1:[C:ptr_load32:map:20]]]
+                      [=:dst:[+:map:[+:4096:[*:slot:fbytes]]]]
+                      [=:fb:[C:ptr_load64:ses:8]]
+                      [L:p:i32:0:[/:fbytes:4]:
+                        [C:ptr_store32:dst:[*:p:4]:[C:ptr_load32:fb:[*:p:4]]]]
+                      [C:ptr_store32:map:20:slot]
+                      [C:ptr_store32:map:16:[+:[C:ptr_load32:map:16]:1]]
+                      [C:ptr_store32:map:28:1]
+                      [I:[!=:st:0]:
+                        [Seq:
+                          [C:spa_pv_send_status:statw:2:st:[Ch:]]
+                          [=:exited:1]
+                          [N:]]
+                        [N:]]
+                    [N:]]
+                [N:]]
+              [N:]]
+          [N:]]
+      ]]
+    [I:[!=:ses:0]:[C:jit_preview_close:ses]:[N:]]
+    [I:[!=:handle:0]:[C:jit_dispose:handle]:[N:]]
+    [C:ptr_free:msg:64]
+    [C:munmap:map:size]
+    [C:bclose:fd]
+    [X:0]]]
+
+]]]

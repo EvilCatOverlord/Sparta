@@ -17,6 +17,7 @@ mkdir -p build
 "$CC" tests/test_store_tabs.ast build/test_store_tabs
 "$CC" tests/test_asterism.ast build/test_asterism
 "$CC" tests/test_jit_preview.ast build/test_jit_preview
+"$CC" tests/test_preview_live.ast build/test_preview_live
 "$CC" tests/test_nocaps.ast build/test_nocaps
 "$CC" tests/test_appstub.ast build/test_appstub
 "$CC" tests/test_tls_verify.ast build/test_tls_verify

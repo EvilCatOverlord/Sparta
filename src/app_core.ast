@@ -4465,8 +4465,7 @@
   [Seq:
     [I:[!=:[C:ptr_load64:ap:328]:0]:
       [Seq:
-        [C:jit_preview_close:[C:ptr_load64:ap:328]]
-        [C:jit_dispose:[C:ptr_load64:ap:336]]
+        [C:spa_preview_sup_close:[C:ptr_load64:ap:328]]
       ]
       [N:]]
     [C:ptr_store64:ap:328:0]
@@ -4494,36 +4493,28 @@
           ]
           [Seq:
             [C:spa_compile_cancel:ap]
-            [=:h:[C:jit_compile_file:src]]
-            [I:[==:h:0]:
+            [=:sup:[C:spa_preview_sup_spawn:src:320:240]]
+            [=:ok:[I:[==:sup:0]:0:[C:spa_preview_sup_wait_ready:sup:30000]]]
+            [I:[==:ok:0]:
               [Seq:
+                [=:[.:ldiag:[M:spa_strings:0]]:[I:[==:sup:0]:[Ch:]:[C:spa_preview_sup_diag:sup]]]
+                [=:[.:lmsg:[M:spa_strings:0]]:[I:[&:[!=:sup:0]:[==:[C:spa_preview_sup_pvstatus:sup]:2]]:[Ch:\78\79\32\112\118\95\102\114\97\109\101\32\69\88\80\79\82\84]:[Ch:\71\85\73\32\67\79\77\80\73\76\69\32\70\65\73\76\69\68]]]
+                [I:[==:[C:len:[.:ldiag:[M:spa_strings:0]]]:0]:[=:[.:ldiag:[M:spa_strings:0]]:[.:lmsg:[M:spa_strings:0]]]:[N:]]
+                [I:[!=:sup:0]:[C:spa_preview_sup_close:sup]:[N:]]
                 [C:ptr_store32:ap:164:2]
-                [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\71\85\73\32\67\79\77\80\73\76\69\32\70\65\73\76\69\68]]
-                [=:[.:ldiag:[M:spa_strings:0]]:[.:lmsg:[M:spa_strings:0]]]
               ]
               [Seq:
-                [= :ses:[C:jit_preview_open:h:320:240]]
-                [I:[==:ses:0]:
-                  [Seq:
-                    [C:jit_dispose:h]
-                    [C:ptr_store32:ap:164:2]
-                    [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\78\79\32\112\118\95\102\114\97\109\101\32\69\88\80\79\82\84]]
-                    [=:[.:ldiag:[M:spa_strings:0]]:[.:lmsg:[M:spa_strings:0]]]
-                  ]
-                  [Seq:
-                    [C:ptr_store64:ap:328:ses]
-                    [C:ptr_store64:ap:336:h]
-                    [=:[.:guisrc:[M:spa_strings:0]]:src]
-                    [C:ptr_store32:ap:352:320]
-                    [C:ptr_store32:ap:356:240]
-                    [C:ptr_store32:ap:364:320]
-                    [C:ptr_store32:ap:368:240]
-                    [C:ptr_store32:ap:348:1]
-                    [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\71\85\73\32\82\85\78\78\73\78\71]]
-                    [=:[.:ldiag:[M:spa_strings:0]]:[Ch:]]
-                    [C:ptr_store32:ap:164:1]
-                  ]
-                ]
+                [C:ptr_store64:ap:328:sup]
+                [C:ptr_store64:ap:336:[C:ptr_load64:sup:0]]
+                [=:[.:guisrc:[M:spa_strings:0]]:src]
+                [C:ptr_store32:ap:352:320]
+                [C:ptr_store32:ap:356:240]
+                [C:ptr_store32:ap:364:320]
+                [C:ptr_store32:ap:368:240]
+                [C:ptr_store32:ap:348:1]
+                [=:[.:lmsg:[M:spa_strings:0]]:[Ch:\71\85\73\32\82\85\78\78\73\78\71]]
+                [=:[.:ldiag:[M:spa_strings:0]]:[Ch:]]
+                [C:ptr_store32:ap:164:1]
               ]
             ]
           ]
@@ -4550,22 +4541,23 @@
         [=:ph:[C:spa_gui_f2i:[C:acc_f32_to_f64:[C:acc_load_f32:nd2:84]]]]
         [I:[|:[!=:pw:[C:ptr_load32:ap:364]]:[!=:ph:[C:ptr_load32:ap:368]]]:
           [Seq:
-            [C:jit_preview_event:[C:ptr_load64:ap:328]:3:pw:ph:0]
+            [C:spa_preview_sup_event:[C:ptr_load64:ap:328]:3:pw:ph:0]
             [C:ptr_store32:ap:364:pw]
             [C:ptr_store32:ap:368:ph]
           ]
           [N:]]
       ]
       [N:]]
-    [= :st:[C:jit_preview_frame:[C:ptr_load64:ap:328]]]
-    [=:vk:[C:ptr_load64:ap:32]]
+    [= :st:[C:spa_preview_sup_tick:[C:ptr_load64:ap:328]]]
+    [= :vk:[C:ptr_load64:ap:32]]
     [I:[&:[!=:vk:0]:[!=:[C:ptr_load64:ap:48]:0]]:
-      [C:acc_gpu_set_preview:vk:[C:ptr_load64:ap:48]:[C:jit_preview_fb:[C:ptr_load64:ap:328]]:[C:ptr_load32:ap:352]:[C:ptr_load32:ap:356]]
+      [C:acc_gpu_set_preview:vk:[C:ptr_load64:ap:48]:[C:spa_preview_sup_fb:[C:ptr_load64:ap:328]]:[C:ptr_load32:ap:352]:[C:ptr_load32:ap:356]]
       [N:]]
     [I:[!=:st:0]:
       [Seq:
+        [= :code:[I:[==:st:1]:[C:spa_preview_sup_pvstatus:[C:ptr_load64:ap:328]]:-9]]
         [C:spa_gui_close:ap]
-        [=:[.:lmsg:[M:spa_strings:0]]:[I:[==:st:1]:[Ch:\71\85\73\32\69\88\73\84]:[C:cat:[Ch:\71\85\73\32\69\82\82\79\32]:[C:sp_i2s:st]]]]
+        [=:[.:lmsg:[M:spa_strings:0]]:[I:[==:code:1]:[Ch:\71\85\73\32\69\88\73\84]:[C:cat:[Ch:\71\85\73\32\69\82\82\79\32]:[C:sp_i2s:code]]]]
         [=:[.:ldiag:[M:spa_strings:0]]:[Ch:]]
         [C:ptr_store32:ap:164:1]
         [X:1]
@@ -4574,7 +4566,7 @@
     [X:0]
   ]]
 
-[F:spa_gui_pointer@6:ap:i64:px:f64:py:f64:btn:i32:void:
+[F:spa_gui_pointer@7:ap:i64:px:f64:py:f64:btn:i32:void:
   [Seq:
     [= :ui:[C:ptr_load64:ap:24]]
     [= :nd:[C:acc_node_ptr:ui:[C:ptr_load32:ap:344]]]
@@ -4586,7 +4578,7 @@
       [Seq:
         [= :lx:[C:spa_gui_f2i:[*:[/:[-:px:bx]:bw]:[C:ptr_load32:ap:352]]]]
         [= :ly:[C:spa_gui_f2i:[*:[/:[-:py:by]:bh]:[C:ptr_load32:ap:356]]]]
-        [C:jit_preview_event:[C:ptr_load64:ap:328]:2:lx:ly:btn]
+        [C:spa_preview_sup_event:[C:ptr_load64:ap:328]:2:lx:ly:btn]
       ]
       [N:]]
     [X:]]]
@@ -9195,7 +9187,7 @@
               ]
               [N:]]
             [I:[!=:[C:ptr_load32:ap:348]:0]:
-              [C:jit_preview_event:[C:ptr_load64:ap:328]:1:kv:1:km]
+              [C:spa_preview_sup_event:[C:ptr_load64:ap:328]:1:kv:1:km]
               [N:]]
             [C:spa_process_key:ap:kv:km]]]
         [C:nrt_wl_clear_edges:wl]

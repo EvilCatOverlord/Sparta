@@ -1,0 +1,87 @@
+; Headless live-preview supervisor test: fork+exec preview child over
+; shm+pipe (src/preview_supervisor.ast). Cases: frame sequence over the
+; pv_frame fixture, compile-error diagnostics, crash detection and
+; respawn. Run from the Sparta root.
+[Import:../src/jit_preview.ast]
+[Import:../src/preview_supervisor.ast]
+[Import:../deps/nebula/nebula-rt/src/wl_surface.ast]
+[Import:../src/core/store.ast]
+[F:t_i@4:got:i32:want:i32:name:s:i32:
+  [I:[==:got:want]:
+    [X:0]
+    [Seq:[C:put:[Ch:70\65\73\76\32]][C:put:name][C:put:[Ch:32\103\111\116\61]][C:put:[C:sp_i2s:got]][C:put:[Ch:32\119\97\110\116\61]][C:put:[C:sp_i2s:want]][C:put:[Ch:10]][X:1]]]]
+[F:jt_contains@2:h:s:n:s:i32:
+  [Seq:
+    [=:lh:[C:len:h]]
+    [=:ln:[C:len:n]]
+    [I:[>:ln:lh]:[X:0]:[N:]]
+    [=:lim:[-:lh:ln]]
+    [L:i:i32:0:lim:
+      [Seq:
+        [=:ok:1]
+        [L:j:i32:0:ln:
+          [I:[!=:[C:byte:h:[+:i:j]]:[C:byte:n:j]]:[=:ok:0]:[N:]]]
+        [I:[==:ok:1]:[X:1]:[N:]]]]
+    [X:0]]]
+[F:pv_write@3:path:s:txt:s:i32:
+  [Seq:
+    [=:fh:[C:bopen:path]]
+    [I:[==:fh:0]:[X:0]:[N:]]
+    [C:spa_jit_write_all:fh:txt]
+    [C:bclose:fh]
+    [X:1]]]
+[F:main@22:i32:
+  [Seq:
+    [I:[C:streq:[C:argv:0]:[Ch:\45\45\112\114\101\118\105\101\119\45\99\104\105\108\100]]:
+      [X:[C:spa_preview_child_main:[C:argv:1]:[C:nrt_parse_int:[C:argv:2]]:[C:nrt_parse_int:[C:argv:3]]:[C:argv:4]:[C:nrt_parse_int:[C:argv:5]]:[C:nrt_parse_int:[C:argv:6]]]]
+      [N:]]
+    [=:fails:0]
+    ; 1. frame sequence: red, green, exit-requested (fixture program)
+    [=:p1:[Ch:47\116\109\112\47\115\112\97\114\116\97\95\112\118\95\108\105\118\101\49\46\97\115\116]]
+    [I:[==:[C:spa_gui_write_fixture:p1]:1]:[N:]:[=:fails:[+:fails:1]]]
+    [=:sup:[C:spa_preview_sup_spawn:p1:320:240]]
+    [I:[!=:sup:0]:[N:]:[=:fails:[+:fails:1]]]
+    [=:fails:[+:[C:t_i:[C:spa_preview_sup_wait_ready:sup:30000]:1:[Ch:108\105\118\101\45\114\101\97\100\121]]:fails]]
+    [C:spa_preview_sup_tick:sup]
+    [C:spa_preview_sup_wait_seq:sup:1:1000]
+    [=:fails:[+:[C:t_i:[C:ptr_load32:[C:spa_preview_sup_fb:sup]:0]:-65536:[Ch:108\105\118\101\45\114\101\100]]:fails]]
+    [C:spa_preview_sup_event:sup:2:10:10:1]
+    [C:spa_preview_sup_tick:sup]
+    [C:spa_preview_sup_wait_seq:sup:2:1000]
+    [=:fails:[+:[C:t_i:[C:ptr_load32:[C:spa_preview_sup_fb:sup]:0]:-16711936:[Ch:108\105\118\101\45\103\114\101\101\110]]:fails]]
+    [=:fails:[+:[C:t_i:[C:spa_preview_sup_tick:sup]:1:[Ch:108\105\118\101\45\101\120\105\116]]:fails]]
+    [=:fails:[+:[C:t_i:[C:spa_preview_sup_pvstatus:sup]:1:[Ch:108\105\118\101\45\101\120\105\116\99\111\100\101]]:fails]]
+    [C:spa_preview_sup_close:sup]
+    ; 2. compile error: diagnostics captured, no ready
+    [=:p2:[Ch:47\116\109\112\47\115\112\97\114\116\97\95\112\118\95\108\105\118\101\50\46\97\115\116]]
+    [C:pv_write:p2:[Ch:91\70\58\112\118\95\102\114\97\109\101\64\51\58\101\118\58\105\54\52\58\102\98\58\105\54\52\58\119\58\105\51\50\58\104\58\105\51\50\58\105\51\50\58\10\32\32\91\83\101\113\58\91\73\58\91\60\120\58\49\93\58\91\88\58\48\93\58\91\88\58\48\93\93\93\93\10]]
+    [=:sup2:[C:spa_preview_sup_spawn:p2:320:240]]
+    [I:[!=:sup2:0]:[N:]:[=:fails:[+:fails:1]]]
+    [=:fails:[+:[C:t_i:[C:spa_preview_sup_wait_ready:sup2:30000]:0:[Ch:108\105\118\101\45\99\101\114\114\45\110\111\116\45\114\101\97\100\121]]:fails]]
+    [=:fails:[+:[C:t_i:[C:spa_preview_sup_state:sup2]:4:[Ch:108\105\118\101\45\100\105\97\103\45\115\116\97\116\101]]:fails]]
+    [=:fails:[+:[C:t_i:[C:jt_contains:[C:spa_preview_sup_diag:sup2]:[Ch:85\78\75\78\79\87\78\95\79\80]]:1:[Ch:108\105\118\101\45\100\105\97\103\45\116\101\120\116]]:fails]]
+    [C:spa_preview_sup_close:sup2]
+    ; 3. crash fixture: child dies mid-frame, supervisor reports dead,
+    ;    close reaps, respawn of the good fixture works.
+    [=:p3:[Ch:47\116\109\112\47\115\112\97\114\116\97\95\112\118\95\108\105\118\101\51\46\97\115\116]]
+    [C:pv_write:p3:[Ch:91\70\58\112\118\95\102\114\97\109\101\64\51\58\101\118\58\105\54\52\58\102\98\58\105\54\52\58\119\58\105\51\50\58\104\58\105\51\50\58\105\51\50\58\10\32\32\91\83\101\113\58\91\67\58\101\120\105\116\58\51\93\91\88\58\48\93\93\93\10\91\70\58\109\97\105\110\64\49\57\58\105\51\50\58\91\88\58\48\93\93\10]]
+    [=:sup3:[C:spa_preview_sup_spawn:p3:320:240]]
+    [I:[!=:sup3:0]:[N:]:[=:fails:[+:fails:1]]]
+    [=:fails:[+:[C:t_i:[C:spa_preview_sup_wait_ready:sup3:30000]:1:[Ch:99\114\97\115\104\45\114\101\97\100\121]]:fails]]
+    [=:dead:0]
+    [L:k:i32:0:20:
+      [Seq:
+        [I:[!=:dead:0]:[Break]:[N:]]
+        [I:[==:[C:spa_preview_sup_tick:sup3]:3]:[=:dead:1]:[N:]]]]
+    [=:fails:[+:[C:t_i:dead:1:[Ch:99\114\97\115\104\45\100\101\116\101\99\116]]:fails]]
+    [C:spa_preview_sup_close:sup3]
+    [=:sup4:[C:spa_preview_sup_spawn:p1:320:240]]
+    [I:[!=:sup4:0]:[N:]:[=:fails:[+:fails:1]]]
+    [=:fails:[+:[C:t_i:[C:spa_preview_sup_wait_ready:sup4:30000]:1:[Ch:114\101\115\112\97\119\110\95\114\101\97\100\121]]:fails]]
+    [C:spa_preview_sup_tick:sup4]
+    [C:spa_preview_sup_wait_seq:sup4:1:1000]
+    [=:fails:[+:[C:t_i:[C:ptr_load32:[C:spa_preview_sup_fb:sup4]:0]:-65536:[Ch:114\101\115\112\97\119\110\95\114\101\100]]:fails]]
+    [C:spa_preview_sup_close:sup4]
+    [I:[==:fails:0]:
+      [Seq:[C:put:[Ch:111\107\32\115\112\97\114\116\97\95\112\114\101\118\105\101\119\95\108\105\118\101\32\40\97\108\108\32\99\104\101\99\107\115\32\112\97\115\115\101\100\41\10]][X:0]]
+      [Seq:[C:put:[Ch:70\65\73\76\32\115\112\97\114\116\97\95\112\114\101\118\105\101\119\95\108\105\118\101\32\102\97\105\108\117\114\101\115\61]][C:put:[C:sp_i2s:fails]][C:put:[Ch:10]][X:1]]]]]

@@ -19,6 +19,7 @@ cp -R workspace build/test_tmp/appstub_ws
 ./build/test_store_tabs
 ./build/test_asterism
 ./build/test_jit_preview
+./build/test_preview_live
 ./build/test_nocaps
 ./build/test_appstub
 ./build/test_tls_verify

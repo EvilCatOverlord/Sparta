@@ -198,6 +198,7 @@
     [=:w:[C:wait_status:pid]]
     [I:[==:w:0]:[X:0]:[X:-1]]]]
 
+
 ; Write the minimal pv_frame demo program (red frame, green frames,
 ; exit on frame 3) to path. Used by ui-test scenario 16 and --shot gui.
 [F:spa_gui_write_fixture@3:path:s:i32:
