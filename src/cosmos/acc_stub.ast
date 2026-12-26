@@ -18,9 +18,11 @@
 ; which this stub preserves). Stub-internal fields live at +232..284:
 ; parent@232 role@236 lmode@240 pad@244 gap@248 wm@252 specw@256 hm@260
 ; spech@264 clip_children@272 focusable@276 textptr@280.
-; Paint state lives at +288..315:
+; Paint state lives at +288..+319:
 ; fill_argb@288 has_fill@292 stroke_argb@296 stroke_w@300
-; text_argb@304 has_text_col@308 radius@312.
+; text_argb@304 has_text_col@308 radius@312 has_spans@316.
+; Dynamic text span array on ctx: span_buf@128 span_cnt@136 span_cap@140
+; (16 B records: nid@0 start@4 end@8 argb@12, doubled on demand).
 
 [F:acc_load_f32@2:base:i64:off:i64:f32:
   [X:[C:u32_as_f32:[C:ptr_load32:base:off]]]]
@@ -52,7 +54,18 @@
     [C:ptr_store32:ctx:92:-1]
     [X:ctx]]]
 
-[F:acc_destroy@2:ctx:i64:void:[X:]]
+[F:acc_destroy@2:ctx:i64:void:
+  [Seq:
+    [I:[!=:ctx:0]:
+      [Seq:
+        [=:sb:[C:ptr_load64:ctx:128]]
+        [=:sc:[C:ptr_load32:ctx:140]]
+        [I:[&:[!=:sb:0]:[>:sc:0]]:[C:ptr_free:sb:[*:sc:16]]:[N:]]
+        [C:ptr_store64:ctx:128:0]
+        [C:ptr_store32:ctx:136:0]
+        [C:ptr_store32:ctx:140:0]]
+      [N:]]
+    [X:]]]
 
 ; Grow the node array to hold at least `need` records (doubling, zeroed).
 [F:acc_ensure_nodes@3:ctx:i64:need:i32:i32:
@@ -249,8 +262,59 @@
 [F:acc_text_font_slot@2:ctx:i64:nid:i32:i32:[X:[C:ptr_load8:[C:acc_node_ptr:ctx:nid]:242]]]
 [F:acc_msdf_merge@6:a:i64:b:i64:i64:[X:a]]
 [F:acc_msdf_sub@1:font:i64:slot:i32:i64:[X:font]]
-[F:acc_text_clear_spans@4:ctx:i64:nid:i32:void:[X:]]
-[F:acc_text_add_span@4:ctx:i64:nid:i32:start:i32:end:i32:r:f64:g:f64:b:f64:a:f64:i32:[X:0]]
+; Grow the text span array to hold at least `need` 16-byte records (doubling).
+[F:acc_ensure_spans@3:ctx:i64:need:i32:i32:
+  [Seq:
+    [=:cap:[C:ptr_load32:ctx:140]]
+    [I:[>=:cap:need]:[X:1]:[N:]]
+    [=:nc:[I:[==:cap:0]:64:[*:cap:2]]]
+    [L:g:i32:0:40:
+      [I:[&:[<:nc:need]:[>:nc:0]]:[=:nc:[*:nc:2]]:[N:]]]
+    [I:[|:[<=:nc:0]:[<:nc:need]]:[X:0]:[N:]]
+    [=:nb:[C:ptr_alloc:[*:nc:16]]]
+    [I:[==:nb:0]:[X:0]:[N:]]
+    [=:old:[C:ptr_load64:ctx:128]]
+    [=:oc:[C:ptr_load32:ctx:136]]
+    [I:[!=:old:0]:
+      [Seq:
+        [L:i:i32:0:[*:oc:16]:
+          [C:ptr_store8:nb:i:[C:ptr_load8:old:i]]]
+        [C:ptr_free:old:[*:cap:16]]]
+      [N:]]
+    [C:ptr_store64:ctx:128:nb]
+    [C:ptr_store32:ctx:140:nc]
+    [X:1]]]
+
+[F:acc_text_clear_spans@4:ctx:i64:nid:i32:void:
+  [Seq:
+    [I:[&:[!=:ctx:0]:[>=:nid:0]]:
+      [Seq:
+        [C:ptr_store32:[C:acc_node_ptr:ctx:nid]:316:0]
+        [=:sb:[C:ptr_load64:ctx:128]]
+        [=:sc:[C:ptr_load32:ctx:136]]
+        [I:[&:[!=:sb:0]:[>:sc:0]]:
+          [L:i:i32:0:sc:
+            [I:[==:[C:ptr_load32:sb:[*:i:16]]:nid]:
+              [C:ptr_store32:sb:[*:i:16]:-1]
+              [N:]]]
+          [N:]]]
+      [N:]]
+    [X:]]]
+
+[F:acc_text_add_span@4:ctx:i64:nid:i32:start:i32:end:i32:r:f64:g:f64:b:f64:a:f64:i32:
+  [Seq:
+    [I:[|:[==:ctx:0]:[|:[<:nid:0]:[|:[<=:end:start]:[<=:a:0.0]]]]:[X:0]:[N:]]
+    [=:sc:[C:ptr_load32:ctx:136]]
+    [I:[==:[C:acc_ensure_spans:ctx:[+:sc:1]]:0]:[X:0]:[N:]]
+    [=:sb:[C:ptr_load64:ctx:128]]
+    [=:off:[*:sc:16]]
+    [C:ptr_store32:sb:off:nid]
+    [C:ptr_store32:sb:[+:off:4]:start]
+    [C:ptr_store32:sb:[+:off:8]:end]
+    [C:ptr_store32:sb:[+:off:12]:[C:acc_pack_rgba:r:g:b:a]]
+    [C:ptr_store32:ctx:136:[+:sc:1]]
+    [C:ptr_store32:[C:acc_node_ptr:ctx:nid]:316:1]
+    [X:1]]]
 [F:acc_input_sync_flags@2:ctx:i64:void:[X:]]
 
 [F:acc_root@6:ctx:i64:lmode:i32:pad:f64:gap:f64:i32:
@@ -908,6 +972,9 @@
                       [Seq:
                         [=:did:1]
                         [=:tcol:[I:[!=:[C:ptr_load32:nd:308]:0]:[C:ptr_load32:nd:304]:-985862]]
+                        [=:has_sp:[C:ptr_load32:nd:316]]
+                        [=:sbuf:[C:ptr_load64:ctx:128]]
+                        [=:scnt:[C:ptr_load32:ctx:136]]
                         [=:cellw:[C:acc_f2i:[*:7.0:sx]]]
                         [I:[<:cellw:1]:[=:cellw:1]:[N:]]
                         [=:cellh:[C:acc_f2i:[*:10.0:sy]]]
@@ -929,6 +996,15 @@
                                     [=:gbits:[C:acc_glyph_bits:chb]]
                                     [I:[!=:gbits:0]:
                                       [Seq:
+                                        [=:ccol:tcol]
+                                        [I:[&:[!=:has_sp:0]:[&:[!=:sbuf:0]:[>:scnt:0]]]:
+                                          [L:si:i32:0:scnt:
+                                            [Seq:
+                                              [=:soff:[*:si:16]]
+                                              [I:[&:[==:[C:ptr_load32:sbuf:soff]:i]:[&:[>=:ci:[C:ptr_load32:sbuf:[+:soff:4]]]:[<:ci:[C:ptr_load32:sbuf:[+:soff:8]]]]]:
+                                                [=:ccol:[C:ptr_load32:sbuf:[+:soff:12]]]
+                                                [N:]]]]
+                                          [N:]]
                                         [=:px1:[+:px0:inkw]]
                                         [I:[>:px1:x1]:[=:px1:x1]:[N:]]
                                         [L:py:i32:gy0:gy1:
@@ -947,7 +1023,7 @@
                                                       [I:[!=:[&:grow:[<<:1:[-:4:gc]]]:0]:
                                                         [Seq:
                                                           [=:off:[*:[+:row:px]:4]]
-                                                          [C:ptr_store32:dst:off:[C:acc_blend_px:[C:ptr_load32:dst:off]:tcol]]]
+                                                          [C:ptr_store32:dst:off:[C:acc_blend_px:[C:ptr_load32:dst:off]:ccol]]]
                                                         [N:]]]
                                                     [N:]]]]
                                               [N:]]]]]
