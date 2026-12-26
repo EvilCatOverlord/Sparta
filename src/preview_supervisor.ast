@@ -16,6 +16,7 @@
 [Ext:fcntl:i32:i32:i32:i32]
 [Ext:nanosleep:i32:i64:i64]
 [Ext:sigaction:i32:i32:i64:i64]
+[Ext:kill:i32:i32:i32]
 
 ; ---- Long-lived preview supervisor (fork+exec child, shm frames) ----------
 ; The pv_frame ABI (SPEC 1.1.5) is unchanged; execution moves out of the
@@ -34,7 +35,9 @@
 ;   +16 shm_size i64 +24 cmd_w i32 +28 stat_r i32 +32 w +36 h
 ;   +40 seq_seen i64 +48 state i32 (0 starting 1 running 2 exited
 ;   3 dead 4 diagfail) +52 pv_status i32 +56 name ptr +64 diag ptr
-;   (65536B C string) +72 diag_len i32 +76 shm_fd i32 +96 msg scratch.
+;   (65536B C string) +72 diag_len i32 +76 shm_fd i32 +96 msg
+;   scratch (64B) +160 last_progress i64 +168 outstanding i32
+;   +172 diag_pending i32 +176 reload_ok i32; alloc 256B.
 
 
 [F:spa_pv_zero@3:ptr:i64:n:i64:void:
@@ -119,7 +122,12 @@
             [=:ty:[C:ptr_load32:hdr:0]]
             [=:code:[C:ptr_load32:hdr:4]]
             [=:len:[C:ptr_load32:hdr:8]]
-            [I:[==:ty:0]:[C:ptr_store32:sup:48:1]:[N:]]
+            [I:[==:ty:0]:
+              [Seq:
+                [I:[==:[C:ptr_load32:sup:48]:1]:[C:ptr_store32:sup:176:1]:[N:]]
+                [C:ptr_store32:sup:48:1]
+                [N:]]
+              [N:]]
             [I:[==:ty:2]:
               [Seq:
                 [C:ptr_store32:sup:48:2]
@@ -134,8 +142,13 @@
               [N:]]
             [I:[==:ty:1]:
               [Seq:
-                [C:ptr_store32:sup:48:4]
-                [C:ptr_store32:sup:52:code]
+                [=:wasrun:[I:[==:[C:ptr_load32:sup:48]:1]:1:0]]
+                [I:[==:wasrun:0]:
+                  [Seq:
+                    [C:ptr_store32:sup:48:4]
+                    [C:ptr_store32:sup:52:code]
+                    [N:]]
+                  [N:]]
                 [=:want:[I:[>:len:65532]:65532:len]]
                 [C:spa_pv_read_exact:fd:[C:ptr_load64:sup:64]:want]
                 [C:ptr_store32:[C:ptr_load64:sup:64]:want:0]
@@ -147,6 +160,7 @@
                     [=:take:[I:[>:left:8192]:8192:left]]
                     [C:spa_pv_read_exact:fd:chunk:take]
                     [=:left:[-:left:take]]]]
+                [I:[==:wasrun:1]:[C:ptr_store32:sup:172:1]:[N:]]
                 [N:]]
               [N:]]
             [I:[|:[==:ty:0]:[==:ty:2]]:
@@ -176,13 +190,23 @@
     [I:[==:sup:0]:[X:]:[N:]]
     [C:spa_pv_send:sup:5:0:0:0:0]
     [C:bclose:[C:ptr_load32:sup:24]]
-    [C:wait_status:[C:ptr_load64:sup:0]]
+    [=:pid:[C:ptr_load64:sup:0]]
+    [=:ts:[C:ptr_alloc:16]]
+    [C:spa_pv_zero:ts:16]
+    [C:ptr_store64:ts:8:10000000]
+    [L:k:i32:0:200:
+      [Seq:
+        [I:[!=:[C:kill:pid:0]:0]:[Break]:[N:]]
+        [C:nanosleep:ts:0]]]
+    [I:[==:[C:kill:pid:0]:0]:[C:kill:pid:9]:[N:]]
+    [C:ptr_free:ts:16]
+    [C:wait_status:pid]
     [C:munmap:[C:ptr_load64:sup:8]:[C:ptr_load64:sup:16]]
     [C:bclose:[C:ptr_load32:sup:28]]
     [C:shm_unlink:[C:ptr_load64:sup:56]]
     [C:ptr_free:[C:ptr_load64:sup:64]:65536]
     [C:free:[C:ptr_load64:sup:56]]
-    [C:ptr_free:sup:128]
+    [C:ptr_free:sup:256]
     [X:]]]
 
 ; Spawn supervisor for path at w x h. Returns sup ptr or 0.
@@ -222,7 +246,7 @@
     [C:ptr_store64:act:0:1]
     [C:sigaction:13:act:0]
     [C:ptr_free:act:256]
-    [=:sup:[C:ptr_alloc:128]]
+    [=:sup:[C:ptr_alloc:256]]
     [I:[==:sup:0]:
       [Seq:
         [C:munmap:map:size]
@@ -235,7 +259,7 @@
         [X:0]
       ]
       [N:]]
-    [C:spa_pv_zero:sup:128]
+    [C:spa_pv_zero:sup:256]
     [C:ptr_store64:sup:8:map]
     [C:ptr_store64:sup:16:size]
     [C:ptr_store32:sup:24:cmdw]
@@ -310,6 +334,33 @@
 ]
     [X:out]]]
 
+[F:spa_pv_send_reload@6:sup:i64:path:s:i32:
+  [Seq:
+    [I:[==:sup:0]:[X:-1]:[N:]]
+    [=:m:[+:sup:96]]
+    [C:ptr_store32:m:0:6]
+    [C:ptr_store32:m:4:0]
+    [C:ptr_store32:m:8:0]
+    [C:ptr_store32:m:12:[C:len:path]]
+    [=:rc:[C:spa_pv_write_all:[C:ptr_load32:sup:24]:m:64]]
+    [I:[==:rc:0]:[=:rc:[C:spa_pv_write_all:[C:ptr_load32:sup:24]:[C:str_ptr:path]:[C:len:path]]]:[N:]]
+    [X:rc]]]
+
+[F:spa_preview_sup_take_diag@7:sup:i64:s:
+  [Seq:
+    [I:[==:sup:0]:[X:[Ch:]]:[N:]]
+    [I:[==:[C:ptr_load32:sup:172]:0]:[X:[Ch:]]:[N:]]
+    [C:ptr_store32:sup:172:0]
+    [X:[C:spa_preview_sup_diag:sup]]]
+]
+
+[F:spa_preview_sup_take_reload@5:sup:i64:i32:
+  [Seq:
+    [I:[==:sup:0]:[X:0]:[N:]]
+    [=:v:[C:ptr_load32:sup:176]]
+    [C:ptr_store32:sup:176:0]
+    [X:v]]]
+
 [F:spa_preview_sup_event@6:sup:i64:ty:i32:a:i32:b:i32:c:i32:i32:
   [X:[C:spa_pv_send:sup:3:ty:a:b:c]]]
 
@@ -318,21 +369,40 @@
 [F:spa_preview_sup_tick@12:sup:i64:i32:
   [Seq:
     [I:[==:sup:0]:[X:3]:[N:]]
+    [I:[&:[==:[C:ptr_load32:sup:168]:1]:[>:[C:ptr_load64:sup:160]:0]]:
+      [I:[>:[-:[C:clock_ns]:[C:ptr_load64:sup:160]]:5000000000]:
+        [Seq:
+          [C:ptr_store32:sup:48:3]
+          [X:3]
+        ]
+        [N:]]
+      [N:]]
+    [=:target:[+:[C:ptr_load32:[C:ptr_load64:sup:8]:16]:1]]
     [I:[!=:[C:spa_pv_send:sup:4:0:0:0:0]:0]:
       [Seq:
         [C:ptr_store32:sup:48:3]
         [X:3]
       ]
       [Seq:
-        [=:target:[+:[C:ptr_load32:[C:ptr_load64:sup:8]:16]:1]]
+        [C:ptr_store32:sup:168:1]
+        [I:[==:[C:ptr_load64:sup:160]:0]:[C:ptr_store64:sup:160:[C:clock_ns]]:[N:]]
+        [=:deadline:[+:[C:clock_ns]:500000000]]
         [=:ts:[C:ptr_alloc:16]]
         [C:spa_pv_zero:ts:16]
         [C:ptr_store64:ts:8:2000000]
-        [L:k:i32:0:50:
+        [=:prog:0]
+        [L:k:i32:0:100000:
           [Seq:
-            [I:[>=:[C:ptr_load32:[C:ptr_load64:sup:8]:16]:target]:[Break]:[N:]]
+            [I:[>=:[C:ptr_load32:[C:ptr_load64:sup:8]:16]:target]:[Seq:[=:prog:1][Break]]:[N:]]
+            [I:[>=:[C:clock_ns]:deadline]:[Break]:[N:]]
             [C:nanosleep:ts:0]]]
         [C:ptr_free:ts:16]
+        [I:[==:prog:1]:
+          [Seq:
+            [C:ptr_store64:sup:160:[C:clock_ns]]
+            [C:ptr_store32:sup:168:0]
+            [N:]]
+          [N:]]
         [C:spa_pv_drain:sup]
         [=:st:[C:ptr_load32:sup:48]]
         [I:[==:st:2]:[X:1]:[I:[>=:st:3]:[X:3]:[X:0]]]
@@ -343,33 +413,30 @@
 [F:spa_preview_sup_wait_seq@6:sup:i64:target:i32:tries:i32:i32:
   [Seq:
     [I:[==:sup:0]:[X:0]:[N:]]
+    [=:deadline:[+:[C:clock_ns]:[*:tries:2000000]]]
     [=:ts:[C:ptr_alloc:16]]
     [C:spa_pv_zero:ts:16]
-    [C:ptr_store64:ts:8:2000000]
+    [C:ptr_store64:ts:8:1000000]
     [=:ok:0]
-    [L:k:i32:0:tries:
+    [L:k:i32:0:100000:
       [Seq:
         [I:[>=:[C:spa_preview_sup_seq:sup]:target]:[Seq:[=:ok:1][Break]]:[N:]]
+        [I:[>=:[C:clock_ns]:deadline]:[Break]:[N:]]
         [C:nanosleep:ts:0]]]
     [C:ptr_free:ts:16]
     [X:ok]]]
 
-; Child host loop (exec-self role --preview-child). Never returns
-; normally except via exit paths below; returns 0 on clean shutdown.
-[F:spa_preview_child_main@20:name:s:cmdr:i32:statw:i32:path:s:w:i32:h:i32:i32:
+[F:spa_pv_ptr_to_str@6:ptr:i64:len:i32:s:
   [Seq:
-    [=:fd:[C:shm_open:[C:str_ptr:name]:2:0]]
-    [I:[<:fd:0]:[X:3]:[N:]]
-    [=:fbytes:[*:[*:w:4]:h]]
-    [=:size:[+:4096:[*:fbytes:2]]]
-    [=:map:[C:mmap:0:size:3:1:fd:0]]
-    [I:[<:map:0]:[X:3]:[N:]]
-    [C:spa_pv_zero:map:4096]
-    [C:ptr_store32:map:0:827730243]
-    [C:ptr_store32:map:4:1]
-    [C:ptr_store32:map:8:w]
-    [C:ptr_store32:map:12:h]
-    [C:ptr_store32:map:24:fbytes]
+    [=:out:[Ch:]]
+    [L:k:i32:0:len:
+      [Seq:
+        [=:out:[C:cat:out:[C:chr:[C:ptr_load8:ptr:k]]]]]
+      ]
+    [X:out]]]
+
+[F:spa_preview_child_compile@20:path:s:statw:i32:i64:
+  [Seq:
     [=:diagpath:[C:cat:[Ch:47\116\109\112\47\115\112\97\114\116\97\95\112\118\95]:[C:cat:[C:int_to_str:[C:getpid]]:[Ch:46\100\105\97\103]]]]
     [=:dfd:[C:bopen:diagpath]]
     [=:saved:-1]
@@ -386,20 +453,45 @@
         [C:bclose:saved]
         [N:]]
       [N:]]
-    [I:[>=:dfd:0]:[C:bclose:dfd]:[N:]]
-    [=:ses:0]
-    [I:[==:handle:0]:
+    [I:[>=:dfd:0]:
       [Seq:
-        [=:dt:[C:readfile:diagpath]]
-        [I:[!=:dt:0]:[C:spa_pv_send_status:statw:1:125:dt]:[N:]]
+        [C:bclose:dfd]
+        [I:[==:handle:0]:
+          [Seq:
+            [=:dt:[C:readfile:diagpath]]
+            [C:spa_pv_send_status:statw:1:125:[I:[==:dt:0]:[Ch:]:dt]]
+            [N:]]
+          [N:]]
         [C:unlink:diagpath]
         [N:]]
+      [N:]]
+    [X:handle]]]
+
+[F:spa_preview_child_main@21:name:s:cmdr:i32:statw:i32:path:s:w:i32:h:i32:i32:
+  [Seq:
+    [=:fd:[C:shm_open:[C:str_ptr:name]:2:0]]
+    [I:[<:fd:0]:[X:3]:[N:]]
+    [=:fbytes:[*:[*:w:4]:h]]
+    [=:size:[+:4096:[*:fbytes:2]]]
+    [=:map:[C:mmap:0:size:3:1:fd:0]]
+    [I:[<:map:0]:[X:3]:[N:]]
+    [C:spa_pv_zero:map:4096]
+    [C:ptr_store32:map:0:827730243]
+    [C:ptr_store32:map:4:1]
+    [C:ptr_store32:map:8:w]
+    [C:ptr_store32:map:12:h]
+    [C:ptr_store32:map:24:fbytes]
+    [=:handle:[C:spa_preview_child_compile:path:statw]]
+    [=:ses:0]
+    [I:[!=:handle:0]:
       [Seq:
         [=:ses:[C:jit_preview_open:handle:w:h]]
         [I:[==:ses:0]:[C:spa_pv_send_status:statw:3:2:[Ch:]]:[N:]]
         [I:[!=:ses:0]:[C:spa_pv_send_status:statw:0:0:[Ch:]]:[N:]]
-      ]]
+      ]
+      [N:]]
     [=:msg:[C:ptr_alloc:64]]
+    [=:pathbuf:[C:ptr_alloc:8196]]
     [=:exited:0]
     [=:done:0]
     [L:k:i32:0:2000000000:
@@ -410,37 +502,76 @@
           [Seq:
             [=:ty:[C:ptr_load32:msg:0]]
             [I:[==:ty:5]:[=:done:1]:[N:]]
-            [I:[==:exited:0]:
-              [I:[!=:ses:0]:
-                [Seq:
-                  [I:[==:ty:3]:[C:jit_preview_event:ses:[C:ptr_load32:msg:4]:[C:ptr_load32:msg:8]:[C:ptr_load32:msg:12]:[C:ptr_load32:msg:16]]:[N:]]
-                  [I:[==:ty:4]:
-                    [Seq:
-                      [=:st:[C:jit_preview_frame:ses]]
-                      [=:slot:[-:1:[C:ptr_load32:map:20]]]
-                      [=:dst:[+:map:[+:4096:[*:slot:fbytes]]]]
-                      [=:fb:[C:ptr_load64:ses:8]]
-                      [L:p:i32:0:[/:fbytes:4]:
-                        [C:ptr_store32:dst:[*:p:4]:[C:ptr_load32:fb:[*:p:4]]]]
-                      [C:ptr_store32:map:20:slot]
-                      [C:ptr_store32:map:16:[+:[C:ptr_load32:map:16]:1]]
-                      [C:ptr_store32:map:28:1]
-                      [I:[!=:st:0]:
-                        [Seq:
-                          [C:spa_pv_send_status:statw:2:st:[Ch:]]
-                          [=:exited:1]
-                          [N:]]
+            [=:plen:0]
+            [I:[==:ty:6]:[=:plen:[C:ptr_load32:msg:12]]:[N:]]
+            [I:[&:[==:ty:6]:[&:[>:plen:0]:[< :plen:8192]]]:
+              [Seq:
+                [C:spa_pv_read_exact:cmdr:pathbuf:plen]
+                [C:ptr_store32:pathbuf:plen:0]
+                [=:nh:[C:spa_preview_child_compile:[C:spa_pv_ptr_to_str:pathbuf:plen]:statw]]
+                [I:[!=:nh:0]:
+                  [Seq:
+                    [=:ns:[C:jit_preview_open:nh:w:h]]
+                    [I:[!=:ns:0]:
+                      [Seq:
+                        [I:[!=:ses:0]:[C:jit_preview_close:ses]:[N:]]
+                        [I:[!=:handle:0]:[C:jit_dispose:handle]:[N:]]
+                        [=:ses:ns]
+                        [=:handle:nh]
+                        [=:exited:0]
+                        [C:spa_pv_send_status:statw:0:0:[Ch:]]
                         [N:]]
-                    [N:]]
+                      [Seq:
+                        [C:jit_dispose:nh]
+                        [C:spa_pv_send_status:statw:3:2:[Ch:]]
+                        [N:]]
+                    ]
+]
+                  [N:]]
+              ]
+              [N:]]
+            [I:[&:[==:ty:6]:[|:[<=:plen:0]:[>=:plen:8192]]]:
+              [Seq:
+                [=:left:plen]
+                [L:q:i32:0:64:
+                  [Seq:
+                    [I:[<=:left:0]:[Break]:[N:]]
+                    [=:take:[I:[>:left:8192]:8192:left]]
+                    [C:spa_pv_read_exact:cmdr:pathbuf:take]
+                    [=:left:[-:left:take]]]]
                 [N:]]
               [N:]]
+            [I:[&:[==:exited:0]:[!=:ses:0]]:
+              [Seq:
+                [I:[==:ty:3]:[C:jit_preview_event:ses:[C:ptr_load32:msg:4]:[C:ptr_load32:msg:8]:[C:ptr_load32:msg:12]:[C:ptr_load32:msg:16]]:[N:]]
+                [I:[==:ty:4]:
+                  [Seq:
+                    [=:st:[C:jit_preview_frame:ses]]
+                    [=:slot:[-:1:[C:ptr_load32:map:20]]]
+                    [=:dst:[+:map:[+:4096:[*:slot:fbytes]]]]
+                    [=:fb:[C:ptr_load64:ses:8]]
+                    [L:p:i32:0:[/:fbytes:4]:
+                      [C:ptr_store32:dst:[*:p:4]:[C:ptr_load32:fb:[*:p:4]]]]
+                    [C:ptr_store32:map:20:slot]
+                    [C:ptr_store32:map:16:[+:[C:ptr_load32:map:16]:1]]
+                    [C:ptr_store32:map:28:1]
+                    [I:[!=:st:0]:
+                      [Seq:
+                        [C:spa_pv_send_status:statw:2:st:[Ch:]]
+                        [=:exited:1]
+                        [N:]]
+                      [N:]]
+                  ]
+                  [N:]]
+              ]
+              [N:]]
           [N:]]
+]
       ]]
     [I:[!=:ses:0]:[C:jit_preview_close:ses]:[N:]]
     [I:[!=:handle:0]:[C:jit_dispose:handle]:[N:]]
     [C:ptr_free:msg:64]
+    [C:ptr_free:pathbuf:8196]
     [C:munmap:map:size]
     [C:bclose:fd]
     [X:0]]]
-
-]]]

@@ -24,7 +24,7 @@
 [Import:core/rich.ast]
 
 
-[D:SpaStrings:[query:s][modal:s][ws:s][tpath:s][wssig:s][rpath:s][rentries:s][rfile:s][clip:s][lmsg:s][ldiag:s][rroot:s][rfilter:s][find:s][guisrc:s][rowtgt:s][imepre:s][aiprompt:s][airesp:s][aistat:s][aimodel:s][aibase:s][aikey:s][docfont:s][gpufont:i64][caretphase:i32][side:i32][bklast:i64][bkstat:s]]
+[D:SpaStrings:[query:s][modal:s][ws:s][tpath:s][wssig:s][rpath:s][rentries:s][rfile:s][clip:s][lmsg:s][ldiag:s][rroot:s][rfilter:s][find:s][guisrc:s][rowtgt:s][imepre:s][aiprompt:s][airesp:s][aistat:s][aimodel:s][aibase:s][aikey:s][docfont:s][gpufont:i64][caretphase:i32][side:i32][bklast:i64][bkstat:s][guipend:s][guipendts:i64]]
 [R:spa_strings:1:SpaStrings]
 
 ; AI panel state (slice 5g): provider 0=OpenAI-compatible 1=Anthropic
@@ -4527,10 +4527,23 @@
   [Seq:
     [I:[==:[C:ptr_load32:ap:348]:0]:[X:0]:[N:]]
     [= :cur:[C:spa_gui_src:ap]]
-    [I:[|:[==:[C:len:cur]:0]:[!:[C:streq:cur:[.:guisrc:[M:spa_strings:0]]]]]:
+    [I:[==:[C:len:cur]:0]:
       [Seq:
         [C:spa_gui_close:ap]
         [X:1]
+      ]
+      [N:]]
+    [I:[!:[C:streq:cur:[.:guisrc:[M:spa_strings:0]]]]:
+      [Seq:
+        [I:[!:[C:streq:cur:[.:guipend:[M:spa_strings:0]]]]:
+          [Seq:
+            [=:[.:guipend:[M:spa_strings:0]]:cur]
+            [=:[.:guipendts:[M:spa_strings:0]]:[C:clock_ns]]
+            [N:]]
+          [N:]]
+        [I:[>=:[-:[C:clock_ns]:[.:guipendts:[M:spa_strings:0]]]:300000000]:
+          [C:spa_pv_send_reload:[C:ptr_load64:ap:328]:cur]
+          [N:]]
       ]
       [N:]]
     [I:[>=:[C:ptr_load32:ap:344]:0]:
@@ -4563,6 +4576,15 @@
         [X:1]
       ]
       [N:]]
+    [I:[!=:[C:spa_preview_sup_take_reload:[C:ptr_load64:ap:328]]:0]:
+      [Seq:
+        [=:[.:guisrc:[M:spa_strings:0]]:[.:guipend:[M:spa_strings:0]]]
+        [=:[.:guipend:[M:spa_strings:0]]:[Ch:]]
+        [=:[.:ldiag:[M:spa_strings:0]]:[Ch:]]
+        [N:]]
+      [N:]]
+    [=:dg:[C:spa_preview_sup_take_diag:[C:ptr_load64:ap:328]]]
+    [I:[>:[C:len:dg]:0]:[=:[.:ldiag:[M:spa_strings:0]]:dg]:[N:]]
     [X:0]
   ]]
 
@@ -9187,7 +9209,11 @@
               ]
               [N:]]
             [I:[!=:[C:ptr_load32:ap:348]:0]:
-              [C:spa_preview_sup_event:[C:ptr_load64:ap:328]:1:kv:1:km]
+              [Seq:
+                [C:spa_preview_sup_event:[C:ptr_load64:ap:328]:1:kv:1:km]
+                [=:ch:[C:spa_evdev_to_ascii:kv:km]]
+                [I:[>:ch:0]:[C:spa_preview_sup_event:[C:ptr_load64:ap:328]:5:ch:0:0]:[N:]]
+                [N:]]
               [N:]]
             [C:spa_process_key:ap:kv:km]]]
         [C:nrt_wl_clear_edges:wl]

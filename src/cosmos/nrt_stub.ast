@@ -123,6 +123,9 @@
 [F:spa_preview_sup_pvstatus@4:sup:i64:i32:[X:-9]]
 [F:spa_preview_sup_diag@6:sup:i64:s:[X:[Ch:]]]
 [F:spa_preview_sup_wait_seq@6:sup:i64:target:i32:tries:i32:i32:[X:0]]
+[F:spa_pv_send_reload@6:sup:i64:path:s:i32:[X:-1]]
+[F:spa_preview_sup_take_diag@7:sup:i64:s:[X:[Ch:]]]
+[F:spa_preview_sup_take_reload@5:sup:i64:i32:[X:0]]
 
 ; ---- IME stubs (real API in Nebula wl_surface.ast) ----
 [F:nrt_wl_ime_available@12:wl:i64:i32:[X:0]]
